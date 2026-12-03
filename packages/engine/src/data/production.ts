@@ -32,6 +32,7 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "caza_bombardero", facility: "hangar", level: 5, tech: { ingenieria_estructural: 3, coheteria: 3, quimica_municion: 2, escudos: 1, propulsion_combustion: 3 }, role: "Torpedos ligeros contra defensas y fragatas." },
   { id: "fragata", facility: "astillero_pequeno", level: 1, tech: { ingenieria_estructural: 2, balistica: 2, escudos: 1, propulsion_combustion: 3 }, role: "Línea básica y barata. Fuerte contra cazas." },
   { id: "fragata_escolta", facility: "astillero_pequeno", level: 3, tech: { ingenieria_estructural: 3, balistica: 3, escudos: 2, electronica: 2 }, role: "Antiaérea: protege a la flota de cazas y bombarderos." },
+  { id: "satelite_solar", facility: "astillero_pequeno", level: 1, tech: {}, role: "Energía sin límite: cada uno da 30. Se queda en órbita y cada ataque al planeta destruye una parte, aunque ganes." },
   { id: "sonda", facility: "astillero_pequeno", level: 1, tech: { sensores: 1 }, role: "Espía nidos piratas y planetas." },
   { id: "carguero_ligero", facility: "astillero_pequeno", level: 1, tech: { propulsion_combustion: 2 }, role: "Lleva 5.000 de carga: botín y transporte." },
   { id: "reciclador", facility: "astillero_pequeno", level: 4, tech: { escudos: 2 }, role: "Recoge escombros después de una batalla." },
@@ -54,6 +55,15 @@ export const MAX_PRODUCTION_QUEUE = 5;
 export const DEFENSE_REBUILD = 0.7;
 /** Reparar en el astillero cuesta esta fracción del coste por cada 100 % de casco perdido. */
 export const REPAIR_COST_FRACTION = 0.3;
+/**
+ * Satélites solares destruidos en cada ataque al planeta (fracción de los que hay,
+ * mínimo 1): entre min y max según el resultado. Están expuestos en órbita.
+ */
+export const SATELLITE_LOSSES = {
+  victoria: { min: 0.1, max: 0.2 },
+  empate: { min: 0.2, max: 0.35 },
+  derrota: { min: 0.3, max: 0.5 },
+} as const;
 
 /** Edificio de cada instalación (son el mismo id). */
 export const facilityBuilding = (f: FacilityId): BuildingId => f;

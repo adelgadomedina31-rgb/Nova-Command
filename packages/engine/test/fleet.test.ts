@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PIRATES, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
-  travelTimeMs, unitTimeMs, type GameState,
+  satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -22,6 +22,19 @@ function armed(seed = 1): GameState {
 }
 
 describe("fabricación", () => {
+  it("satélite solar: astillero pequeño 1, 30 de energía cada uno, sin tope y no puede salir del planeta", () => {
+    const g = armed();
+    const p = g.planets[0]!;
+    expect(canProduce(g, "p1", "satelite_solar", 100).ok).toBe(true);
+    const before = energyBalance(p, g.research).produced;
+    p.ships.satelite_solar = 10;
+    expect(energyBalance(p, g.research).produced).toBeCloseTo(before + 300);
+    expect(fleetPositions(p, { satelite_solar: 10 })).toEqual({ military: 0, support: 0 });
+    const m = planMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { satelite_solar: 1 });
+    expect(m.ok).toBe(false);
+  });
+
+
   it("pide la instalación y las tecnologías", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     g.planets[0]!.resources = { ferrita: 1e5, silicio: 1e5, helio3: 1e5 };
@@ -196,6 +209,29 @@ describe("piratas", () => {
     expect(r.playerSide).toBe("defensor");
     expect(r.outcome).toBe("victoria");
     expect(p.defenses.centinela! + (p.defenses.enjambre ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("los satélites solares caen en cada ataque al planeta, aunque ganes", () => {
+    const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    const p = g.planets[0]!;
+    p.defenses = { centinela: 6, enjambre: 4 };
+    p.ships.satelite_solar = 40;
+    advance(g, g.nests[0]!.nextRaidAt + 1);
+    advance(g, g.raids[0]!.arriveAt + 1);
+    const r = g.reports.find((x) => x.kind === "defensa")!;
+    expect(r.outcome).toBe("victoria");
+    expect(r.satellitesLost).toBeGreaterThanOrEqual(4); // 10–20 % de 40
+    expect(r.satellitesLost).toBeLessThanOrEqual(8);
+    expect(p.ships.satelite_solar).toBe(40 - r.satellitesLost!);
+    expect(p.debris.silicio).toBeGreaterThan(0);
+  });
+
+  it("satélites: mínimo 1 y más bajas si pierdes", () => {
+    const rng = (v: number) => ({ next: () => v });
+    expect(satelliteLosses(rng(0), 3, "victoria")).toBe(1);
+    expect(satelliteLosses(rng(0), 0, "derrota")).toBe(0);
+    expect(satelliteLosses(rng(1), 100, "derrota")).toBe(50);
+    expect(satelliteLosses(rng(1), 100, "victoria")).toBe(20);
   });
 
   it("sin defensas, la incursión se lleva recursos", () => {

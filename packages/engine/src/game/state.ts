@@ -152,6 +152,8 @@ export interface BattleReport {
   collected?: { ferrita: number; silicio: number };
   intel?: PirateIntel;
   defensesRebuilt?: Record<string, number>;
+  /** Satélites solares destruidos en un ataque al planeta. */
+  satellitesLost?: number;
   read: boolean;
 }
 

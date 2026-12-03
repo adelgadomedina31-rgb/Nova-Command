@@ -103,6 +103,8 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   }
   // Las defensas instaladas también consumen (poco) energía.
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
+  // Satélites solares: energía por unidad, sin tope.
+  for (const [id, n] of Object.entries(p.ships ?? {})) produced += (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
   return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
 }
 

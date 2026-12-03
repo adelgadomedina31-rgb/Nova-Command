@@ -46,6 +46,7 @@ Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados
 - **Producción (OGame):** mina = factor · N · 1,1^N · 1,25 (las minas rinden un 25 % más que en OGame) más la producción pasiva, por la velocidad del universo. Ferrita 30, silicio 20, helio-3 10. A x8, la mina de ferrita 2 da unas 966/h.
 - **Obras (OGame):** horas = (Fe + Si) / (2500 · max(4 − N/2, 1) · (1 + robots)), entre la velocidad del universo; la automatización suma un 5 % por nivel.
 - **Energía:** la central térmica no gasta nada (ya no hay combustible fósil); eólica y represa siguen dependiendo de atmósfera y agua.
+- **Satélite solar:** se fabrica en el astillero pequeño (nivel 1), da 30 de energía cada uno y no tiene tope. No sale del planeta, no combate ni ocupa puestos de flota. Cada ataque al planeta destruye una parte aunque ganes: 10–20 % si ganas, 20–35 % en empate, 30–50 % si pierdes (mínimo 1); deja escombros.
 - **Fabricación:** una unidad tras otra; horas por unidad = (Fe + Si) / (2500 · (1 + nivel de la instalación)), entre la velocidad y la energía disponible. Se paga al encargar.
 - **Reparación:** las naves vuelven con su casco; vuelan dañadas o pasan por su instalación pagando el 30 % del coste por cada 100 % de casco perdido.
 - **Límites:** escuadrones de min(12, 5 + hangar) cazas; puestos de combate 2 (+1 hangar 3, +1 astillero 1, +2 hangar 5 y astillero 3); apoyo 1 con astillero 1 y 2 con astillero 3.

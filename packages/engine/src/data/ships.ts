@@ -47,6 +47,8 @@ export interface ShipClass {
   immobile?: boolean;
   /** Energía que consume cada unidad instalada (defensas). */
   energyUse?: number;
+  /** Energía que produce cada unidad (satélite solar). */
+  energyOut?: number;
 }
 
 const ship = (s: ShipClass) => s;
@@ -136,6 +138,13 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     id: "reciclador", name: "Reciclador", tags: ["apoyo"], sizePoints: 0, signature: 5,
     hull: 1600, shield: 10, shieldType: "deflector", speed: 3000,
     weapons: [], cost: { ferrita: 10000, silicio: 6000, helio3: 2000 }, supplyDays: 10, combatant: false, cargo: 20000, fuel: 120,
+  }),
+  // Satélite solar (astillero pequeño): da energía, no sale del planeta y no combate.
+  // Está expuesto en órbita: cada ataque al planeta destruye una parte, aunque ganes.
+  satelite_solar: ship({
+    id: "satelite_solar", name: "Satélite solar", tags: ["apoyo"], sizePoints: 0, signature: 2,
+    hull: 200, shield: 1, shieldType: "deflector", speed: 0,
+    weapons: [], cost: { ferrita: 0, silicio: 2000, helio3: 500 }, supplyDays: 0, combatant: false, immobile: true, energyOut: 30,
   }),
   // Defensas ligeras (Centro de defensa). Fijas: combaten en la órbita del planeta.
   centinela: ship({
