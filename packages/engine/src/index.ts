@@ -5,6 +5,7 @@ export * from "./data/damage";
 export * from "./data/ships";
 export * from "./data/terrain";
 export * from "./data/buildings";
+export * from "./data/research";
 export * from "./combat/types";
 export * from "./combat/battle";
 export * from "./game/state";

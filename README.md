@@ -2,7 +2,9 @@
 
 Juego de estrategia espacial en un universo eterno: construcción y gestión de recursos al estilo OGame, con la economía, los mercados regionales y la conquista de EVE. Primero para un jugador contra la IA, en el navegador; más adelante como app y con multijugador.
 
-> Estado: **fase 0, cimientos**. Todavía no hay pantallas: solo el motor de reglas, con sus pruebas y simuladores.
+> Estado: **fase 1, planeta**. Ya se juega la economía del planeta natal en el navegador: minas, energía, almacenes, laboratorio e investigación básica, con el reloj real.
+
+**Jugar en la web:** https://adelgadomedina31-rgb.github.io/Nova-Command/ (se publica sola con cada cambio en main).
 
 ## Requisitos
 
@@ -12,6 +14,8 @@ Juego de estrategia espacial en un universo eterno: construcción y gestión de 
 
 ```bash
 npm install
+npm run dev            # el juego en http://localhost:5173
+npm run build          # versión para publicar (packages/web/dist)
 npm test               # pruebas del motor
 npm run typecheck      # comprobación de tipos
 npm run sim:combate    # simulador de batallas (Monte Carlo, 500 por escenario)
@@ -30,11 +34,12 @@ npm run sim:economia -- 30 5                       # 30 días a velocidad x5
 
 ```
 packages/engine/      Motor de reglas en TypeScript puro (sin pantallas)
-  src/data/           Datos de equilibrio: naves, daño, terrenos, edificios
+  src/data/           Datos de equilibrio: naves, daño, terrenos, edificios, investigación
   src/combat/         Resolución de batallas
   src/game/           Estado de la partida, economía con reloj real y guardado
   src/ai/             Bots (por ahora, el económico)
   test/               Pruebas (vitest)
+packages/web/         El juego en el navegador (React + Vite), preparado para pasar a app
 tools/sim/            Simuladores de línea de comandos
 docs/                 Arquitectura y notas técnicas
 ```
