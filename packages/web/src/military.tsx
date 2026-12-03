@@ -86,7 +86,7 @@ function UnitCard(props: { id: string; role: string; game: GameState; planet: Pl
   const lock = productionLock(planet, id, game.research);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
   const check = canProduce(game, planet.id, id, n);
-  const have = c.immobile ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
+  const have = d.facility === "centro_defensa" ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
   const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]), game.speed, props.ratio);
   return (
     <div className={`card ${lock ? "locked" : ""}`}>
@@ -465,6 +465,7 @@ function ReportDetail({ report: r }: { report: BattleReport }) {
         </div>
       )}
       {r.bounty && <div className="small effect">Recompensa: {num(r.bounty)} créditos</div>}
+      {r.satellitesLost && <div className="small">Satélites solares destruidos en órbita: {r.satellitesLost}</div>}
       {r.defensesRebuilt && (
         <div className="small">Defensas reconstruidas: {Object.entries(r.defensesRebuilt).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}</div>
       )}

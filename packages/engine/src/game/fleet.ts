@@ -7,13 +7,13 @@
  */
 import { RESOURCES, type Resources } from "../data/buildings";
 import {
-  DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, UNIT_TIME_DIVISOR,
+  DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
   type FacilityId, FACILITIES,
 } from "../data/production";
 import { PIRATE_TIERS, PIRATES } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES } from "../data/ships";
-import { resolveBattle } from "../combat/battle";
+import { COMBAT, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput } from "../combat/types";
 import { createRng } from "../rng";
 import { advance, energyBalance } from "./economy";
@@ -224,7 +224,7 @@ export function fleetLimits(p: Planet): FleetLimits {
 }
 
 const isFighter = (id: string) => SHIP_CLASSES[id]!.tags.includes("caza");
-const isSupport = (id: string) => !SHIP_CLASSES[id]!.combatant && id !== "sonda";
+const isSupport = (id: string) => !SHIP_CLASSES[id]!.combatant && !SHIP_CLASSES[id]!.immobile && id !== "sonda";
 
 /** Puestos que ocuparía un grupo de naves. */
 export function fleetPositions(p: Planet, ships: Record<string, number>): { military: number; support: number } {
@@ -637,9 +637,11 @@ function raidArrives(state: GameState, raidIdx: number) {
   const attacker = nestFleet(nest, "asalto", raid.ships, false);
 
   // Las naves civiles atracadas (sondas, cargueros, recicladores) no combaten: se esconden.
+  // Los satélites solares tampoco combaten, pero no pueden esconderse (ver más abajo).
   const civil: Record<string, number> = {};
   const combat: Record<string, number> = {};
-  for (const [id, n] of Object.entries(p.ships)) (SHIP_CLASSES[id]!.combatant ? combat : civil)[id] = n;
+  const satellites = p.ships.satelite_solar ?? 0;
+  for (const [id, n] of Object.entries(p.ships)) if (id !== "satelite_solar") (SHIP_CLASSES[id]!.combatant ? combat : civil)[id] = n;
   const civilDamaged = p.damaged.filter((d) => !SHIP_CLASSES[d.id]!.combatant);
   const fleets: FleetInput[] = [];
   const g = groups(combat, p.damaged.filter((d) => SHIP_CLASSES[d.id]!.combatant), 0);
@@ -687,7 +689,25 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (nestAlive) for (const [id, n] of Object.entries(pirateSurvivors)) add(nest.ships, id, n);
 
   const outcome: BattleReport["outcome"] = won ? "victoria" : lost ? "derrota" : "empate";
-  addReport(state, { at: t, kind: "defensa", title, playerSide: "defensor", battle, outcome, loot, defensesRebuilt: rebuilt });
+  const satellitesLost = satelliteLosses(createRng(battleSeed(state, raid.id * 23)), satellites, outcome);
+  if (satellites > 0) {
+    p.ships.satelite_solar = satellites - satellitesLost;
+    const c = SHIP_CLASSES.satelite_solar!.cost;
+    p.debris.ferrita += c.ferrita * COMBAT.debrisFraction * satellitesLost;
+    p.debris.silicio += c.silicio * COMBAT.debrisFraction * satellitesLost;
+  }
+  addReport(state, {
+    at: t, kind: "defensa", title, playerSide: "defensor", battle, outcome, loot, defensesRebuilt: rebuilt,
+    satellitesLost: satellitesLost > 0 ? satellitesLost : undefined,
+  });
+}
+
+/** Satélites solares que caen en un ataque al planeta: siempre alguno, aunque ganes. */
+export function satelliteLosses(rng: { next(): number }, have: number, outcome: BattleReport["outcome"]): number {
+  if (have <= 0) return 0;
+  const k = SATELLITE_LOSSES[outcome === "victoria" ? "victoria" : outcome === "derrota" ? "derrota" : "empate"];
+  const frac = k.min + (k.max - k.min) * rng.next();
+  return Math.min(have, Math.max(1, Math.round(have * frac)));
 }
 
 // ───────────────────────────── Reloj ─────────────────────────────
