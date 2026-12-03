@@ -13,6 +13,7 @@ import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } 
 import { SHIP_CLASSES } from "../data/ships";
 import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from "./state";
 import { fleetNextEvent, processFleetEventsAt } from "./fleet";
+import { COLONIES, placementLock, refreshFields } from "./colonies";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -118,11 +119,18 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   const c: EconomyContext = typeof ctx === "number" ? { speed: ctx, research: {} as Record<TechId, number> } : ctx;
   const energy = energyBalance(p, c.research);
   const mining = 1 + TECH_BONUS.miningPerLevel * (c.research.mineria_profunda ?? 0);
-  const perHour = { ...PASSIVE_PRODUCTION };
+  const kind = p.kind ?? "planeta";
+  // Solo los planetas tienen producción pasiva; un puesto con el yacimiento agotado deja de extraer.
+  const perHour = kind === "planeta" ? { ...PASSIVE_PRODUCTION } : emptyResources();
+  const exhausted = p.deposit != null && p.deposit <= 0;
+  const site = COLONIES.mineFactor[kind];
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
-    if (lvl <= 0) continue;
+    if (lvl <= 0 || exhausted) continue;
     const d = BUILDINGS[id];
-    if (d.produces) perHour[d.produces.resource] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS;
+    if (d.produces) {
+      const r = d.produces.resource;
+      perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0));
+    }
   }
   for (const r of RESOURCES) perHour[r] *= c.speed;
   return { perHour, energy };
@@ -153,6 +161,7 @@ function processEventsAt(state: GameState, t: number) {
       const head = p.queue[0];
       if (head?.finishAt != null && head.finishAt <= t) {
         p.buildings[head.building] = head.targetLevel;
+        refreshFields(p);
         pushLog(state, { at: head.finishAt, type: "edificio_terminado", planetId: p.id, building: head.building, level: head.targetLevel });
         p.queue.shift();
         startBuildHead(state, p, head.finishAt);
@@ -176,11 +185,23 @@ function processEventsAt(state: GameState, t: number) {
 function integrate(p: Planet, rates: Rates, dtMs: number) {
   const h = dtMs / HOUR;
   const cap = capacities(p);
+  let mined = 0;
   for (const r of RESOURCES) {
     const cur = p.resources[r];
     // Si ya se superó la capacidad (botín, devoluciones) no se pierde nada, pero no se produce más.
-    if (cur < cap[r]) p.resources[r] = Math.min(cap[r], cur + rates.perHour[r] * h);
+    if (cur < cap[r]) {
+      p.resources[r] = Math.min(cap[r], cur + rates.perHour[r] * h);
+      mined += p.resources[r] - cur;
+    }
   }
+  if (p.deposit != null && p.deposit > 0) p.deposit = Math.max(0, p.deposit - mined);
+}
+
+/** Cuándo se agota el yacimiento de un puesto avanzado al ritmo actual (Infinity si no se agota). */
+function depletionAt(p: Planet, rates: Rates, t: number): number {
+  if (p.deposit == null || p.deposit <= 0) return Infinity;
+  const perHour = rates.perHour.ferrita + rates.perHour.silicio + rates.perHour.helio3;
+  return perHour > 0 ? t + (p.deposit / perHour) * HOUR : Infinity;
 }
 
 /**
@@ -205,7 +226,15 @@ export function advance(state: GameState, nowMs: number): GameState {
     if (ff < next) next = Math.max(t, ff);
 
     const rates = state.planets.map((p) => productionRates(p, ctx));
-    state.planets.forEach((p, i) => integrate(p, rates[i]!, next - t));
+    // Un yacimiento que se agota cambia la producción: es un suceso más.
+    const depletion = state.planets.map((p, i) => depletionAt(p, rates[i]!, t));
+    for (const d of depletion) if (d < next) next = Math.max(t, Math.ceil(d));
+    state.planets.forEach((p, i) => {
+      const before = p.deposit;
+      integrate(p, rates[i]!, next - t);
+      if (depletion[i]! <= next) p.deposit = 0;
+      if (before != null && before > 0 && p.deposit === 0) pushLog(state, { at: next, type: "yacimiento_agotado", planetId: p.id });
+    });
     state.now = next;
   }
   throw new Error("advance: demasiados sucesos en un solo avance");
@@ -233,11 +262,15 @@ function missingResources(p: Planet, cost: Resources): string | null {
 /** Requisitos de un edificio (sin mirar recursos ni cola). null si se cumplen. */
 export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>): string | null {
   const d = BUILDINGS[building];
+  const place = placementLock(p, building);
+  if (place) return place;
   if (d.requiresTrait && !p.traits.includes(d.requiresTrait)) {
     const t = { atmosfera: "atmósfera", agua: "agua líquida" }[d.requiresTrait];
     return `El planeta necesita ${t}`;
   }
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [BuildingId, number][]) {
+    // Lunas y puestos no tienen laboratorio: la investigación es de todo el imperio.
+    if (req === "laboratorio" && (p.kind ?? "planeta") !== "planeta") continue;
     if (p.buildings[req] < lvl) return `Requiere ${BUILDINGS[req].name} ${lvl}`;
   }
   for (const [req, lvl] of Object.entries(d.requiresTech ?? {}) as [TechId, number][]) {

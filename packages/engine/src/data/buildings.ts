@@ -24,7 +24,9 @@ export type BuildingId =
   | "laboratorio"
   | "hangar"
   | "astillero_pequeno"
-  | "centro_defensa";
+  | "centro_defensa"
+  | "astillero_mediano"
+  | "base_lunar";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -54,9 +56,15 @@ export interface BuildingDef {
   requiresTrait?: PlanetTrait;
   /** Casillas que ocupa cada nivel (1 por defecto). */
   fields?: number;
+  /** Dónde se puede construir (por defecto, solo en planetas). */
+  onlyOn?: BodyOwnership[];
   /** Texto corto para la interfaz. */
   description: string;
 }
+
+/** Tipos de asentamiento propio: planeta (natal o colonia), luna y puesto avanzado. */
+export type BodyOwnership = "planeta" | "luna" | "puesto";
+const EVERYWHERE: BodyOwnership[] = ["planeta", "luna", "puesto"];
 
 const def = (d: BuildingDef) => d;
 
@@ -64,13 +72,14 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   mina_ferrita: def({
     id: "mina_ferrita", name: "Mina de ferrita", kind: "mina",
     baseCost: { ferrita: 60, silicio: 15, helio3: 0 }, costGrowth: 1.5,
-    produces: { resource: "ferrita", factor: 30 }, energyUse: 10,
+    produces: { resource: "ferrita", factor: 30 }, energyUse: 10, onlyOn: EVERYWHERE,
     description: "Extrae ferrita, el metal de cascos y estructuras.",
   }),
   mina_silicio: def({
     id: "mina_silicio", name: "Mina de silicio", kind: "mina",
     baseCost: { ferrita: 48, silicio: 24, helio3: 0 }, costGrowth: 1.6,
     produces: { resource: "silicio", factor: 20 }, energyUse: 10,
+    onlyOn: EVERYWHERE,
     description: "Extrae silicio para electrónica y escudos.",
   }),
   extractor_helio3: def({
@@ -78,12 +87,14 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     baseCost: { ferrita: 225, silicio: 75, helio3: 0 }, costGrowth: 1.5,
     produces: { resource: "helio3", factor: 10 }, energyUse: 20,
     requires: { mina_ferrita: 3, central_termica: 2 },
+    onlyOn: EVERYWHERE,
     description: "Extrae helio-3: combustible e investigación.",
   }),
   central_termica: def({
     id: "central_termica", name: "Central térmica", kind: "energia",
     baseCost: { ferrita: 75, silicio: 30, helio3: 0 }, costGrowth: 1.5,
     energyOut: 22,
+    onlyOn: EVERYWHERE,
     description: "La central básica: energía barata en cualquier planeta.",
   }),
   parque_eolico: def({
@@ -101,16 +112,19 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   almacen_ferrita: def({
     id: "almacen_ferrita", name: "Almacén de ferrita", kind: "almacen",
     baseCost: { ferrita: 1000, silicio: 0, helio3: 0 }, costGrowth: 2, stores: "ferrita",
+    onlyOn: EVERYWHERE,
     description: "Más capacidad de ferrita. Lo que no cabe se pierde.",
   }),
   almacen_silicio: def({
     id: "almacen_silicio", name: "Almacén de silicio", kind: "almacen",
     baseCost: { ferrita: 1000, silicio: 500, helio3: 0 }, costGrowth: 2, stores: "silicio",
+    onlyOn: EVERYWHERE,
     description: "Más capacidad de silicio.",
   }),
   tanque_helio3: def({
     id: "tanque_helio3", name: "Tanque de helio-3", kind: "almacen",
     baseCost: { ferrita: 1000, silicio: 1000, helio3: 0 }, costGrowth: 2, stores: "helio3",
+    onlyOn: EVERYWHERE,
     description: "Más capacidad de helio-3.",
   }),
   fabrica_robots: def({
@@ -141,7 +155,20 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     id: "centro_defensa", name: "Centro de defensa", kind: "defensa",
     baseCost: { ferrita: 600, silicio: 300, helio3: 0 }, costGrowth: 2, energyUse: 10,
     requires: { laboratorio: 1 }, requiresTech: { balistica: 1 },
+    onlyOn: EVERYWHERE,
     description: "Construye las defensas del planeta. Su nivel limita cuáles.",
+  }),
+  astillero_mediano: def({
+    id: "astillero_mediano", name: "Astillero mediano", kind: "industria",
+    baseCost: { ferrita: 6000, silicio: 4000, helio3: 1500 }, costGrowth: 2, energyUse: 25,
+    requires: { astillero_pequeno: 4 }, requiresTech: { ingenieria_estructural: 3 },
+    description: "En la fase 3 fabrica la nave terraformadora. Destructores y cruceros llegan en la fase 4.",
+  }),
+  base_lunar: def({
+    id: "base_lunar", name: "Base lunar", kind: "industria",
+    baseCost: { ferrita: 4000, silicio: 8000, helio3: 4000 }, costGrowth: 2,
+    onlyOn: ["luna"],
+    description: "Da a la luna 3 casillas por nivel (ocupa 1). Sin ella la luna solo tiene 1 casilla.",
   }),
 };
 

@@ -11,7 +11,10 @@ import { clock, duration, num } from "./format";
 
 const shipName = (id: string) => SHIP_CLASSES[id]?.name ?? id;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
-const KIND_TEXT: Record<BattleReport["kind"], string> = { ataque: "Ataque", defensa: "Defensa", espionaje: "Espionaje", reciclaje: "Reciclaje" };
+const KIND_TEXT: Record<BattleReport["kind"], string> = {
+  ataque: "Ataque", defensa: "Defensa", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
+  colonizacion: "Colonización", terraformacion: "Terraformación",
+};
 const OUTCOME_TEXT: Record<BattleReport["outcome"], string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "Informe" };
 
 function ShipList({ ships, empty }: { ships: Record<string, number>; empty?: string }) {
@@ -47,7 +50,9 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
       </div>
       <section className="panel intro">
         <div className="lbl">{FACILITY_NAMES[fac]} · nivel {lvl}</div>
-        {lvl === 0 ? (
+        {lvl === 0 && planet.kind !== "planeta" && fac !== "centro_defensa" ? (
+          <div>Los astilleros y el hangar solo se construyen en planetas. Cambia de planeta arriba.</div>
+        ) : lvl === 0 ? (
           <div>
             Todavía no tienes {FACILITY_NAMES[fac].toLowerCase()}. Constrúyelo en Planeta → {fac === "centro_defensa" ? "Defensa" : "Industria"}.
           </div>
@@ -148,7 +153,7 @@ export function ProductionQueues({ game, planet, act }: { game: GameState; plane
 
 /* ───────────── Flotas ───────────── */
 
-type Plan = { kind: MissionKind; target: MissionTarget };
+export type Plan = { kind: MissionKind; target: MissionTarget };
 
 export function FleetView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -250,9 +255,30 @@ const ALLOWED: Record<MissionKind, (c: ShipClass) => boolean> = {
   ataque: (c) => c.combatant || c.id === "carguero_ligero",
   espionaje: (c) => c.id === "sonda",
   reciclaje: (c) => c.id === "reciclador" || c.id === "carguero_ligero",
+  exploracion: (c) => c.id === "sonda",
+  colonizacion: (c) => c.id === "colonizadora",
+  puesto: (c) => c.id === "colonizadora",
+  terraformacion: (c) => c.id === "terraformadora",
 };
 
-function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; act: Act; onClose: () => void }) {
+const NO_SHIPS: Record<MissionKind, string> = {
+  ataque: "No tienes naves de combate atracadas.",
+  espionaje: "Necesitas sondas (Astillero pequeño + Sensores 1).",
+  reciclaje: "Necesitas recicladores (Astillero pequeño 4).",
+  exploracion: "Necesitas una sonda (Astillero pequeño + Sensores 1).",
+  colonizacion: "Necesitas una colonizadora (Astillero pequeño 4, Terraformación 1).",
+  puesto: "Necesitas una colonizadora (Astillero pequeño 4, Terraformación 1).",
+  terraformacion: "Necesitas una terraformadora (Astillero mediano 2, Terraformación 1).",
+};
+
+/** Cuántas naves de cada tipo se proponen al abrir el compositor. */
+function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number): number {
+  if (kind === "ataque") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
+  if (kind === "espionaje" || kind === "reciclaje") return max;
+  return Math.min(1, max);
+}
+
+export function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; act: Act; onClose: () => void }) {
   const { game, planet, plan, act } = props;
   const available: Record<string, number> = {};
   for (const [id, n] of Object.entries(planet.ships)) available[id] = (available[id] ?? 0) + n;
@@ -263,7 +289,7 @@ function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; a
     const init: Record<string, string> = {};
     for (const id of ids) {
       const max = available[id]!;
-      init[id] = String(plan.kind === "ataque" && id === "caza_ligero" ? Math.min(max, lim.squadron * lim.military) : plan.kind === "ataque" ? 0 : max);
+      init[id] = String(initialPick(plan.kind, id, max, lim.squadron * lim.military));
     }
     return init;
   });
@@ -279,9 +305,7 @@ function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; a
         <button className="btn ghost small" onClick={props.onClose}>Cerrar</button>
       </div>
       {ids.length === 0 ? (
-        <div className="muted small">
-          {plan.kind === "espionaje" ? "Necesitas sondas (Astillero pequeño + Sensores 1)." : plan.kind === "reciclaje" ? "Necesitas recicladores (Astillero pequeño 4)." : "No tienes naves de combate atracadas."}
-        </div>
+        <div className="muted small">{NO_SHIPS[plan.kind]}</div>
       ) : (
         <div className="picker">
           {ids.map((id) => (
@@ -297,7 +321,9 @@ function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; a
       )}
       {check.ok ? (
         <div className="small">
-          Llega en {duration(check.value.travelMs)} · vuelve en {duration(2 * check.value.travelMs)} · {num(check.value.fuel)} He3 de combustible · bodega {num(check.value.cargo)}
+          Llega en {duration(check.value.travelMs)}
+          {plan.kind === "colonizacion" || plan.kind === "puesto" ? " · la colonizadora se queda allí" : plan.kind === "terraformacion" ? " · se queda en órbita hasta llegar a 100" : ` · vuelve en ${duration(2 * check.value.travelMs)}`}
+          {" "}· {num(check.value.fuel)} He3 de combustible{check.value.cargo > 0 ? ` · bodega ${num(check.value.cargo)}` : ""}
           {check.value.damaged.length > 0 && <span className="bad"> · {check.value.damaged.length} van dañadas</span>}
         </div>
       ) : (
@@ -317,24 +343,31 @@ function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; a
   );
 }
 
-export function Movements({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  const raids = incomingRaids(game, planet.id);
-  const missions = game.missions.filter((m) => m.planetId === planet.id);
-  if (raids.length === 0 && missions.length === 0) return null;
+export function Movements({ game, planet, act, all }: { game: GameState; planet: Planet; act: Act; all?: boolean }) {
+  const raids = all ? game.planets.flatMap((p) => incomingRaids(game, p.id)) : incomingRaids(game, planet.id);
+  const missions = all ? game.missions : game.missions.filter((m) => m.planetId === planet.id);
+  const from = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
+  if (raids.length === 0 && missions.length === 0)
+    return all ? (
+      <section className="panel">
+        <div className="lbl">Movimientos</div>
+        <div className="muted small">No hay flotas en vuelo. Envíalas desde Flotas (piratas) o desde Galaxia (explorar y colonizar).</div>
+      </section>
+    ) : null;
   return (
     <div className="panel">
-      <div className="lbl">Movimientos</div>
+      <div className="lbl">Movimientos{all ? " del imperio" : ""}</div>
       {raids.map((r) => (
         <div key={`r${r.id}`} className="move raid">
           <div className="qline">
-            <span>⚠ Incursión de {game.nests.find((n) => n.id === r.nestId)?.name}</span>
+            <span>⚠ Incursión de {game.nests.find((n) => n.id === r.nestId)?.name}{all ? ` → ${from(r.planetId)}` : ""}</span>
             <span className="mono">{duration(r.arriveAt - game.now)}</span>
           </div>
           <div className="small muted">{Object.entries(r.ships).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}</div>
         </div>
       ))}
       {missions.map((m) => {
-        const at = m.phase === "ida" ? m.arriveAt : m.returnAt;
+        const at = m.phase === "ida" ? m.arriveAt : m.phase === "vuelta" ? m.returnAt : m.tickAt ?? game.now;
         const n = Object.values(m.ships).reduce((a, x) => a + x, 0) + m.damaged.length;
         return (
           <div key={m.id} className="move">
@@ -343,10 +376,11 @@ export function Movements({ game, planet, act }: { game: GameState; planet: Plan
               <span className="mono">{duration(at - game.now)}</span>
             </div>
             <div className="small muted">
-              {m.phase === "ida" ? "De camino" : "Volviendo"} · {n} {n === 1 ? "nave" : "naves"}
+              {all ? `Desde ${from(m.planetId)} · ` : ""}
+              {m.phase === "ida" ? "De camino" : m.phase === "vuelta" ? "Volviendo" : "En órbita: próximo punto de habitabilidad"} · {n} {n === 1 ? "nave" : "naves"}
               {m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 > 0 && ` · trae ${num(m.cargo.ferrita)}/${num(m.cargo.silicio)}/${num(m.cargo.helio3)}`}
             </div>
-            {m.phase === "ida" && (
+            {m.phase !== "vuelta" && (
               <button className="btn ghost small" onClick={() => act((g, now) => recallMission(g, m.id, now))}>Hacer volver</button>
             )}
           </div>
@@ -391,7 +425,7 @@ export function ReportsView({ game, rerender }: { game: GameState; rerender: () 
     return (
       <section className="panel">
         <div className="lbl">Informes</div>
-        <div className="muted small">Aquí aparecerán tus batallas, espionajes y reciclajes.</div>
+        <div className="muted small">Aquí aparecerán tus batallas, espionajes, reciclajes, exploraciones y colonias.</div>
       </section>
     );
   return (
@@ -477,6 +511,13 @@ function ReportDetail({ report: r }: { report: BattleReport }) {
         </>
       )}
       {r.collected && <div className="small">Recogido: {num(r.collected.ferrita)} Fe · {num(r.collected.silicio)} Si</div>}
+      {r.system && <div className="small">Sistema [{r.system.galaxy}:{r.system.system}] explorado: ya puedes ver sus planetas en Galaxia.</div>}
+      {r.body && (
+        <div className="small">
+          {r.body.name} {coords(r.body.coords)}{r.body.habitability !== undefined ? ` · habitabilidad ${r.body.habitability}` : ""}
+        </div>
+      )}
+      {r.note && <div className="small effect">{r.note}</div>}
     </section>
   );
 }

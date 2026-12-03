@@ -233,3 +233,65 @@ input { font: inherit; }
   .res { padding: 6px 12px; }
   .res .val { font-size: 16px; }
 }
+
+/* Fase 3: galaxia, colonias y movimientos */
+.sel { background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; color: var(--text); min-height: 34px; max-width: 100%; }
+.planet-sel { max-width: 230px; }
+.good { color: var(--good); }
+.chip.good-chip { color: var(--good); border-color: #2e7a55; }
+.chip.own-chip { color: var(--accent); border-color: var(--accent2); margin-left: 8px; }
+.chip.sec-alta { color: var(--good); border-color: #2e7a55; }
+.chip.sec-baja { color: var(--warn); border-color: #7a6227; }
+.chip.sec-sin_ley { color: var(--bad); border-color: #7a2e35; }
+.row.nomt { margin-top: 0; }
+.region-name { flex: 1 1 180px; min-width: 0; }
+.galaxy-head { gap: 6px; }
+.starmap { position: relative; background: radial-gradient(ellipse at center, #0f1a33 0%, #060a14 75%); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.starmap canvas { display: block; touch-action: none; cursor: grab; }
+.starmap canvas:active { cursor: grabbing; }
+.map-legend { position: absolute; left: 10px; bottom: 8px; right: 70px; display: flex; flex-wrap: wrap; gap: 2px 12px; pointer-events: none; }
+.lg { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.lg.home { border: 1.5px solid var(--accent); }
+.lg.own { border: 1.5px solid var(--good); }
+.lg.dim { background: #ffe08a77; }
+.map-zoom { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
+.map-zoom .btn { min-width: 34px; }
+.star-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: 1px; }
+.bodies { display: flex; flex-direction: column; gap: 6px; }
+.body-group { border-top: 1px solid var(--line); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.body-group:first-child { border-top: none; padding-top: 0; }
+.body-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; }
+.body-line.moon { padding-left: 22px; }
+.body-line.owned b { color: #fff; }
+.body-main { display: flex; gap: 10px; align-items: flex-start; flex: 1 1 260px; min-width: 0; }
+.body-text { min-width: 0; }
+.body-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.body-dot { flex: 0 0 14px; width: 14px; height: 14px; border-radius: 50%; margin-top: 3px; background: #8d9bb8; box-shadow: inset -3px -2px 4px #0008; }
+.body-line.moon .body-dot { flex-basis: 9px; width: 9px; height: 9px; margin-top: 5px; }
+.t-templado { background: radial-gradient(circle at 35% 35%, #4fb07a, #1d4a86 70%); }
+.t-oceanico { background: radial-gradient(circle at 35% 35%, #5fb8ff, #123c78 70%); }
+.t-arido { background: radial-gradient(circle at 35% 35%, #e0b27a, #7a4a22 75%); }
+.t-helado { background: radial-gradient(circle at 35% 35%, #f2fbff, #8fb8d8 75%); }
+.t-volcanico { background: radial-gradient(circle at 35% 35%, #ff7b4a, #3a1410 75%); }
+.t-sin_atmosfera { background: radial-gradient(circle at 35% 35%, #b8b8b8, #4a4a50 75%); }
+.t-gaseoso { background: repeating-linear-gradient(170deg, #d9b98a 0 3px, #b07c4c 3px 6px); }
+.t-rocosa { background: radial-gradient(circle at 35% 35%, #c9c9c9, #55565c 75%); }
+.t-helada { background: radial-gradient(circle at 35% 35%, #eef7ff, #7d9bb6 75%); }
+.t-volcanica { background: radial-gradient(circle at 35% 35%, #ff9a6b, #4a2018 75%); }
+.t-metalica { background: radial-gradient(circle at 35% 35%, #e6dccb, #6a5c48 75%); }
+.t-asteroide { background: radial-gradient(circle at 35% 35%, #a89c8c, #3e3630 75%); border-radius: 40% 55% 45% 60%; }
+.planet-sphere.t-templado {
+  background:
+    radial-gradient(circle at 32% 30%, #ffffff55 0 6%, transparent 22%),
+    radial-gradient(ellipse 60% 18% at 45% 40%, #2f7d5c99, transparent 70%),
+    radial-gradient(ellipse 50% 14% at 60% 66%, #2f7d5c88, transparent 70%),
+    radial-gradient(circle at 35% 35%, #3c87c9, #1d4a86 55%, #0a1730 80%);
+}
+.planet-sphere:not(.t-templado) { box-shadow: 0 0 30px #ffffff14, inset -18px -14px 30px #0009; }
+.planet-sphere.k-luna, .planet-sphere.k-puesto.t-asteroide { width: 76px; height: 76px; }
+.bar.dep span { background: linear-gradient(90deg, #7a5a2e, var(--fe)); }
+@media (max-width: 600px) {
+  .hide-sm { display: none; }
+  .planet-sel { max-width: 200px; }
+  .map-legend span:last-child { display: none; }
+}

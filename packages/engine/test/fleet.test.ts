@@ -282,7 +282,7 @@ describe("guardado y campaña", () => {
     for (const p of raw.planets) for (const k of ["ships", "damaged", "defenses", "production", "debris"]) delete p[k];
     delete raw.planets[0].buildings.hangar;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.schemaVersion).toBe(4);
+    expect(back.schemaVersion).toBe(5);
     expect(back.nests).toHaveLength(3);
     expect(back.planets[0]!.buildings.hangar).toBe(0);
     expect(back.planets[0]!.production.hangar).toEqual([]);

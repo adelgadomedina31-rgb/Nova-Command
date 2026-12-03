@@ -139,6 +139,17 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     hull: 1600, shield: 10, shieldType: "deflector", speed: 3000,
     weapons: [], cost: { ferrita: 10000, silicio: 6000, helio3: 2000 }, supplyDays: 10, combatant: false, cargo: 20000, fuel: 120,
   }),
+  // Expansión (fase 3).
+  colonizadora: ship({
+    id: "colonizadora", name: "Nave colonizadora", tags: ["apoyo"], sizePoints: 0, signature: 6,
+    hull: 3000, shield: 100, shieldType: "deflector", speed: 2500,
+    weapons: [], cost: { ferrita: 10000, silicio: 20000, helio3: 10000 }, supplyDays: 30, combatant: false, cargo: 7500, fuel: 120,
+  }),
+  terraformadora: ship({
+    id: "terraformadora", name: "Nave terraformadora", tags: ["apoyo"], sizePoints: 0, signature: 7,
+    hull: 4000, shield: 150, shieldType: "deflector", speed: 2000,
+    weapons: [], cost: { ferrita: 20000, silicio: 30000, helio3: 15000 }, supplyDays: 60, combatant: false, cargo: 0, fuel: 150,
+  }),
   // Satélite solar (astillero pequeño): da energía, no sale del planeta y no combate.
   // Está expuesto en órbita: cada ataque al planeta destruye una parte, aunque ganes.
   satelite_solar: ship({

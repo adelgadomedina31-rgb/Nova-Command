@@ -6,7 +6,8 @@
  */
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
-import { SCHEMA_VERSION, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { systemKey } from "../data/universe";
+import { SCHEMA_VERSION, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -69,6 +70,28 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     }));
     const log = ((raw.log as Raw[]) ?? []).filter((e) => e.type !== "reservas_fosiles_agotadas");
     return { ...raw, schemaVersion: 4, speed: UNIVERSE_SPEED, planets, log };
+  },
+  // v4 → v5 (fase 3): universo, tipos de asentamiento, luna natal, astillero mediano, exploración y terraformación.
+  4: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p, i) => {
+      const coords = p.coords as Coords;
+      return {
+        ...p,
+        kind: "planeta",
+        body: `p${coords.position}`,
+        bodyType: "templado",
+        maxFields: i === 0 ? HOME_FIELDS : (p.fields as number),
+        bonus: {},
+        foundedAt: raw.createdAt as number,
+        deposit: null,
+        buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+        production: { astillero_mediano: [], ...(p.production as Raw) },
+      };
+    });
+    const home = planets[0] as unknown as Planet;
+    planets.push(homeMoon(raw.seed as number, home, raw.now as number) as unknown as (typeof planets)[number]);
+    const explored = [systemKey(home.coords.galaxy, home.coords.system)];
+    return { ...raw, schemaVersion: 5, planets, research: { ...emptyResearch(), ...(raw.research as Raw) }, explored, terraform: {} };
   },
 };
 
