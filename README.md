@@ -4,7 +4,7 @@ Juego de estrategia espacial en un universo eterno: construcción y gestión de 
 
 > Estado: **fase 1, planeta**. Ya se juega la economía del planeta natal en el navegador: minas, energía, almacenes, laboratorio e investigación básica, con el reloj real.
 
-**Jugar en la web:** https://adelgadomedina31-rgb.github.io/nova-command/ (se publica sola con cada cambio en main).
+**Jugar en la web:** https://adelgadomedina31-rgb.github.io/Nova-Command/ (se publica sola con cada cambio en main).
 
 ## Requisitos
 
