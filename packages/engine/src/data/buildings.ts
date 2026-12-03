@@ -1,8 +1,7 @@
 import type { TechId } from "./research";
 /**
- * Edificios de la fase 0 (economía básica). El resto de edificios del
- * documento (astilleros, academia, centro de defensa, centrales avanzadas…)
- * se añaden en sus fases. Valores iniciales: se ajustan con
+ * Edificios de las fases 0 a 2. El resto de edificios del documento
+ * (astilleros mayores, academia, centrales avanzadas…) se añaden en sus fases. Valores iniciales: se ajustan con
  * `npm run sim:economia`.
  */
 export type ResourceId = "ferrita" | "silicio" | "helio3";
@@ -22,9 +21,12 @@ export type BuildingId =
   | "tanque_helio3"
   | "represa_hidro"
   | "fabrica_robots"
-  | "laboratorio";
+  | "laboratorio"
+  | "hangar"
+  | "astillero_pequeno"
+  | "centro_defensa";
 
-export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia";
+export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
 /** Rasgos del planeta que condicionan algunos edificios. */
 export type PlanetTrait = "fosil" | "atmosfera" | "agua";
@@ -126,6 +128,24 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     baseCost: { ferrita: 200, silicio: 400, helio3: 200 }, costGrowth: 2, baseTimeS: 400, energyUse: 12,
     requires: { mina_silicio: 2 },
     description: "Investiga tecnologías. Más nivel, investigación más rápida.",
+  }),
+  hangar: def({
+    id: "hangar", name: "Hangar de cazas", kind: "industria",
+    baseCost: { ferrita: 400, silicio: 200, helio3: 100 }, costGrowth: 2, baseTimeS: 480, energyUse: 10,
+    requiresTech: { ingenieria_estructural: 1 },
+    description: "Construye cazas. Cada nivel acelera su producción y agranda los escuadrones.",
+  }),
+  astillero_pequeno: def({
+    id: "astillero_pequeno", name: "Astillero pequeño", kind: "industria",
+    baseCost: { ferrita: 800, silicio: 400, helio3: 200 }, costGrowth: 2, baseTimeS: 900, energyUse: 15,
+    requires: { hangar: 2 }, requiresTech: { ingenieria_estructural: 2 },
+    description: "Fragatas, sondas, cargueros y recicladores.",
+  }),
+  centro_defensa: def({
+    id: "centro_defensa", name: "Centro de defensa", kind: "defensa",
+    baseCost: { ferrita: 600, silicio: 300, helio3: 0 }, costGrowth: 2, baseTimeS: 600, energyUse: 10,
+    requires: { laboratorio: 1 }, requiresTech: { balistica: 1 },
+    description: "Construye las defensas del planeta. Su nivel limita cuáles.",
   }),
 };
 

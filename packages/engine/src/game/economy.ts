@@ -10,7 +10,9 @@ import {
   emptyResources, type BuildingId, type ResourceId, type Resources,
 } from "../data/buildings";
 import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } from "../data/research";
-import { MAX_LOG, getPlanet, type GameEvent, type GameSpeed, type GameState, type Planet } from "./state";
+import { SHIP_CLASSES } from "../data/ships";
+import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from "./state";
+import { fleetNextEvent, processFleetEventsAt } from "./fleet";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -93,6 +95,8 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
     if (d.energyOut && !(d.fossilPerEnergy && p.fossilReserve <= 0)) produced += d.energyOut * curve(lvl) * bonus;
     if (d.energyUse) consumed += d.energyUse * curve(lvl);
   }
+  // Las defensas instaladas también consumen (poco) energía.
+  for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
   return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
 }
 
@@ -118,11 +122,6 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   }
   for (const r of RESOURCES) perHour[r] *= c.speed;
   return { perHour, fossilPerHour: fossilPerHour * c.speed, energy };
-}
-
-function pushLog(state: GameState, e: GameEvent) {
-  state.log.push(e);
-  if (state.log.length > MAX_LOG) state.log.splice(0, state.log.length - MAX_LOG);
 }
 
 function startBuildHead(state: GameState, p: Planet, at: number) {
@@ -165,6 +164,7 @@ function processEventsAt(state: GameState, t: number) {
       startResearchHead(state, r.finishAt);
       changed = true;
     }
+    if (processFleetEventsAt(state, t)) changed = true;
     if (!changed) return;
   }
 }
@@ -201,6 +201,8 @@ export function advance(state: GameState, nowMs: number): GameState {
     }
     const rf = state.researchQueue[0]?.finishAt;
     if (rf != null && rf < next) next = rf;
+    const ff = fleetNextEvent(state);
+    if (ff < next) next = Math.max(t, ff);
 
     const rates = state.planets.map((p) => productionRates(p, ctx));
     const depletion = state.planets.map((p, i) => {
