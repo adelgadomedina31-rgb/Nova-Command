@@ -1,18 +1,17 @@
 import type { GameState, Resources } from "@nova/engine";
-import { duration, num } from "./format";
+import { duration } from "./format";
+import { Amt } from "./res";
 
 export type Act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => void;
 
 export function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
-  const parts: [keyof Resources, string][] = [["ferrita", "Fe"], ["silicio", "Si"], ["helio3", "He3"]];
+  const parts: (keyof Resources)[] = ["ferrita", "silicio", "helio3"];
   return (
     <div className="cost">
       {parts
-        .filter(([k]) => cost[k] > 0)
-        .map(([k, l]) => (
-          <span key={k} className={have[k] < cost[k] ? "bad" : ""}>
-            {num(cost[k])} {l}
-          </span>
+        .filter((k) => cost[k] > 0)
+        .map((k) => (
+          <Amt key={k} r={k} n={cost[k]} bad={have[k] < cost[k]} />
         ))}
     </div>
   );

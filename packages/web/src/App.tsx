@@ -10,7 +10,8 @@ import { BrowserStorage } from "./storage";
 import { clock, duration, num, signed } from "./format";
 import { CostLine, QueueRow, type Act } from "./common";
 import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
-import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusText } from "./galaxy";
+import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
+import { BUILDING_ART, BUILDING_RES, ResIcon } from "./res";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
@@ -261,15 +262,20 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         const full = planet.resources[k] >= cap[k];
         return (
           <div key={k} className={`res ${cls}`}>
-            <div className="lbl">{label}</div>
-            <div className={`val ${full ? "bad" : ""}`}>{num(planet.resources[k])}</div>
-            <div className="sub">
-              {signed(rates.perHour[k])}/h · cap {num(cap[k])}
+            <ResIcon r={k} size={44} />
+            <div className="res-txt">
+              <div className="lbl">{label}</div>
+              <div className={`val ${full ? "bad" : ""}`}>{num(planet.resources[k])}</div>
+              <div className="sub">
+                {signed(rates.perHour[k])}/h · cap {num(cap[k])}
+              </div>
             </div>
           </div>
         );
       })}
       <div className={`res en ${e.ratio < 1 ? "alert" : ""}`}>
+        <Glyph kind="energia" />
+        <div className="res-txt">
         <div className="lbl">Energía</div>
         <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
           {num(e.produced - e.consumed)}
@@ -277,18 +283,51 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className="sub">
           {num(e.consumed)} usada / {num(e.produced)} producida{e.ratio < 1 ? ` · rinde ${Math.round(e.ratio * 100)} %` : ""}
         </div>
+        </div>
       </div>
       <div className="res cr">
-        <div className="lbl">Créditos</div>
-        <div className="val">{num(game.credits)}</div>
-        <div className="sub">recompensas por piratas</div>
+        <Glyph kind="creditos" />
+        <div className="res-txt">
+          <div className="lbl">Créditos</div>
+          <div className="val">{num(game.credits)}</div>
+          <div className="sub">recompensas por piratas</div>
+        </div>
       </div>
       <div className="res po">
-        <div className="lbl">Población</div>
-        <div className="val">{num(population(planet))}</div>
-        <div className="sub">solo informativa</div>
+        <Glyph kind="poblacion" />
+        <div className="res-txt">
+          <div className="lbl">Población</div>
+          <div className="val">{num(population(planet))}</div>
+          <div className="sub">solo informativa</div>
+        </div>
       </div>
     </div>
+  );
+}
+
+/** Iconos provisionales (vectoriales) para lo que aún no tiene arte. */
+function Glyph({ kind }: { kind: "energia" | "creditos" | "poblacion" }) {
+  const path = {
+    energia: <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor" />,
+    creditos: (
+      <>
+        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
+        <path d="M15 8.5a4 4 0 1 0 0 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+      </>
+    ),
+    poblacion: (
+      <>
+        <circle cx="9" cy="8" r="3.2" fill="currentColor" />
+        <circle cx="16.5" cy="9" r="2.6" fill="currentColor" opacity="0.7" />
+        <path d="M3 20c0-4 2.7-6.5 6-6.5s6 2.5 6 6.5z" fill="currentColor" />
+        <path d="M14 20c0-2.6-.6-4.3-1.6-5.4.9-.6 2-.9 3.1-.9 2.7 0 4.5 2.2 4.5 6.3z" fill="currentColor" opacity="0.7" />
+      </>
+    ),
+  }[kind];
+  return (
+    <span className={`glyph g-${kind}`} aria-hidden>
+      <svg viewBox="0 0 24 24" width="26" height="26">{path}</svg>
+    </span>
   );
 }
 
@@ -356,8 +395,8 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
             {planet.traits.map((t) => (
               <span key={t} className="chip">{TRAIT_NAMES[t] ?? t}</span>
             ))}
-            {bonusText(planet.bonus).map((t) => (
-              <span key={t} className="chip good-chip">{t}</span>
+            {bonusParts(planet.bonus).map(([r, pct]) => (
+              <span key={r} className="chip good-chip">+{pct} % <ResIcon r={r} size={14} /></span>
             ))}
             {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
           </div>
@@ -425,9 +464,17 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const check = canBuild(planet, id, game.research);
   const queued = planet.queue.filter((q) => q.building === id).length;
   return (
-    <div className={`card ${lock ? "locked" : ""}`}>
+    <div className={`card ${lock ? "locked" : ""} ${BUILDING_ART[id] ? "has-art" : ""}`}>
+      {BUILDING_ART[id] && (
+        <div className="card-art">
+          <img src={BUILDING_ART[id]} alt="" loading="lazy" draggable={false} />
+        </div>
+      )}
       <div className="card-head">
-        <div className="card-title">{d.name}</div>
+        <div className="card-title">
+          {BUILDING_RES[id] && <ResIcon r={BUILDING_RES[id]!} size={28} />}
+          {d.name}
+        </div>
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>
       </div>
       <div className="muted small">{d.description}</div>
