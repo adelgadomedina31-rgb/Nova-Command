@@ -8,6 +8,7 @@ import {
 } from "@nova/engine";
 import { CostLine, QueueRow, type Act } from "./common";
 import { clock, duration, num } from "./format";
+import { Amt, Amts } from "./res";
 
 const shipName = (id: string) => SHIP_CLASSES[id]?.name ?? id;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -202,7 +203,7 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
         {orbitDebris > 0 && (
           <div className="card">
             <div className="card-title">Escombros en la órbita de {planet.name}</div>
-            <div className="small">{num(planet.debris.ferrita)} Fe · {num(planet.debris.silicio)} Si</div>
+            <div className="small"><Amts res={planet.debris} /></div>
             <button className="btn" onClick={() => setPlan({ kind: "reciclaje", target: { type: "orbita", planetId: planet.id } })}>Reciclar</button>
           </div>
         )}
@@ -235,13 +236,13 @@ function NestCard({ nest, game, planet, onPlan }: { nest: PirateNest; game: Game
               .map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`)
               .join(", ")}
           </div>
-          <div className="muted">Botín: {num(nest.intel.loot.ferrita)} Fe · {num(nest.intel.loot.silicio)} Si · {num(nest.intel.loot.helio3)} He3</div>
+          <div className="muted">Botín: <Amts res={nest.intel.loot} /></div>
         </div>
       ) : (
         <div className="small muted">Sin información. Una sonda te dirá qué naves hay. Recompensa: {num(tier.bounty)} créditos.</div>
       )}
       {!dead && game.now < raidsFrom && <div className="small muted">Sin incursiones hasta dentro de {duration(raidsFrom - game.now)}.</div>}
-      {debris > 0 && <div className="small">Escombros: {num(nest.debris.ferrita)} Fe · {num(nest.debris.silicio)} Si</div>}
+      {debris > 0 && <div className="small">Escombros: <Amts res={nest.debris} /></div>}
       <div className="row">
         {!dead && <button className="btn pri small" onClick={() => onPlan("ataque")}>Atacar</button>}
         {!dead && <button className="btn small" onClick={() => onPlan("espionaje")}>Espiar</button>}
@@ -323,7 +324,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         <div className="small">
           Llega en {duration(check.value.travelMs)}
           {plan.kind === "colonizacion" || plan.kind === "puesto" ? " · la colonizadora se queda allí" : plan.kind === "terraformacion" ? " · se queda en órbita hasta llegar a 100" : ` · vuelve en ${duration(2 * check.value.travelMs)}`}
-          {" "}· {num(check.value.fuel)} He3 de combustible{check.value.cargo > 0 ? ` · bodega ${num(check.value.cargo)}` : ""}
+          {" "}· combustible <Amt r="helio3" n={check.value.fuel} />{check.value.cargo > 0 ? ` · bodega ${num(check.value.cargo)}` : ""}
           {check.value.damaged.length > 0 && <span className="bad"> · {check.value.damaged.length} van dañadas</span>}
         </div>
       ) : (
@@ -378,7 +379,7 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
             <div className="small muted">
               {all ? `Desde ${from(m.planetId)} · ` : ""}
               {m.phase === "ida" ? "De camino" : m.phase === "vuelta" ? "Volviendo" : "En órbita: próximo punto de habitabilidad"} · {n} {n === 1 ? "nave" : "naves"}
-              {m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 > 0 && ` · trae ${num(m.cargo.ferrita)}/${num(m.cargo.silicio)}/${num(m.cargo.helio3)}`}
+              {m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 > 0 && <> · trae <Amts res={m.cargo} /></>}
             </div>
             {m.phase !== "vuelta" && (
               <button className="btn ghost small" onClick={() => act((g, now) => recallMission(g, m.id, now))}>Hacer volver</button>
@@ -487,14 +488,14 @@ function ReportDetail({ report: r }: { report: BattleReport }) {
             <Losses title="Enemigo" side={them} />
           </div>
           {(b.debris.ferrita > 0 || b.debris.silicio > 0) && (
-            <div className="small">Escombros: {num(b.debris.ferrita)} Fe · {num(b.debris.silicio)} Si (recógelos con recicladores).</div>
+            <div className="small">Escombros: <Amts res={b.debris} /> (recógelos con recicladores).</div>
           )}
         </>
       )}
       {!b && r.kind === "defensa" && <div className="small">No había naves ni defensas para combatir.</div>}
       {r.loot && (
         <div className="small">
-          {r.playerSide === "defensor" ? "Se llevaron" : "Botín"}: {num(r.loot.ferrita)} Fe · {num(r.loot.silicio)} Si · {num(r.loot.helio3)} He3
+          {r.playerSide === "defensor" ? "Se llevaron" : "Botín"}: <Amts res={r.loot} />
           {r.playerSide === "atacante" && " (lo que cupo en las bodegas)"}
         </div>
       )}
@@ -507,10 +508,10 @@ function ReportDetail({ report: r }: { report: BattleReport }) {
         <>
           <div className="lbl mt">Naves y defensas</div>
           <ShipList ships={{ ...r.intel.ships, ...r.intel.defenses }} />
-          <div className="small">Botín guardado: {num(r.intel.loot.ferrita)} Fe · {num(r.intel.loot.silicio)} Si · {num(r.intel.loot.helio3)} He3</div>
+          <div className="small">Botín guardado: <Amts res={r.intel.loot} /></div>
         </>
       )}
-      {r.collected && <div className="small">Recogido: {num(r.collected.ferrita)} Fe · {num(r.collected.silicio)} Si</div>}
+      {r.collected && <div className="small">Recogido: <Amts res={r.collected} /></div>}
       {r.system && <div className="small">Sistema [{r.system.galaxy}:{r.system.system}] explorado: ya puedes ver sus planetas en Galaxia.</div>}
       {r.body && (
         <div className="small">

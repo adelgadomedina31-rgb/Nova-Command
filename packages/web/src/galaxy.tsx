@@ -14,6 +14,7 @@ import {
 import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
 import { num } from "./format";
+import { ResIcon } from "./res";
 
 const REGIONS_PER_GALAXY = regionOf(SYSTEMS_PER_GALAXY);
 export const SECURITY_TEXT: Record<Security, string> = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" };
@@ -26,10 +27,10 @@ export function bodyTypeName(type: string): string {
   return type;
 }
 
-export function bonusText(bonus: Partial<Record<keyof typeof RES_SHORT, number>>): string[] {
+export function bonusParts(bonus: Partial<Record<keyof typeof RES_SHORT, number>>): [keyof typeof RES_SHORT, number][] {
   return (Object.keys(RES_SHORT) as (keyof typeof RES_SHORT)[])
     .filter((r) => (bonus[r] ?? 0) > 0)
-    .map((r) => `+${Math.round((bonus[r] ?? 0) * 100)} % ${RES_SHORT[r]}`);
+    .map((r) => [r, Math.round((bonus[r] ?? 0) * 100)]);
 }
 
 export function GalaxyView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
@@ -374,7 +375,9 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
           <div className="small muted">
             {bodyTypeName(body.type)} · {body.fields} {body.fields === 1 ? "casilla" : "casillas"}
             {hab !== null && <> · habitabilidad <span className={hab >= 60 ? "good" : ""}>{hab}</span>{terraformed && " (terraformado)"}</>}
-            {bonusText(body.bonus).map((t) => ` · ${t}`).join("")}
+            {bonusParts(body.bonus).map(([r, pct]) => (
+              <span key={r} className="bonus"> · +{pct} % <ResIcon r={r} size={14} /></span>
+            ))}
           </div>
           {terraforming && <div className="small effect">Terraformadora en órbita</div>}
           {enRoute && <div className="small effect">Colonizadora de camino</div>}
