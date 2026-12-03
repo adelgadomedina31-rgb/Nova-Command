@@ -4,7 +4,7 @@
 
 1. **El motor no sabe nada de pantallas.** `packages/engine` es TypeScript puro, sin DOM ni red. La interfaz (React + Three.js, fase 1 en adelante) solo lee el estado y envía órdenes. Así el mismo motor sirve en el navegador, en la app (PWA o Capacitor) y, cuando llegue el multijugador, en un servidor que tenga la última palabra.
 2. **Determinista.** Toda la aleatoriedad pasa por `createRng(semilla)`. Una batalla o una partida con la misma semilla da siempre el mismo resultado: sirve para pruebas, repeticiones y para que el servidor pueda verificar.
-3. **Reloj real.** No hay pausa ni turnos. `advance(estado, ahora)` integra la partida por tramos entre sucesos (fin de una obra, reservas agotadas), así que da lo mismo llamarla cada segundo que una vez tras días sin conexión. La velocidad (x1, x2, x5) se fija al crear la partida.
+3. **Reloj real.** No hay pausa ni turnos. `advance(estado, ahora)` integra la partida por tramos entre sucesos (fin de una obra, investigación o misión), así que da lo mismo llamarla cada segundo que una vez tras días sin conexión. Como en OGame hay una sola velocidad de universo, `UNIVERSE_SPEED` = x8, igual para todos: multiplica la producción y divide los tiempos de obras, investigación, astilleros, vuelos y piratas.
 4. **Datos separados de las reglas.** Los valores de equilibrio están en `src/data/` y en la constante `COMBAT`, para ajustarlos con los simuladores sin tocar la lógica.
 
 ## Módulos
@@ -43,6 +43,9 @@ Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados
 
 ## Flotas y piratas (fase 2)
 
+- **Producción (OGame):** mina = factor · N · 1,1^N · 1,25 (las minas rinden un 25 % más que en OGame) más la producción pasiva, por la velocidad del universo. Ferrita 30, silicio 20, helio-3 10. A x8, la mina de ferrita 2 da unas 966/h.
+- **Obras (OGame):** horas = (Fe + Si) / (2500 · max(4 − N/2, 1) · (1 + robots)), entre la velocidad del universo; la automatización suma un 5 % por nivel.
+- **Energía:** la central térmica no gasta nada (ya no hay combustible fósil); eólica y represa siguen dependiendo de atmósfera y agua.
 - **Fabricación:** una unidad tras otra; horas por unidad = (Fe + Si) / (2500 · (1 + nivel de la instalación)), entre la velocidad y la energía disponible. Se paga al encargar.
 - **Reparación:** las naves vuelven con su casco; vuelan dañadas o pasan por su instalación pagando el 30 % del coste por cada 100 % de casco perdido.
 - **Límites:** escuadrones de min(12, 5 + hangar) cazas; puestos de combate 2 (+1 hangar 3, +1 astillero 1, +2 hangar 5 y astillero 3); apoyo 1 con astillero 1 y 2 con astillero 3.
@@ -57,7 +60,7 @@ React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus
 
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
 ## Próximas fases
 

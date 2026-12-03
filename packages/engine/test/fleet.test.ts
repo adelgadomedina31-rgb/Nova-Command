@@ -11,7 +11,7 @@ const T0 = Date.UTC(2026, 0, 1);
 
 /** Partida con hangar, astillero y defensa ya construidos y recursos de sobra. */
 function armed(seed = 1): GameState {
-  const g = createGame({ seed, nowMs: T0 });
+  const g = createGame({ seed, nowMs: T0, speed: 1 });
   const p = g.planets[0]!;
   Object.assign(p.buildings, { hangar: 2, astillero_pequeno: 1, centro_defensa: 2, laboratorio: 2, central_termica: 12 });
   Object.assign(g.research, {
@@ -23,7 +23,7 @@ function armed(seed = 1): GameState {
 
 describe("fabricación", () => {
   it("pide la instalación y las tecnologías", () => {
-    const g = createGame({ seed: 1, nowMs: T0 });
+    const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     g.planets[0]!.resources = { ferrita: 1e5, silicio: 1e5, helio3: 1e5 };
     const r = canProduce(g, "p1", "caza_ligero", 1);
     expect(r.ok).toBe(false);
@@ -73,7 +73,7 @@ describe("fabricación", () => {
 
 describe("límites de flota y viajes", () => {
   it("escuadrones y puestos crecen con el hangar y el astillero", () => {
-    const g = createGame({ seed: 1, nowMs: T0 });
+    const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     const p = g.planets[0]!;
     p.buildings.hangar = 1;
     expect(fleetLimits(p)).toMatchObject({ squadron: 6, military: 2, support: 0, attackMissions: 1 });
@@ -117,7 +117,7 @@ describe("límites de flota y viajes", () => {
 
 describe("piratas", () => {
   it("hay tres nidos cerca del planeta natal, del más débil al más fuerte", () => {
-    const g = createGame({ seed: 3, nowMs: T0 });
+    const g = createGame({ seed: 3, nowMs: T0, speed: 1 });
     expect(g.nests.map((n) => n.tier)).toEqual([1, 2, 3]);
     const home = g.planets[0]!.coords;
     expect(g.nests[0]!.coords.system).toBe(home.system);
@@ -181,7 +181,7 @@ describe("piratas", () => {
   });
 
   it("tras la protección llegan incursiones: las defensas combaten y se reconstruyen", () => {
-    const g = createGame({ seed: 5, nowMs: T0 });
+    const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     const p = g.planets[0]!;
     p.defenses = { centinela: 6, enjambre: 4 };
     p.resources = { ferrita: 8000, silicio: 8000, helio3: 2000 };
@@ -199,7 +199,7 @@ describe("piratas", () => {
   });
 
   it("sin defensas, la incursión se lleva recursos", () => {
-    const g = createGame({ seed: 5, nowMs: T0 });
+    const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     const p = g.planets[0]!;
     advance(g, g.nests[0]!.nextRaidAt + 1);
     p.resources = { ferrita: 8000, silicio: 8000, helio3: 2000 };
@@ -211,7 +211,7 @@ describe("piratas", () => {
   });
 
   it("los nidos crecen con el tiempo, con tope", () => {
-    const g = createGame({ seed: 2, nowMs: T0 });
+    const g = createGame({ seed: 2, nowMs: T0, speed: 1 });
     g.nests = g.nests.slice(2); // solo el Fortín, que tarda en lanzar incursiones
     const n = g.nests[0]!;
     n.nextRaidAt = Infinity;
@@ -239,14 +239,14 @@ describe("reparación", () => {
 
 describe("guardado y campaña", () => {
   it("una partida de la fase 1 (v2) se carga con nidos y sin naves", () => {
-    const g = createGame({ seed: 9, nowMs: T0 });
+    const g = createGame({ seed: 9, nowMs: T0, speed: 1 });
     const raw = JSON.parse(serialize(g));
     raw.schemaVersion = 2;
     for (const k of ["missions", "nests", "raids", "reports", "nextId"]) delete raw[k];
     for (const p of raw.planets) for (const k of ["ships", "damaged", "defenses", "production", "debris"]) delete p[k];
     delete raw.planets[0].buildings.hangar;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.schemaVersion).toBe(3);
+    expect(back.schemaVersion).toBe(4);
     expect(back.nests).toHaveLength(3);
     expect(back.planets[0]!.buildings.hangar).toBe(0);
     expect(back.planets[0]!.production.hangar).toEqual([]);
@@ -265,7 +265,7 @@ describe("guardado y campaña", () => {
 
   it("el bot gana su primera batalla contra piratas en la primera semana", () => {
     for (const seed of [1, 42]) {
-      const g = createGame({ seed, nowMs: T0 });
+      const g = createGame({ seed, nowMs: T0, speed: 1 });
       runCampaignBot(g, "p1", T0 + 7 * DAY);
       const win = g.reports.find((r) => r.kind === "ataque" && r.outcome === "victoria");
       expect(win, `semilla ${seed}`).toBeDefined();

@@ -1,12 +1,12 @@
 /**
  * Economía: producción, energía, almacenes, casillas, colas de construcción
  * e investigación, con el reloj real. `advance` integra por tramos entre
- * sucesos (fin de una obra o investigación, agotamiento de reservas), así
+ * sucesos (fin de una obra, investigación o misión), así
  * que da el mismo resultado si se llama cada segundo o una sola vez tras
  * días sin conectarse.
  */
 import {
-  BASE_STORAGE, BUILDINGS, MAX_QUEUE, PASSIVE_PRODUCTION, RESOURCES, ROBOTICS_PER_LEVEL, TIME_GROWTH,
+  BASE_STORAGE, BUILD_TIME_DIVISOR, BUILDINGS, MAX_QUEUE, MINE_BONUS, PASSIVE_PRODUCTION, RESOURCES,
   emptyResources, type BuildingId, type ResourceId, type Resources,
 } from "../data/buildings";
 import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } from "../data/research";
@@ -44,11 +44,17 @@ export function researchCost(tech: TechId, level: number): Resources {
   return scaled(d.baseCost, d.costGrowth, level);
 }
 
-/** Tiempo de construcción en ms: T = Tbase · 1.5^(N-1) / (1 + 0.1 · robots + 0.05 · automatización) / velocidad. */
+/**
+ * Tiempo de construcción en ms, con la fórmula de OGame:
+ * (Fe + Si) / (2500 · max(4 − N/2, 1) · (1 + robots)) horas, entre la velocidad del universo.
+ * La automatización suma un 5 % por nivel. Mínimo 1 segundo.
+ */
 export function buildTimeMs(building: BuildingId, level: number, robotics: number, speed: GameSpeed, automation = 0): number {
-  const d = BUILDINGS[building];
-  const speedup = 1 + ROBOTICS_PER_LEVEL * robotics + TECH_BONUS.automationPerLevel * automation;
-  return Math.round((d.baseTimeS * 1000 * TIME_GROWTH ** (level - 1)) / speedup / speed);
+  const c = buildCost(building, level);
+  const early = Math.max(4 - level / 2, 1);
+  const speedup = (1 + robotics) * (1 + TECH_BONUS.automationPerLevel * automation);
+  const hours = (c.ferrita + c.silicio) / (BUILD_TIME_DIVISOR * early * speedup);
+  return Math.max(1000, Math.round((hours * HOUR) / speed));
 }
 
 /** Tiempo de investigación en ms: (Fe + Si) / (1000 · (1 + laboratorio)) horas, dividido por la energía disponible. */
@@ -92,7 +98,7 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
     if (lvl <= 0) continue;
     const d = BUILDINGS[id];
-    if (d.energyOut && !(d.fossilPerEnergy && p.fossilReserve <= 0)) produced += d.energyOut * curve(lvl) * bonus;
+    if (d.energyOut) produced += d.energyOut * curve(lvl) * bonus;
     if (d.energyUse) consumed += d.energyUse * curve(lvl);
   }
   // Las defensas instaladas también consumen (poco) energía.
@@ -103,8 +109,6 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
 export interface Rates {
   /** Producción por hora de reloj real (ya incluye la velocidad de la partida). */
   perHour: Resources;
-  /** Reservas fósiles consumidas por hora. */
-  fossilPerHour: number;
   energy: EnergyBalance;
 }
 
@@ -113,15 +117,13 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   const energy = energyBalance(p, c.research);
   const mining = 1 + TECH_BONUS.miningPerLevel * (c.research.mineria_profunda ?? 0);
   const perHour = { ...PASSIVE_PRODUCTION };
-  let fossilPerHour = 0;
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
     if (lvl <= 0) continue;
     const d = BUILDINGS[id];
-    if (d.produces) perHour[d.produces.resource] += d.produces.factor * curve(lvl) * energy.ratio * mining;
-    if (d.fossilPerEnergy && d.energyOut && p.fossilReserve > 0) fossilPerHour += d.energyOut * curve(lvl) * d.fossilPerEnergy;
+    if (d.produces) perHour[d.produces.resource] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS;
   }
   for (const r of RESOURCES) perHour[r] *= c.speed;
-  return { perHour, fossilPerHour: fossilPerHour * c.speed, energy };
+  return { perHour, energy };
 }
 
 function startBuildHead(state: GameState, p: Planet, at: number) {
@@ -177,10 +179,6 @@ function integrate(p: Planet, rates: Rates, dtMs: number) {
     // Si ya se superó la capacidad (botín, devoluciones) no se pierde nada, pero no se produce más.
     if (cur < cap[r]) p.resources[r] = Math.min(cap[r], cur + rates.perHour[r] * h);
   }
-  if (rates.fossilPerHour > 0) {
-    p.fossilReserve -= rates.fossilPerHour * h;
-    if (p.fossilReserve < 1e-6) p.fossilReserve = 0;
-  }
 }
 
 /**
@@ -205,19 +203,7 @@ export function advance(state: GameState, nowMs: number): GameState {
     if (ff < next) next = Math.max(t, ff);
 
     const rates = state.planets.map((p) => productionRates(p, ctx));
-    const depletion = state.planets.map((p, i) => {
-      const fp = rates[i]!.fossilPerHour;
-      return fp > 0 ? t + (p.fossilReserve / fp) * HOUR : Infinity;
-    });
-    for (const d of depletion) if (d < next) next = Math.max(t, d);
-
-    state.planets.forEach((p, i) => {
-      integrate(p, rates[i]!, next - t);
-      if (depletion[i]! <= next) {
-        p.fossilReserve = 0;
-        pushLog(state, { at: next, type: "reservas_fosiles_agotadas", planetId: p.id });
-      }
-    });
+    state.planets.forEach((p, i) => integrate(p, rates[i]!, next - t));
     state.now = next;
   }
   throw new Error("advance: demasiados sucesos en un solo avance");
@@ -246,7 +232,7 @@ function missingResources(p: Planet, cost: Resources): string | null {
 export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>): string | null {
   const d = BUILDINGS[building];
   if (d.requiresTrait && !p.traits.includes(d.requiresTrait)) {
-    const t = { fosil: "yacimientos fósiles", atmosfera: "atmósfera", agua: "agua líquida" }[d.requiresTrait];
+    const t = { atmosfera: "atmósfera", agua: "agua líquida" }[d.requiresTrait];
     return `El planeta necesita ${t}`;
   }
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [BuildingId, number][]) {

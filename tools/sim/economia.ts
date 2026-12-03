@@ -1,13 +1,13 @@
 /**
  * Simulador de economía: juega un planeta con el bot económico sin pantallas
  * y muestra el ritmo de progreso. Uso:
- *   npm run sim:economia             → 60 días a velocidad x1
- *   npm run sim:economia -- 30 5     → 30 días a velocidad x5
+ *   npm run sim:economia             → 14 días a la velocidad del universo (x8)
+ *   npm run sim:economia -- 30 1     → 30 días a velocidad x1 (referencia)
  */
-import { BUILDINGS, TECHS, createGame, energyBalance, productionRates, runEconomyBot, usedFields, type GameSpeed, type TechId } from "../../packages/engine/src/index";
+import { BUILDINGS, TECHS, createGame, energyBalance, productionRates, runEconomyBot, usedFields, UNIVERSE_SPEED, type GameSpeed, type TechId } from "../../packages/engine/src/index";
 
-const days = Number(process.argv[2] ?? 60);
-const speed = Number(process.argv[3] ?? 1) as GameSpeed;
+const days = Number(process.argv[2] ?? 14);
+const speed = Number(process.argv[3] ?? UNIVERSE_SPEED) as GameSpeed;
 const DAY = 86_400_000;
 const t0 = Date.UTC(2026, 0, 1);
 const g = createGame({ seed: 42, nowMs: t0, speed });
@@ -34,8 +34,6 @@ for (const d of checkpoints) {
   console.log(`  Investigación: ${techs || "ninguna"} · casillas ${usedFields(p)}/${p.fields}`);
   console.log(
     `  Producción/h: Fe ${Math.round(r.perHour.ferrita)} · Si ${Math.round(r.perHour.silicio)} · He3 ${Math.round(r.perHour.helio3)}` +
-      ` · energía ${Math.round(e.produced)}/${Math.round(e.consumed)} · reservas fósiles ${Math.round(p.fossilReserve)}`,
+      ` · energía ${Math.round(e.produced)}/${Math.round(e.consumed)}`,
   );
 }
-const fossil = g.log.find((e) => e.type === "reservas_fosiles_agotadas");
-if (fossil) console.log(`\nReservas fósiles agotadas el día ${((fossil.at - t0) / DAY).toFixed(1)}: hace falta otra fuente de energía (eólica o hidroeléctrica).`);

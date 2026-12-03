@@ -28,7 +28,7 @@ Opciones de los simuladores:
 ```bash
 npm run sim:combate -- 2000                        # 2000 batallas por escenario
 npm run sim:combate -- 1 veteranos_asteroides      # una batalla, ronda a ronda
-npm run sim:economia -- 30 5                       # 30 días a velocidad x5
+npm run sim:economia -- 30 1                       # 30 días a velocidad x1 (el universo va a x8)
 ```
 
 ## Estructura

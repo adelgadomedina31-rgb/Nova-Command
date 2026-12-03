@@ -6,14 +6,14 @@ const T0 = Date.UTC(2026, 0, 1);
 
 describe("guardado", () => {
   it("ida y vuelta sin perder nada", () => {
-    const g = createGame({ seed: 3, nowMs: T0 });
+    const g = createGame({ seed: 3, nowMs: T0, speed: 1 });
     enqueueBuild(g, "p1", "mina_silicio", T0);
     expect(deserialize(serialize(g))).toEqual(g);
   });
 
   it("al cargar se pone al día con lo que pasó sin conexión", async () => {
     const storage = new MemoryStorage();
-    const g = createGame({ seed: 3, nowMs: T0 });
+    const g = createGame({ seed: 3, nowMs: T0, speed: 1 });
     enqueueBuild(g, "p1", "mina_ferrita", T0);
     await saveGame(storage, "principal", g);
     const loaded = await loadGame(storage, "principal", T0 + 24 * HOUR);
@@ -23,7 +23,7 @@ describe("guardado", () => {
   });
 
   it("rechaza partidas de una versión más nueva", () => {
-    const g = createGame({ seed: 3, nowMs: T0 });
+    const g = createGame({ seed: 3, nowMs: T0, speed: 1 });
     const json = serialize({ ...g, schemaVersion: SCHEMA_VERSION + 1 });
     expect(() => deserialize(json)).toThrow(/más nueva/);
   });

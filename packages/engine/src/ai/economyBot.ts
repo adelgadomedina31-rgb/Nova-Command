@@ -63,7 +63,7 @@ export function chooseBuilding(p: Planet, ctx: EconomyContext): BuildingId {
   const best = filtered[0] ?? "mina_ferrita";
   // 3. Energía si la obra elegida la dejaría en negativo.
   if (BUILDINGS[best].energyUse && energyAfter(p, best, ctx) < 0) {
-    const plants = ENERGY_PLANTS.filter(available).filter((b) => !(b === "central_termica" && p.fossilReserve < 5000));
+    const plants = ENERGY_PLANTS.filter(available);
     plants.sort((a, b) => sum(buildCost(a, nextLevel(p, a))) / energyGain(p, a, ctx) - sum(buildCost(b, nextLevel(p, b))) / energyGain(p, b, ctx));
     if (plants[0]) return plants[0];
   }
