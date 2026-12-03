@@ -6,7 +6,7 @@
  */
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
-import { SCHEMA_VERSION, emptyBuildings, emptyResearch, type GameState } from "./state";
+import { SCHEMA_VERSION, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -44,6 +44,21 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
     }));
     return { ...raw, schemaVersion: 2, credits: START_CREDITS, research: emptyResearch(), researchQueue: [], planets };
+  },
+  // v2 → v3 (fase 2): naves, defensas, instalaciones, misiones, nidos piratas e informes.
+  // Los nidos se crean al cargar: la protección de novato cuenta desde la creación de la partida.
+  2: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => ({
+      ...p,
+      buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+      ...emptyMilitary(),
+    }));
+    const research = { ...emptyResearch(), ...(raw.research as Raw) };
+    const home = (planets[0] as Raw).coords as Coords;
+    const now = raw.now as number;
+    const nests = createNests(raw.seed as number, home, Math.max(now, raw.createdAt as number), raw.speed as GameSpeed);
+    // Si la partida ya pasó la protección, los nidos empiezan con su crecimiento a cero y la primera incursión tarda un poco.
+    return { ...raw, schemaVersion: 3, planets, research, missions: [], nests, raids: [], reports: [], nextId: 1 };
   },
 };
 

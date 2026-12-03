@@ -1,3 +1,4 @@
+import type { DamageType } from "../data/damage";
 import type { Doctrine } from "../data/terrain";
 
 export interface SkillLevel {
@@ -21,11 +22,15 @@ export interface FleetInput {
   commander: SkillLevel;
   doctrine: Doctrine;
   groups: ShipGroupInput[];
+  /** Multiplicador de eficacia (defensas con poca energía, por ejemplo). Por defecto 1. */
+  efficiency?: number;
 }
 
 export interface SideInput {
   name: string;
   fleets: FleetInput[];
+  /** Bonos de investigación: daño extra por tipo (0.06 = +6 %) y escudo extra. */
+  bonus?: { damage?: Partial<Record<DamageType, number>>; shield?: number };
 }
 
 export interface BattleInput {

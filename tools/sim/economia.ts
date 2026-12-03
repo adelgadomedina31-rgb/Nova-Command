@@ -38,4 +38,4 @@ for (const d of checkpoints) {
   );
 }
 const fossil = g.log.find((e) => e.type === "reservas_fosiles_agotadas");
-if (fossil) console.log(`\nReservas fósiles agotadas el día ${((fossil.at - t0) / DAY).toFixed(1)}: hace falta energía nueva (nuclear en la fase 1).`);
+if (fossil) console.log(`\nReservas fósiles agotadas el día ${((fossil.at - t0) / DAY).toFixed(1)}: hace falta otra fuente de energía (eólica o hidroeléctrica).`);

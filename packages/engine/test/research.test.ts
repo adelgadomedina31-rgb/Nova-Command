@@ -150,7 +150,7 @@ describe("guardado: migración de la fase 0", () => {
       }],
     };
     const g = deserialize(JSON.stringify(v1));
-    expect(g.schemaVersion).toBe(2);
+    expect(g.schemaVersion).toBe(3);
     expect(g.credits).toBe(1000);
     expect(g.planets[0]!.fields).toBe(163);
     expect(g.planets[0]!.buildings.laboratorio).toBe(0);

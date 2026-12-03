@@ -13,16 +13,20 @@
 |---|---|
 | `rng.ts` | Generador con semilla (mulberry32). |
 | `experience.ts` | Niveles con 6 estrellas, curva de XP, rangos de oficial, tope de la academia. |
-| `data/ships.ts` | Clases de nave de la fase 0 con puntos de tamaño, armas, escudos y costes. |
+| `data/ships.ts` | Clases de nave y defensas fijas con puntos de tamaño, armas, escudos, costes, bodega y combustible. |
+| `data/production.ts` | Qué fabrica cada instalación (hangar, astillero pequeño, Centro de defensa) y sus requisitos. |
+| `data/pirates.ts` | Niveles de nido pirata (Guarida, Nido, Fortín), botín, recompensa, crecimiento e incursiones. |
 | `data/damage.ts` | Tipos de daño, escudos, blindaje y munición. |
 | `data/terrain.ts` | Terrenos (frente en puntos, cobertura) y matriz de doctrinas. |
 | `data/buildings.ts` | Edificios de la economía básica: minas, energía (térmica, eólica, represa), almacenes, fábrica de robots, laboratorio. |
-| `data/research.ts` | Investigación básica de la fase 1 y sus bonos. |
+| `data/research.ts` | Investigación de las fases 1 y 2 (armas, escudos, sensores) y sus bonos. |
 | `combat/battle.ts` | Resolución de batallas y simulación Monte Carlo. |
 | `game/state.ts` | Estado de la partida e inicio igual para todos. |
 | `game/economy.ts` | Producción, energía, almacenes, casillas, colas de construcción e investigación, y `advance`. |
+| `game/fleet.ts` | Fabricación y reparación, límites de flota, misiones con viaje y combustible, nidos piratas, incursiones e informes. |
 | `game/save.ts` | Guardado con versión de formato, migraciones y adaptadores de almacenamiento. |
 | `ai/economyBot.ts` | Bot que juega la economía sin pantallas. |
+| `ai/militaryBot.ts` | Bot de campaña: economía, cazas, defensas y ataques a nidos (`npm run sim:campana`). |
 
 ## Combate
 
@@ -37,13 +41,23 @@ Rondas al estilo OGame (hasta 6). En cada ronda:
 
 Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados salen en `damaged` para pasar por el astillero.
 
+## Flotas y piratas (fase 2)
+
+- **Fabricación:** una unidad tras otra; horas por unidad = (Fe + Si) / (2500 · (1 + nivel de la instalación)), entre la velocidad y la energía disponible. Se paga al encargar.
+- **Reparación:** las naves vuelven con su casco; vuelan dañadas o pasan por su instalación pagando el 30 % del coste por cada 100 % de casco perdido.
+- **Límites:** escuadrones de min(12, 5 + hangar) cazas; puestos de combate 2 (+1 hangar 3, +1 astillero 1, +2 hangar 5 y astillero 3); apoyo 1 con astillero 1 y 2 con astillero 3.
+- **Viajes (OGame):** distancia 1000 + 5·Δposición en el mismo sistema y 2700 + 95·Δsistema fuera; tiempo 10 + 3500·√(10·distancia/velocidad) s; combustible por cada 1.000 de distancia.
+- **Nidos:** tres cerca del planeta natal (niveles 1 a 3). No crecen ni atacan durante la protección de novato (7 días a x1; el Nido desde el día 14 y el Fortín desde el 21). Crecen un 15 % cada 72 h hasta ×2,5. Destruido, paga la recompensa y reaparece a las 48 h un nivel más fuerte.
+- **Incursiones:** cada 60 h ±25 % sale la mitad del nido; combaten las naves de combate atracadas y las defensas (con la eficacia de la energía). Si ganan los piratas, se llevan el 25 % de cada recurso hasta llenar sus bodegas. El 70 % de las defensas destruidas se reconstruye sola.
+- Todo son sucesos del reloj: `advance` llama a `fleetNextEvent` y `processFleetEventsAt`, así que una incursión ocurre igual si estabas conectado o no.
+
 ## Interfaz (`packages/web`)
 
 React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus órdenes (`enqueueBuild`, `enqueueResearch`…). Cada segundo llama a `advance(estado, Date.now())`; guarda cada 15 s, al cambiar de pestaña y tras cada orden. Al abrir, pone la partida al día y muestra lo que pasó mientras no estabas. Está pensada para pantallas táctiles y móviles desde el principio (sin depender del ratón), para empaquetarla con Capacitor más adelante.
 
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas, y migra sola las partidas de la versión 1. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
 ## Próximas fases
 

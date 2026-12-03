@@ -41,6 +41,7 @@ describe("economía", () => {
 
   it("los almacenes ponen tope", () => {
     const g = createGame({ seed: 1, nowMs: T0 });
+    g.nests = []; // sin piratas que saqueen
     advance(g, T0 + 1000 * HOUR);
     expect(g.planets[0]!.resources.ferrita).toBe(storageCapacity(0));
   });

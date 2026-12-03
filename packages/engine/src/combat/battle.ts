@@ -5,7 +5,7 @@
  * munición y tipos de daño, moral, retirada con pérdidas y naves inutilizadas.
  */
 import { clamp, createRng, type Rng } from "../rng";
-import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, type AmmoType } from "../data/damage";
+import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, type AmmoType, type DamageType } from "../data/damage";
 import { SHIP_CLASSES, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
 import type { BattleInput, BattleResult, ClassLosses, FleetInput, SideInput, SideKey, SideResult } from "./types";
@@ -151,20 +151,24 @@ function pickTarget(rng: Rng, candidates: Unit[], w: Weapon): Unit | undefined {
   return candidates[candidates.length - 1];
 }
 
-function applyShot(rng: Rng, shooter: Unit, w: Weapon, target: Unit, mult: number, terrain: Terrain, targetIsDefender: boolean) {
+function applyShot(
+  rng: Rng, shooter: Unit, w: Weapon, target: Unit, mult: number, terrain: Terrain, targetIsDefender: boolean,
+  damageBonus?: Partial<Record<DamageType, number>>, targetShieldBonus?: number,
+) {
   const ammo = w.type === "cinetico" ? shooter.ammo : AMMO_TYPES.estandar!;
   const p = hitChance(shooter.ep, target.ep, ammo.accuracy, terrain.accuracyMod);
   if (!rng.chance(p)) return;
   const type = ammo.damageType ?? w.type;
   const cover = (targetIsDefender ? terrain.defenderCover : 0) + terrain.sharedCover;
-  let dmg = w.damage * ammo.damage * mult * (1 - cover);
+  let dmg = w.damage * ammo.damage * mult * (1 - cover) * (1 + (damageBonus?.[type] ?? 0));
+  const maxShield = target.cls.shield * (1 + (targetShieldBonus ?? 0));
   const explosionSize = w.explosionSize ?? (type === "explosivo" ? 4 : undefined);
   if (type === "explosivo" && explosionSize) dmg *= Math.min(1, target.cls.signature / explosionSize);
   const pen = ammo.penetration;
   if (target.shield > 0) {
     const sm = (1 - SHIELD_TYPES[target.cls.shieldType][type] * (1 - pen)) * (SHIELD_MULT[type] ?? 1);
     const eff = dmg * sm;
-    if (eff < COMBAT.bounceFraction * target.cls.shield) return; // rebota
+    if (eff < COMBAT.bounceFraction * maxShield) return; // rebota
     if (eff <= target.shield) {
       target.shield -= eff;
       return;
@@ -204,14 +208,17 @@ export function resolveBattle(input: BattleInput): BattleResult {
   for (let round = 1; round <= maxRounds; round++) {
     fought = round;
     // 1. Escudos al máximo.
-    for (const s of sides) for (const u of s.units) if (active(u)) u.shield = u.cls.shield * terrain.shieldMod;
+    for (const s of sides) {
+      const sb = 1 + (s.input.bonus?.shield ?? 0);
+      for (const u of s.units) if (active(u)) u.shield = u.cls.shield * terrain.shieldMod * sb;
+    }
 
     // 2. Multiplicadores por flota.
     for (const s of sides) {
       const enemyDoctrine = enemyOf(s).fleets[0]?.input.doctrine ?? "asalto";
       s.fleets.forEach((f, fi) => {
         const fleetPts = points(s.units.filter((u) => u.fleet === fi));
-        let m = (1 + COMBAT.commanderBonusPerLevel * f.nc) * cohesion(fleetPts, f.nc);
+        let m = (1 + COMBAT.commanderBonusPerLevel * f.nc) * cohesion(fleetPts, f.nc) * (f.input.efficiency ?? 1);
         m *= DOCTRINE_MATRIX[f.input.doctrine][enemyDoctrine];
         if (round === 1 && f.input.doctrine === "emboscada" && terrain.allowsAmbush) m *= COMBAT.ambushFirstStrike;
         f.multiplier = m;
@@ -244,7 +251,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
               again = false;
               const target = pickTarget(rng, candidates, w);
               if (!target) break;
-              applyShot(rng, shooter, w, target, mult, terrain, targetIsDefender);
+              applyShot(rng, shooter, w, target, mult, terrain, targetIsDefender, s.input.bonus?.damage, enemyOf(s).input.bonus?.shield);
               const r = w.rapidFire
                 ? Math.max(0, ...target.cls.tags.map((t: ShipTag) => w.rapidFire?.[t] ?? 0))
                 : 0;
@@ -321,11 +328,11 @@ function avgPilot(s: SideState): number {
 
 /** Persecución de la flota que se retira. */
 function pursue(rng: Rng, loser: SideState, winner: SideState) {
-  const pursuers = winner.units.filter((u) => active(u) && u.cls.combatant);
+  const pursuers = winner.units.filter((u) => active(u) && u.cls.combatant && !u.cls.immobile);
   if (pursuers.length === 0) return;
   const fastest = Math.max(...pursuers.map((u) => u.cls.speed));
   for (const u of loser.units) {
-    if (u.dead || u.lostInRetreat) continue;
+    if (u.dead || u.lostInRetreat || u.cls.immobile) continue; // las defensas no huyen ni se persiguen
     if (u.disabled) {
       u.lostInRetreat = true; // las inutilizadas no pueden huir
       continue;
@@ -351,8 +358,8 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     if (u.dead) c.destroyed++;
     else if (u.lostInRetreat) c.lostInRetreat++;
     else if (u.disabled) {
-      // Inutilizadas: el que se queda con el campo las remolca; el que lo pierde, no.
-      if (lostTheField) c.lostInRetreat++;
+      // Inutilizadas: el que se queda con el campo las remolca; el que lo pierde, no (las defensas se quedan).
+      if (lostTheField && !u.cls.immobile) c.lostInRetreat++;
       else {
         c.disabled++;
         damaged.push({ classId: u.cls.id, hullFraction: round2(u.hull / u.cls.hull) });
@@ -379,7 +386,7 @@ function debris(sides: readonly SideState[]) {
   let silicio = 0;
   for (const s of sides)
     for (const u of s.units)
-      if (u.dead || u.lostInRetreat) {
+      if ((u.dead || u.lostInRetreat) && !u.cls.immobile) {
         ferrita += u.cls.cost.ferrita * COMBAT.debrisFraction;
         silicio += u.cls.cost.silicio * COMBAT.debrisFraction;
       }

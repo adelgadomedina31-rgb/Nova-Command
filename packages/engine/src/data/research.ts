@@ -1,5 +1,5 @@
 /**
- * Investigación básica de la fase 1. El resto del árbol del documento
+ * Investigación de las fases 1 y 2. El resto del árbol del documento
  * (armas, escudos, propulsión avanzada, doctrina…) llega con sus fases.
  * Cada tecnología pide nivel de laboratorio y tecnologías previas.
  */
@@ -12,9 +12,21 @@ export type TechId =
   | "quimica"
   | "ingenieria_estructural"
   | "electronica"
-  | "propulsion_combustion";
+  | "propulsion_combustion"
+  | "balistica"
+  | "coheteria"
+  | "quimica_municion"
+  | "escudos"
+  | "sensores";
 
-export type TechBranch = "Industria" | "Química y energía" | "Estructura y materiales" | "Sensores y guerra electrónica" | "Propulsión";
+export type TechBranch =
+  | "Industria"
+  | "Química y energía"
+  | "Estructura y materiales"
+  | "Sensores y guerra electrónica"
+  | "Propulsión"
+  | "Armas"
+  | "Escudos";
 
 export interface TechDef {
   id: TechId;
@@ -68,7 +80,37 @@ export const TECHS: Record<TechId, TechDef> = {
     id: "propulsion_combustion", name: "Propulsión de combustión", branch: "Propulsión",
     baseCost: { ferrita: 400, silicio: 0, helio3: 600 }, costGrowth: 2, lab: 1,
     requires: { quimica: 1 },
-    effect: "Motores de las primeras naves (cazas, sondas y cargueros, fase 2).",
+    effect: "Motores de cazas, fragatas y cargueros. Cada nivel: +5 % de velocidad.",
+  }),
+  balistica: t({
+    id: "balistica", name: "Balística", branch: "Armas",
+    baseCost: { ferrita: 600, silicio: 200, helio3: 0 }, costGrowth: 2, lab: 1,
+    requires: { ingenieria_estructural: 1 },
+    effect: "Cañones cinéticos: cazas, fragatas, Centinela y Enjambre. +3 % de daño cinético por nivel.",
+  }),
+  coheteria: t({
+    id: "coheteria", name: "Cohetería", branch: "Armas",
+    baseCost: { ferrita: 800, silicio: 400, helio3: 200 }, costGrowth: 2, lab: 2,
+    requires: { quimica: 1 },
+    effect: "Misiles y torpedos: caza-bombardero y lanzamisiles Avispa. +3 % de daño explosivo por nivel.",
+  }),
+  quimica_municion: t({
+    id: "quimica_municion", name: "Química de munición", branch: "Química y energía",
+    baseCost: { ferrita: 400, silicio: 800, helio3: 400 }, costGrowth: 2, lab: 3,
+    requires: { quimica: 2 },
+    effect: "Cargas explosivas para torpedos. Base de la munición avanzada (fase 4).",
+  }),
+  escudos: t({
+    id: "escudos", name: "Escudos", branch: "Escudos",
+    baseCost: { ferrita: 200, silicio: 600, helio3: 0 }, costGrowth: 2, lab: 2,
+    requires: { ingenieria_energetica: 2 },
+    effect: "Escudos deflectores para fragatas y bombarderos. +3 % de escudo por nivel.",
+  }),
+  sensores: t({
+    id: "sensores", name: "Sensores", branch: "Sensores y guerra electrónica",
+    baseCost: { ferrita: 200, silicio: 800, helio3: 200 }, costGrowth: 2, lab: 2,
+    requires: { electronica: 1 },
+    effect: "Sondas de espionaje. Más nivel: ves antes las incursiones que se acercan.",
   }),
 };
 
@@ -76,6 +118,9 @@ export const TECH_IDS = Object.keys(TECHS) as TechId[];
 
 /** Bonos de las tecnologías por nivel. */
 export const TECH_BONUS = {
+  weaponPerLevel: 0.03,
+  shieldPerLevel: 0.03,
+  speedPerLevel: 0.05,
   energyPerLevel: 0.02,
   miningPerLevel: 0.02,
   automationPerLevel: 0.05,
