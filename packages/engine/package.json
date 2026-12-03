@@ -1,0 +1,8 @@
+{
+  "name": "@nova/engine",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "description": "Motor de reglas de Nova Command. TypeScript puro, sin dependencias del navegador, para que corra igual en el navegador, en una app o en un servidor."
+}

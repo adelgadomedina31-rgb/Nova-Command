@@ -1,0 +1,21 @@
+{
+  "name": "nova-command",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Nova Command: juego de estrategia espacial (fase 0: cimientos)",
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "sim:combate": "tsx tools/sim/combate.ts",
+    "sim:economia": "tsx tools/sim/economia.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  },
+  "engines": { "node": ">=20" }
+}
