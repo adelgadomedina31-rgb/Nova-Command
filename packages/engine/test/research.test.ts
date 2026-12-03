@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advance, buildTimeMs, canBuild, canResearch, cancelLastResearch, createGame, deserialize, energyBalance, enqueueBuild,
-  enqueueResearch, getPlanet, productionRates, researchCost, researchTimeMs, usedFields, type GameState,
+  enqueueResearch, getPlanet, productionRates, researchCost, researchTimeMs, usedFields, SCHEMA_VERSION, UNIVERSE_SPEED, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -9,7 +9,7 @@ const T0 = Date.UTC(2026, 0, 1);
 
 /** Partida con laboratorio y recursos de sobra para probar. */
 function withLab(): GameState {
-  const g = createGame({ seed: 1, nowMs: T0 });
+  const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
   const p = getPlanet(g, "p1");
   p.buildings.laboratorio = 2;
   p.buildings.central_termica = 10;
@@ -19,7 +19,7 @@ function withLab(): GameState {
 
 describe("fase 1: inicio", () => {
   it("todos empiezan con 1.000 créditos, 163 casillas y sin laboratorio", () => {
-    const g = createGame({ seed: 9, nowMs: T0 });
+    const g = createGame({ seed: 9, nowMs: T0, speed: 1 });
     expect(g.credits).toBe(1000);
     expect(g.planets[0]!.fields).toBe(163);
     expect(g.planets[0]!.buildings.laboratorio).toBe(0);
@@ -29,7 +29,7 @@ describe("fase 1: inicio", () => {
 
 describe("investigación", () => {
   it("necesita laboratorio", () => {
-    const g = createGame({ seed: 1, nowMs: T0 });
+    const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     expect(canResearch(g, "p1", "mineria_profunda")).toMatchObject({ ok: false, reason: "Requiere un laboratorio" });
   });
 
@@ -125,7 +125,7 @@ describe("casillas y planeta", () => {
     const g = withLab();
     const p = getPlanet(g, "p1");
     g.research.ingenieria_energetica = 2;
-    p.traits = ["fosil", "atmosfera"];
+    p.traits = ["atmosfera"];
     expect(canBuild(p, "represa_hidro", g.research)).toMatchObject({ ok: false, reason: "El planeta necesita agua líquida" });
   });
 
@@ -150,7 +150,9 @@ describe("guardado: migración de la fase 0", () => {
       }],
     };
     const g = deserialize(JSON.stringify(v1));
-    expect(g.schemaVersion).toBe(3);
+    expect(g.schemaVersion).toBe(SCHEMA_VERSION);
+    expect("fossilReserve" in g.planets[0]!).toBe(false);
+    expect(g.speed).toBe(UNIVERSE_SPEED);
     expect(g.credits).toBe(1000);
     expect(g.planets[0]!.fields).toBe(163);
     expect(g.planets[0]!.buildings.laboratorio).toBe(0);

@@ -3,7 +3,7 @@ import {
   BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild, canResearch, cancelLastBuild,
   cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
-  techLock, usedFields, type BuildingId, type GameEvent, type GameSpeed, type GameState, type Planet, type Resources,
+  techLock, usedFields, UNIVERSE_SPEED, type BuildingId, type GameEvent, type GameState, type Planet, type Resources,
   type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
@@ -65,7 +65,6 @@ export function App() {
 function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
   const [name, setName] = useState("Comandante");
   const [planet, setPlanet] = useState("Nova Prime");
-  const [speed, setSpeed] = useState<GameSpeed>(1);
   return (
     <div className="newgame">
       <div className="newgame-card">
@@ -82,16 +81,7 @@ function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
           <span>Nombre del planeta natal</span>
           <input value={planet} maxLength={24} onChange={(e) => setPlanet(e.target.value)} />
         </label>
-        <div className="field">
-          <span>Velocidad de la partida (no se puede cambiar después)</span>
-          <div className="seg">
-            {([1, 2, 5] as GameSpeed[]).map((s) => (
-              <button key={s} className={speed === s ? "on" : ""} onClick={() => setSpeed(s)}>
-                x{s}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="small muted">Universo de velocidad x{UNIVERSE_SPEED}: la misma para todos, como en OGame.</p>
         <button
           className="btn pri wide"
           onClick={() =>
@@ -99,7 +89,6 @@ function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
               createGame({
                 seed: Math.floor(Math.random() * 2 ** 31),
                 nowMs: Date.now(),
-                speed,
                 playerName: name.trim() || "Comandante",
                 planetName: planet.trim() || "Nova Prime",
               }),
@@ -185,7 +174,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
         </nav>
         <div className="who">
           <span className="muted">{g.player.name}</span>
-          <span className="chip">x{g.speed}</span>
+          <span className="chip">Universo x{g.speed}</span>
         </div>
       </header>
 
@@ -305,10 +294,6 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
   const [cat, setCat] = useState("extraccion");
   const used = usedFields(planet);
   const category = CATEGORIES.find((c) => c.id === cat)!;
-  const fossilDays = useMemo(() => {
-    const r = productionRates(planet, { speed: game.speed, research: game.research });
-    return r.fossilPerHour > 0 ? planet.fossilReserve / r.fossilPerHour / 24 : Infinity;
-  }, [planet, game, game.now]);
   return (
     <>
       <section className="planet-card">
@@ -323,7 +308,6 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
           <div className="lbl mt">Casillas {used} / {planet.fields}</div>
           <div className="bar"><span style={{ width: `${(100 * used) / planet.fields}%` }} /></div>
           <div className="traits">
-            <span className="chip">Yacimiento fósil: {num(planet.fossilReserve)}{Number.isFinite(fossilDays) ? ` (≈ ${Math.round(fossilDays)} días)` : ""}</span>
             <span className="chip">Atmósfera</span>
             <span className="chip">Agua líquida</span>
           </div>
@@ -551,8 +535,6 @@ function describe(e: GameEvent): string {
       return `${BUILDINGS[e.building].name} llegó al nivel ${e.level}`;
     case "investigacion_terminada":
       return `Investigación completada: ${TECHS[e.tech].name} ${e.level}`;
-    case "reservas_fosiles_agotadas":
-      return "Se agotó el yacimiento fósil: la central térmica ya no produce";
     case "produccion_terminada":
       return e.repair
         ? `Reparadas: ${e.count} × ${SHIP_CLASSES[e.unitId]?.name ?? e.unitId}`
@@ -589,7 +571,7 @@ function LogView({ game, onReset }: { game: GameState; onReset: () => void }) {
       <section className="panel">
         <div className="lbl">Partida</div>
         <div className="small muted">
-          Empezó el {clock(game.createdAt)} · velocidad x{game.speed} · se guarda sola en este navegador
+          Empezó el {clock(game.createdAt)} · universo x{game.speed} · se guarda sola en este navegador
           {storage.persistent ? "" : " (este navegador no deja guardar: se perderá al cerrar)"}.
         </div>
         {!confirm ? (

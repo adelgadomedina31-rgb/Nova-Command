@@ -6,10 +6,16 @@ import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
-/** Velocidad de la partida, fija al crearla (no hay pausa: el reloj es siempre real). */
-export type GameSpeed = 1 | 2 | 5;
+/**
+ * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
+ * multiplica la producción y divide los tiempos de obras, investigación,
+ * astilleros, vuelos y piratas. El campo `speed` de la partida existe solo para
+ * pruebas y simuladores.
+ */
+export const UNIVERSE_SPEED = 8;
+export type GameSpeed = number;
 
 export interface Coords {
   galaxy: number;
@@ -67,8 +73,6 @@ export interface Planet {
   traits: PlanetTrait[];
   buildings: Record<BuildingId, number>;
   resources: Resources;
-  /** Reservas fósiles que consume la central térmica. Al agotarse deja de producir. */
-  fossilReserve: number;
   queue: QueueItem[];
   /** Naves atracadas en buen estado. */
   ships: Record<string, number>;
@@ -159,8 +163,7 @@ export type GameEvent =
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
   | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
-  | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
-  | { at: number; type: "reservas_fosiles_agotadas"; planetId: string };
+  | { at: number; type: "investigacion_terminada"; tech: TechId; level: number };
 
 export interface GameState {
   schemaVersion: number;
@@ -197,6 +200,7 @@ export function pushLog(state: GameState, e: GameEvent) {
 export interface NewGameOptions {
   seed: number;
   nowMs: number;
+  /** Solo para pruebas y simuladores; por defecto, UNIVERSE_SPEED. */
   speed?: GameSpeed;
   playerName?: string;
   planetName?: string;
@@ -217,17 +221,16 @@ export function createGame(opts: NewGameOptions): GameState {
     name: opts.planetName ?? "Planeta natal",
     coords: { galaxy: 1 + rng.int(9), system: 1 + rng.int(499), position: 4 + rng.int(9) },
     fields: HOME_FIELDS,
-    traits: ["fosil", "atmosfera", "agua"],
+    traits: ["atmosfera", "agua"],
     buildings,
     resources: { ferrita: 500, silicio: 500, helio3: 0 },
-    fossilReserve: 40_000 + rng.int(20_001),
     queue: [],
     ...emptyMilitary(),
   };
   return {
     schemaVersion: SCHEMA_VERSION,
     seed: opts.seed,
-    speed: opts.speed ?? 1,
+    speed: opts.speed ?? UNIVERSE_SPEED,
     createdAt: opts.nowMs,
     now: opts.nowMs,
     player: { name: opts.playerName ?? "Comandante" },
@@ -236,7 +239,7 @@ export function createGame(opts: NewGameOptions): GameState {
     researchQueue: [],
     planets: [home],
     missions: [],
-    nests: createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? 1),
+    nests: createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED),
     raids: [],
     reports: [],
     nextId: 1,

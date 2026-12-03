@@ -103,8 +103,8 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   }
 }
 
-/** Juega la partida hasta `untilMs` tomando decisiones militares cada `stepH` horas. */
-export function runCampaignBot(state: GameState, planetId: string, untilMs: number, opts: CampaignOptions = {}, stepH = 1): GameState {
+/** Juega la partida hasta `untilMs` tomando decisiones militares cada `stepH` horas (por defecto, 1 hora de partida). */
+export function runCampaignBot(state: GameState, planetId: string, untilMs: number, opts: CampaignOptions = {}, stepH = 1 / state.speed): GameState {
   while (state.now < untilMs) {
     militaryStep(state, planetId, opts);
     const until = Math.min(untilMs, state.now + stepH * HOUR);

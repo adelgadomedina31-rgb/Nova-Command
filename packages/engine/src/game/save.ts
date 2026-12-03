@@ -6,7 +6,7 @@
  */
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
-import { SCHEMA_VERSION, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { SCHEMA_VERSION, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -40,7 +40,7 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const planets = (raw.planets as Raw[]).map((p) => ({
       ...p,
       fields: HOME_FIELDS,
-      traits: ["fosil", "atmosfera", "agua"],
+      traits: ["atmosfera", "agua"],
       buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
     }));
     return { ...raw, schemaVersion: 2, credits: START_CREDITS, research: emptyResearch(), researchQueue: [], planets };
@@ -59,6 +59,16 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const nests = createNests(raw.seed as number, home, Math.max(now, raw.createdAt as number), raw.speed as GameSpeed);
     // Si la partida ya pasó la protección, los nidos empiezan con su crecimiento a cero y la primera incursión tarda un poco.
     return { ...raw, schemaVersion: 3, planets, research, missions: [], nests, raids: [], reports: [], nextId: 1 };
+  },
+  // v3 → v4: sin combustible fósil y una sola velocidad de universo (como OGame).
+  // Las partidas antiguas pasan a la velocidad del universo; lo ya programado (obras, vuelos, piratas) termina como estaba.
+  3: (raw) => {
+    const planets = (raw.planets as Raw[]).map(({ fossilReserve: _f, ...p }) => ({
+      ...p,
+      traits: ((p.traits as string[]) ?? []).filter((t) => t !== "fosil"),
+    }));
+    const log = ((raw.log as Raw[]) ?? []).filter((e) => e.type !== "reservas_fosiles_agotadas");
+    return { ...raw, schemaVersion: 4, speed: UNIVERSE_SPEED, planets, log };
   },
 };
 
