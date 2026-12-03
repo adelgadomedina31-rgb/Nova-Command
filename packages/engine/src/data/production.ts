@@ -6,12 +6,13 @@
 import type { BuildingId } from "./buildings";
 import type { TechId } from "./research";
 
-export type FacilityId = "hangar" | "astillero_pequeno" | "centro_defensa";
-export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "centro_defensa"];
+export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "centro_defensa";
+export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "centro_defensa"];
 
 export const FACILITY_NAMES: Record<FacilityId, string> = {
   hangar: "Hangar de cazas",
   astillero_pequeno: "Astillero pequeño",
+  astillero_mediano: "Astillero mediano",
   centro_defensa: "Centro de defensa",
 };
 
@@ -36,6 +37,8 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "sonda", facility: "astillero_pequeno", level: 1, tech: { sensores: 1 }, role: "Espía nidos piratas y planetas." },
   { id: "carguero_ligero", facility: "astillero_pequeno", level: 1, tech: { propulsion_combustion: 2 }, role: "Lleva 5.000 de carga: botín y transporte." },
   { id: "reciclador", facility: "astillero_pequeno", level: 4, tech: { escudos: 2 }, role: "Recoge escombros después de una batalla." },
+  { id: "colonizadora", facility: "astillero_pequeno", level: 4, tech: { ingenieria_estructural: 2, terraformacion: 1 }, role: "Funda una colonia (habitabilidad 60 o más) o un puesto avanzado. Se queda allí." },
+  { id: "terraformadora", facility: "astillero_mediano", level: 2, tech: { terraformacion: 1, quimica: 3 }, role: "Se queda en órbita de un planeta hostil y sube su habitabilidad poco a poco. Gasta recursos cada hora." },
   { id: "centinela", facility: "centro_defensa", level: 1, tech: { balistica: 1 }, role: "Cañón barato; absorbe disparos." },
   { id: "enjambre", facility: "centro_defensa", level: 2, tech: { balistica: 3 }, role: "Antiaérea con disparo encadenado contra cazas." },
   { id: "avispa", facility: "centro_defensa", level: 3, tech: { coheteria: 2 }, role: "Salvas de misiles contra fragatas." },

@@ -1,6 +1,6 @@
 /**
- * Simulador de campaña (fase 2): el bot juega la economía, fabrica cazas y
- * ataca nidos piratas. Muestra cuándo llega cada hito y cada batalla. Uso:
+ * Simulador de campaña (fases 2 y 3): el bot juega la economía, fabrica cazas,
+ * ataca nidos piratas y funda una colonia y un puesto avanzado. Muestra cuándo llega cada hito y cada batalla. Uso:
  *   npm run sim:campana              → 7 días a la velocidad del universo (x8), semilla 42
  *   npm run sim:campana -- 21 1 7    → 21 días, velocidad x1, semilla 7
  */
@@ -32,6 +32,8 @@ for (const e of log) {
   if (e.type === "produccion_terminada") console.log(`${d(e.at)}  ${e.count} × ${e.unitId}${e.repair ? " reparadas" : ""}`);
   if (e.type === "incursion_detectada") console.log(`${d(e.at)}  ¡incursión de ${e.nestName}!`);
   if (e.type === "nido_reaparece") console.log(`${d(e.at)}  reaparece ${e.nestName}`);
+  if (e.type === "colonia_fundada") console.log(`${d(e.at)}  ★ ${e.kind === "planeta" ? "colonia fundada" : e.kind === "puesto" ? "puesto avanzado fundado" : "luna ocupada"}: ${e.name}`);
+  if (e.type === "yacimiento_agotado") console.log(`${d(e.at)}  yacimiento agotado en ${e.planetId}`);
   if (e.type === "batalla" && !e.title.startsWith("Incursión")) console.log(`${d(e.at)}  ${e.title}: ${e.outcome}`);
 }
 console.log("");
@@ -50,5 +52,10 @@ for (const r of g.reports) {
 // Los informes se recortan a los últimos 40; el registro guarda todas las batallas.
 const first = log.find((e) => e.type === "batalla" && e.outcome === "victoria" && !e.title.startsWith("Incursión"));
 console.log(first ? `\nPrimera victoria contra piratas: ${d(first.at)}` : "\nSin victorias contra piratas todavía.");
+const colony = log.find((e) => e.type === "colonia_fundada" && e.kind === "planeta");
+const outpost = log.find((e) => e.type === "colonia_fundada" && e.kind === "puesto");
+console.log(colony ? `Primera colonia: ${d(colony.at)}` : "Sin colonias todavía.");
+console.log(outpost ? `Primer puesto avanzado: ${d(outpost.at)}` : "Sin puestos avanzados todavía.");
+for (const q of g.planets.slice(1)) console.log(`  ${q.name} (${q.kind}): casillas ${q.fields}/${q.maxFields} · ${Object.entries(q.buildings).filter(([, n]) => n > 0).map(([b, n]) => `${b} ${n}`).join(", ") || "sin edificios"}`);
 const p = g.planets[0]!;
 console.log(`Al final: ${JSON.stringify(p.ships)} · dañadas ${p.damaged.length} · defensas ${JSON.stringify(p.defenses)} · créditos ${Math.round(g.credits)}`);

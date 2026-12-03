@@ -8,8 +8,9 @@
 import { TECHS, type TechId } from "../data/research";
 import { advance, canBuild, canResearch, enqueueBuild, enqueueResearch } from "../game/economy";
 import { canProduce, enqueueProduction, enqueueRepair, fleetLimits, maxAffordable, planMission, sendMission } from "../game/fleet";
+import { colonyCheck, isExplored, outpostCheck, systemAt } from "../game/colonies";
 import { getPlanet, type GameState } from "../game/state";
-import { runEconomyBot } from "./economyBot";
+import { chooseBuilding, runEconomyBot } from "./economyBot";
 
 const HOUR = 3_600_000;
 
@@ -103,10 +104,88 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   }
 }
 
+/** Tecnologías para la nave colonizadora (fase 3), en orden. */
+const COLONY_TECHS: [TechId, number][] = [
+  ["quimica", 2],
+  ["ingenieria_energetica", 2],
+  ["ingenieria_estructural", 2],
+  ["terraformacion", 1],
+];
+
+/**
+ * Expansión (fase 3): investiga Terraformación, sube el astillero pequeño a 4,
+ * fabrica dos colonizadoras y funda una colonia y un puesto avanzado en el
+ * sistema natal. Después construye en ellos con el bot económico.
+ */
+export function expansionStep(state: GameState, planetId: string) {
+  const p = getPlanet(state, planetId);
+  const fightersDone = FIGHTER_TECHS.every(([t, n]) => state.research[t] >= n) && p.buildings.hangar > 0;
+  if (!fightersDone) return;
+
+  if (state.researchQueue.length === 0) {
+    const next = COLONY_TECHS.find(([t, n]) => state.research[t] < n);
+    if (next && canResearch(state, planetId, next[0]).ok) enqueueResearch(state, planetId, next[0], state.now);
+  }
+  const colonies = state.planets.filter((x) => x.id !== planetId && x.kind === "planeta").length;
+  const outposts = state.planets.filter((x) => x.kind === "puesto").length;
+  const flying = (k: string) => state.missions.filter((m) => m.kind === k).length;
+  const wantColony = colonies + flying("colonizacion") === 0;
+  const wantOutpost = outposts + flying("puesto") === 0;
+  if (!wantColony && !wantOutpost) return;
+
+  // Astillero pequeño 4 (pide hangar 2).
+  if (p.queue.length === 0) {
+    const need = p.buildings.hangar < 2 ? "hangar" : p.buildings.astillero_pequeno < 4 ? "astillero_pequeno" : null;
+    if (need && canBuild(p, need, state.research).ok) enqueueBuild(state, planetId, need, state.now);
+  }
+
+  // Colonizadoras.
+  const ships = (p.ships.colonizadora ?? 0) + p.production.astillero_pequeno.reduce((a, q) => a + (q.unitId === "colonizadora" ? q.count - q.done : 0), 0);
+  const want = (wantColony ? 1 : 0) + (wantOutpost ? 1 : 0);
+  if (ships < want && canProduce(state, planetId, "colonizadora", 1).ok) enqueueProduction(state, planetId, "colonizadora", 1, state.now);
+
+  // Destinos en el sistema natal (ya explorado).
+  if (!(p.ships.colonizadora ?? 0) || !isExplored(state, p.coords)) return;
+  const sys = systemAt(state, p.coords);
+  if (wantColony) {
+    const best = sys.bodies.filter((b) => colonyCheck(state, p.coords, b.id).ok).sort((a, b) => b.habitability - a.habitability)[0];
+    if (best) {
+      const target = { type: "cuerpo" as const, coords: { ...p.coords, position: best.position }, body: best.id };
+      if (planMission(state, planetId, "colonizacion", target, { colonizadora: 1 }).ok) {
+        sendMission(state, planetId, "colonizacion", target, { colonizadora: 1 }, state.now);
+        return;
+      }
+    }
+  }
+  if (wantOutpost) {
+    const asOutpost = (id: string) => {
+      const c = outpostCheck(state, p.coords, id);
+      return c.ok && c.kind === "puesto";
+    };
+    const site = sys.bodies.find((b) => b.kind === "asteroide" && asOutpost(b.id)) ?? sys.bodies.find((b) => asOutpost(b.id));
+    if (site) {
+      const target = { type: "cuerpo" as const, coords: { ...p.coords, position: site.position }, body: site.id };
+      if (planMission(state, planetId, "puesto", target, { colonizadora: 1 }).ok) sendMission(state, planetId, "puesto", target, { colonizadora: 1 }, state.now);
+    }
+  }
+}
+
+/** Una obra en cada colonia y puesto que tenga la cola vacía. */
+function settlementsStep(state: GameState, homeId: string) {
+  const ctx = { speed: state.speed, research: state.research };
+  for (const q of state.planets) {
+    if (q.id === homeId || q.kind === "luna" || q.queue.length > 0) continue;
+    const b = chooseBuilding(q, ctx);
+    if (canBuild(q, b, state.research).ok) enqueueBuild(state, q.id, b, state.now);
+  }
+}
+
 /** Juega la partida hasta `untilMs` tomando decisiones militares cada `stepH` horas (por defecto, 1 hora de partida). */
 export function runCampaignBot(state: GameState, planetId: string, untilMs: number, opts: CampaignOptions = {}, stepH = 1 / state.speed): GameState {
   while (state.now < untilMs) {
     militaryStep(state, planetId, opts);
+    expansionStep(state, planetId);
+    settlementsStep(state, planetId);
     const until = Math.min(untilMs, state.now + stepH * HOUR);
     runEconomyBot(state, planetId, until);
     advance(state, until);

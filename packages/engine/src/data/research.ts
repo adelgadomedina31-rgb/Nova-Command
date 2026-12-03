@@ -17,7 +17,9 @@ export type TechId =
   | "coheteria"
   | "quimica_municion"
   | "escudos"
-  | "sensores";
+  | "sensores"
+  | "terraformacion"
+  | "administracion_imperial";
 
 export type TechBranch =
   | "Industria"
@@ -111,6 +113,18 @@ export const TECHS: Record<TechId, TechDef> = {
     baseCost: { ferrita: 200, silicio: 800, helio3: 200 }, costGrowth: 2, lab: 2,
     requires: { electronica: 1 },
     effect: "Sondas de espionaje. Más nivel: ves antes las incursiones que se acercan.",
+  }),
+  terraformacion: t({
+    id: "terraformacion", name: "Terraformación", branch: "Industria",
+    baseCost: { ferrita: 1000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
+    requires: { quimica: 2, ingenieria_energetica: 2 },
+    effect: "Nave colonizadora. Nv 1: terraformar templados (habitabilidad 40 a 60). Nv 2: áridos y oceánicos, y más rápido. Nv 3: helados y volcánicos. Nv 4: cúpulas sin atmósfera. Nv 5: estaciones en gigantes gaseosos.",
+  }),
+  administracion_imperial: t({
+    id: "administracion_imperial", name: "Administración imperial", branch: "Industria",
+    baseCost: { ferrita: 2000, silicio: 4000, helio3: 2000 }, costGrowth: 2, lab: 4,
+    requires: { terraformacion: 1 },
+    effect: "Gobernar más colonias: una más cada 2 niveles (empiezas con 10).",
   }),
 };
 

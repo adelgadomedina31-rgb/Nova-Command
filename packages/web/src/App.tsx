@@ -3,19 +3,20 @@ import {
   BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild, canResearch, cancelLastBuild,
   cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
-  techLock, usedFields, UNIVERSE_SPEED, type BuildingId, type GameEvent, type GameState, type Planet, type Resources,
-  type TechBranch, type TechId,
+  techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
+  systemAt, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { clock, duration, num, signed } from "./format";
 import { CostLine, QueueRow, type Act } from "./common";
 import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
+import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusText } from "./galaxy";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
 const storage = new BrowserStorage();
 
-type Tab = "planeta" | "investigacion" | "astillero" | "flotas" | "informes" | "registro";
+type Tab = "planeta" | "investigacion" | "astillero" | "flotas" | "galaxia" | "movimientos" | "informes" | "registro";
 
 export function App() {
   const [boot, setBoot] = useState<{ game: GameState | null; offline: GameEvent[]; away: number } | null>(null);
@@ -109,7 +110,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
   const gameRef = useRef(props.initial);
   const [, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>("planeta");
-  const [planetId] = useState(props.initial.planets[0]!.id);
+  const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
   const [offline, setOffline] = useState(props.offline.length > 0 || props.away > 60_000 ? props.offline : null);
   const [toast, setToast] = useState<string | null>(null);
   const rerender = useCallback(() => setTick((t) => t + 1), []);
@@ -147,7 +148,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
   };
 
   const g = gameRef.current;
-  const planet = g.planets.find((p) => p.id === planetId)!;
+  const planet = g.planets.find((p) => p.id === planetId) ?? g.planets[0]!;
   const unread = g.reports.filter((r) => !r.read).length;
 
   return (
@@ -165,15 +166,19 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
           <button className={tab === "flotas" ? "on" : ""} onClick={() => setTab("flotas")}>
             Flotas{g.raids.length > 0 ? <span className="dot bad-dot" /> : g.missions.length > 0 && <span className="dot" />}
           </button>
+          <button className={tab === "galaxia" ? "on" : ""} onClick={() => setTab("galaxia")}>Galaxia</button>
+          <button className={tab === "movimientos" ? "on" : ""} onClick={() => setTab("movimientos")}>
+            Movimientos{g.missions.length > 0 && <span className="count">{g.missions.length}</span>}
+          </button>
           <button className={tab === "informes" ? "on" : ""} onClick={() => setTab("informes")}>
             Informes{unread > 0 && <span className="count">{unread}</span>}
           </button>
           <button className={tab === "registro" ? "on" : ""} onClick={() => setTab("registro")}>Registro</button>
-          <button disabled title="Llega en la fase 3">Galaxia</button>
           <button disabled title="Llega en la fase 5">Mercado</button>
         </nav>
         <div className="who">
-          <span className="muted">{g.player.name}</span>
+          <PlanetSwitcher game={g} value={planet.id} onChange={setPlanetId} />
+          <span className="muted hide-sm">{g.player.name}</span>
           <span className="chip">Universo x{g.speed}</span>
         </div>
       </header>
@@ -205,11 +210,13 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
           {tab === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
           {tab === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
           {tab === "flotas" && <FleetView game={g} planet={planet} act={act} />}
+          {tab === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
+          {tab === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
           {tab === "informes" && <ReportsView game={g} rerender={() => { save(); rerender(); }} />}
           {tab === "registro" && <LogView game={g} onReset={props.onReset} />}
         </div>
         <aside className="side">
-          <Movements game={g} planet={planet} act={act} />
+          {tab !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
           <ProductionQueues game={g} planet={planet} act={act} />
           <BuildQueue game={g} planet={planet} act={act} />
           <ResearchQueue game={g} act={act} />
@@ -218,6 +225,21 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
 
       {toast && <div className="toast">{toast}</div>}
     </div>
+  );
+}
+
+/* ───────────── Selector de planeta ───────────── */
+
+function PlanetSwitcher({ game, value, onChange }: { game: GameState; value: string; onChange: (id: string) => void }) {
+  if (game.planets.length <= 1) return null;
+  const label = (p: Planet) =>
+    `${p.name} [${p.coords.galaxy}:${p.coords.system}:${p.coords.position}]${p.id === game.planets[0]!.id ? "" : ` · ${SETTLEMENT_NAMES[p.kind].toLowerCase()}`}`;
+  return (
+    <select className="sel planet-sel" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Planeta">
+      {game.planets.map((p) => (
+        <option key={p.id} value={p.id}>{label(p)}</option>
+      ))}
+    </select>
   );
 }
 
@@ -276,8 +298,8 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
   {
-    id: "industria", label: "Industria", buildings: ["fabrica_robots", "hangar", "astillero_pequeno"],
-    soon: [{ name: "Astillero mediano", phase: 4, text: "Destructores y cruceros" }],
+    id: "industria", label: "Industria", buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "base_lunar"],
+    soon: [{ name: "Destructores y cruceros", phase: 4, text: "Saldrán del Astillero mediano" }],
   },
   { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3"] },
   {
@@ -290,33 +312,61 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   },
 ];
 
+const TRAIT_NAMES: Record<string, string> = { atmosfera: "Atmósfera", agua: "Agua líquida" };
+
 function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const [cat, setCat] = useState("extraccion");
   const used = usedFields(planet);
-  const category = CATEGORIES.find((c) => c.id === cat)!;
+  // Solo las categorías con algo que se pueda construir en este tipo de asentamiento.
+  const cats = CATEGORIES.map((c) => ({ ...c, buildings: c.buildings.filter((b) => !placementLock(planet, b)) })).filter(
+    (c) => c.buildings.length > 0,
+  );
+  const category = cats.find((c) => c.id === cat) ?? cats[0]!;
+  const home = game.planets[0]!;
+  const body = findBody(systemAt(game, planet.coords), planet.body);
+  const hab = body && planet.kind === "planeta" ? habitability(game, planet.coords, body) : null;
+  const sec = region(game.seed, planet.coords.galaxy, regionOf(planet.coords.system), home.coords).security;
+  const kindText = planet.id === home.id ? "Planeta natal" : SETTLEMENT_NAMES[planet.kind];
+  const deposit = planet.kind === "puesto" && body ? COLONIES.outpostDeposit[body.kind] : 0;
   return (
     <>
       <section className="planet-card">
         <div className="planet-visual" aria-hidden>
-          <div className="planet-sphere" />
+          <div className={`planet-sphere t-${planet.bodyType} k-${planet.kind}`} />
         </div>
         <div className="planet-info">
           <h1>{planet.name}</h1>
           <div className="muted">
-            Coordenadas [{planet.coords.galaxy}:{planet.coords.system}:{planet.coords.position}] · rocoso · seguridad alta
+            {kindText} · [{planet.coords.galaxy}:{planet.coords.system}:{planet.coords.position}] · {bodyTypeName(planet.bodyType).toLowerCase()} · {SECURITY_TEXT[sec]}
+            {hab !== null && ` · habitabilidad ${hab}`}
           </div>
-          <div className="lbl mt">Casillas {used} / {planet.fields}</div>
-          <div className="bar"><span style={{ width: `${(100 * used) / planet.fields}%` }} /></div>
+          <div className="lbl mt">
+            Casillas {used} / {planet.fields}
+            {planet.kind === "planeta" && planet.id !== home.id && planet.fields < planet.maxFields && ` (crece hasta ${planet.maxFields} con los edificios)`}
+            {planet.kind === "luna" && " (la Base lunar da 3 más por nivel)"}
+          </div>
+          <div className="bar"><span style={{ width: `${(100 * used) / Math.max(1, planet.fields)}%` }} /></div>
+          {planet.deposit !== null && (
+            <>
+              <div className="lbl mt">Yacimiento {num(planet.deposit)} / {num(deposit)}{planet.deposit <= 0 ? " · agotado" : ""}</div>
+              <div className="bar dep"><span style={{ width: `${(100 * planet.deposit) / Math.max(1, deposit)}%` }} /></div>
+            </>
+          )}
           <div className="traits">
-            <span className="chip">Atmósfera</span>
-            <span className="chip">Agua líquida</span>
+            {planet.traits.map((t) => (
+              <span key={t} className="chip">{TRAIT_NAMES[t] ?? t}</span>
+            ))}
+            {bonusText(planet.bonus).map((t) => (
+              <span key={t} className="chip good-chip">{t}</span>
+            ))}
+            {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
           </div>
         </div>
       </section>
 
       <div className="subtabs">
-        {CATEGORIES.map((c) => (
-          <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>
+        {cats.map((c) => (
+          <button key={c.id} className={category.id === c.id ? "on" : ""} onClick={() => setCat(c.id)}>
             {c.label}
           </button>
         ))}
@@ -326,7 +376,7 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
         {category.buildings.map((b) => (
           <BuildingCard key={b} id={b} game={game} planet={planet} act={act} />
         ))}
-        {category.soon?.map((s) => (
+        {planet.kind === "planeta" && category.soon?.map((s) => (
           <div key={s.name} className="card soon">
             <div className="card-title">{s.name}</div>
             <div className="muted small">{s.text}</div>
@@ -358,6 +408,8 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
   if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
   if (id === "astillero_pequeno") return `Naves más rápidas · más puestos de flota · ${en()} energía`;
+  if (id === "astillero_mediano") return `Terraformadoras (y en la fase 4, destructores y cruceros) · ${en()} energía`;
+  if (id === "base_lunar") return `+3 casillas en la luna (${1 + 3 * (lvl + 1)} en total)`;
   if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
@@ -549,6 +601,10 @@ function describe(e: GameEvent): string {
       return `¡Incursión pirata de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
     case "nido_reaparece":
       return `Reapareció un nido pirata más fuerte: ${e.nestName}`;
+    case "colonia_fundada":
+      return e.kind === "luna" ? `Luna ocupada: ${e.name}` : `${SETTLEMENT_NAMES[e.kind]} fundado${e.kind === "puesto" ? "" : "a"}: ${e.name}`;
+    case "yacimiento_agotado":
+      return "Un puesto avanzado agotó su yacimiento: sus minas ya no producen";
   }
 }
 

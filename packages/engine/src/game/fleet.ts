@@ -18,6 +18,11 @@ import type { BattleResult, FleetInput, ShipGroupInput, SideInput } from "../com
 import { createRng } from "../rng";
 import { advance, energyBalance } from "./economy";
 import {
+  COLONIES, SETTLEMENT_NAMES, colonyCheck, foundSettlement, habitability, isExplored, outpostCheck, ownerOf, payTerraformTick,
+  systemAt, terraformCheck, terraformTickMs,
+} from "./colonies";
+import { bodyKey, findBody, systemKey } from "../data/universe";
+import {
   MAX_REPORTS, getPlanet, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type Mission, type MissionKind, type MissionTarget,
   type PirateNest, type Planet, type ProductionItem,
@@ -280,15 +285,27 @@ export function cargoCapacity(ships: Record<string, number>, damaged: DamagedShi
 
 export function targetCoords(state: GameState, target: MissionTarget): Coords {
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)!.coords;
-  return getPlanet(state, target.planetId).coords;
+  if (target.type === "orbita") return getPlanet(state, target.planetId).coords;
+  if (target.type === "sistema") return { ...target.coords, position: 8 };
+  const body = findBody(systemAt(state, target.coords), target.body);
+  return { galaxy: target.coords.galaxy, system: target.coords.system, position: body?.position ?? target.coords.position };
 }
 
 export function targetName(state: GameState, target: MissionTarget): string {
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)?.name ?? "Nido";
-  return `Órbita de ${getPlanet(state, target.planetId).name}`;
+  if (target.type === "orbita") return `Órbita de ${getPlanet(state, target.planetId).name}`;
+  const sys = systemAt(state, target.coords);
+  if (target.type === "sistema") return `Sistema ${sys.name} [${sys.galaxy}:${sys.system}]`;
+  return findBody(sys, target.body)?.name ?? target.body;
 }
 
-const MISSION_NAMES: Record<MissionKind, string> = { ataque: "Ataque", espionaje: "Espionaje", reciclaje: "Reciclaje" };
+const MISSION_NAMES: Record<MissionKind, string> = {
+  ataque: "Ataque", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
+  colonizacion: "Colonización", puesto: "Puesto avanzado", terraformacion: "Terraformación",
+};
+
+/** Cuándo ocurre lo próximo de una misión. */
+const missionTime = (m: Mission) => (m.phase === "ida" ? m.arriveAt : m.phase === "vuelta" ? m.returnAt : m.tickAt ?? Infinity);
 
 export interface MissionPlan {
   ships: Record<string, number>;
@@ -326,14 +343,29 @@ export function planMission(
   if (kind === "ataque" && !Object.keys(chosen).some((id) => SHIP_CLASSES[id]!.combatant))
     return { ok: false, reason: "Un ataque necesita naves de combate" };
 
-  if (target.type === "nido") {
+  if (kind === "exploracion") {
+    if (target.type !== "sistema") return { ok: false, reason: "Se explora un sistema" };
+    if (Object.keys(chosen).some((id) => id !== "sonda")) return { ok: false, reason: "A explorar solo van sondas" };
+    if (isExplored(state, target.coords)) return { ok: false, reason: "Ese sistema ya está explorado" };
+  } else if (kind === "colonizacion" || kind === "puesto" || kind === "terraformacion") {
+    if (target.type !== "cuerpo") return { ok: false, reason: "Elige un planeta, una luna o un asteroide" };
+    const need = kind === "terraformacion" ? "terraformadora" : "colonizadora";
+    if (!chosen[need]) return { ok: false, reason: `Hace falta una ${SHIP_CLASSES[need]!.name.toLowerCase()}` };
+    if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
+    const check = kind === "colonizacion" ? colonyCheck(state, target.coords, target.body) : kind === "puesto" ? outpostCheck(state, target.coords, target.body) : terraformCheck(state, target.coords, target.body);
+    if (!check.ok) return check;
+    const busy = state.missions.some((m) => m.kind === kind && m.target.type === "cuerpo" && m.target.body === target.body && m.target.coords.galaxy === target.coords.galaxy && m.target.coords.system === target.coords.system);
+    if (busy) return { ok: false, reason: "Ya hay una nave tuya de camino a ese cuerpo" };
+  } else if (target.type === "sistema" || target.type === "cuerpo") {
+    return { ok: false, reason: "Misión no válida para ese destino" };
+  } else if (target.type === "nido") {
     const nest = state.nests.find((n) => n.id === target.nestId);
     if (!nest) return { ok: false, reason: "Ese nido no existe" };
     if (kind !== "reciclaje" && nest.destroyedAt !== null) return { ok: false, reason: "El nido está destruido" };
     if (kind === "reciclaje" && nest.debris.ferrita + nest.debris.silicio <= 0) return { ok: false, reason: "No hay escombros allí" };
   } else {
     if (kind !== "reciclaje") return { ok: false, reason: "Solo se puede reciclar la órbita de un planeta" };
-    const tp = state.planets.find((x) => x.id === target.planetId);
+    const tp = state.planets.find((x) => x.id === (target as { planetId: string }).planetId);
     if (!tp || tp.debris.ferrita + tp.debris.silicio <= 0) return { ok: false, reason: "No hay escombros en esa órbita" };
   }
 
@@ -385,9 +417,10 @@ export function sendMission(
 export function recallMission(state: GameState, missionId: number, nowMs: number): boolean {
   advance(state, nowMs);
   const m = state.missions.find((x) => x.id === missionId);
-  if (!m || m.phase !== "ida") return false;
+  if (!m || m.phase === "vuelta") return false;
+  m.returnAt = m.phase === "ida" ? state.now + (state.now - m.departAt) : state.now + (m.arriveAt - m.departAt);
   m.phase = "vuelta";
-  m.returnAt = state.now + (state.now - m.departAt);
+  m.tickAt = null;
   return true;
 }
 
@@ -536,7 +569,8 @@ function espionage(state: GameState, nest: PirateNest, t: number) {
 }
 
 function recycle(state: GameState, m: Mission, t: number) {
-  const debris = m.target.type === "nido" ? state.nests.find((n) => n.id === (m.target as { nestId: string }).nestId)!.debris : getPlanet(state, m.target.planetId).debris;
+  const target = m.target;
+  const debris = target.type === "nido" ? state.nests.find((n) => n.id === target.nestId)!.debris : getPlanet(state, (target as { planetId: string }).planetId).debris;
   const cap = cargoCapacity(m.ships, m.damaged) - (m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3);
   const total = debris.ferrita + debris.silicio;
   const k = total <= cap ? 1 : cap / total;
@@ -549,9 +583,79 @@ function recycle(state: GameState, m: Mission, t: number) {
   addReport(state, { at: t, kind: "reciclaje", title: `Reciclaje en ${targetName(state, m.target)}`, outcome: "informe", collected: got });
 }
 
+function explore(state: GameState, m: Mission, c: Coords, t: number) {
+  const key = systemKey(c.galaxy, c.system);
+  if (!state.explored.includes(key)) state.explored.push(key);
+  const sys = systemAt(state, c);
+  addReport(state, { at: t, kind: "exploracion", title: `Exploración de ${sys.name} [${c.galaxy}:${c.system}]`, outcome: "informe", system: { galaxy: c.galaxy, system: c.system } });
+  void m;
+}
+
+/** La colonizadora llega: funda la colonia o el puesto (y se queda), o vuelve si ya no se puede. */
+function settle(state: GameState, m: Mission, t: number) {
+  const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
+  const check = m.kind === "colonizacion" ? colonyCheck(state, target.coords, target.body) : outpostCheck(state, target.coords, target.body);
+  const sys = systemAt(state, target.coords);
+  const name = findBody(sys, target.body)?.name ?? target.body;
+  if (!check.ok) {
+    addReport(state, { at: t, kind: "colonizacion", title: `No se pudo fundar en ${name}`, outcome: "informe", note: check.reason, body: { coords: target.coords, body: target.body, name } });
+    return;
+  }
+  const p = foundSettlement(state, target.coords, check.body, check.kind, t);
+  add(m.ships, "colonizadora", -1);
+  addReport(state, {
+    at: t, kind: "colonizacion", title: check.kind === "luna" ? `Luna ocupada: ${p.name}` : `${SETTLEMENT_NAMES[check.kind]} fundado${check.kind === "planeta" ? "a" : ""}: ${p.name}`, outcome: "informe",
+    body: { coords: target.coords, body: target.body, name: p.name, habitability: habitability(state, target.coords, check.body) },
+  });
+}
+
+/** La terraformadora se queda en órbita y empieza a trabajar. */
+function startTerraform(state: GameState, m: Mission, t: number) {
+  const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
+  const check = terraformCheck(state, target.coords, target.body);
+  if (!check.ok) {
+    addReport(state, { at: t, kind: "terraformacion", title: "Terraformación cancelada", outcome: "informe", note: check.reason });
+    return false;
+  }
+  m.phase = "orbita";
+  m.tickAt = t + terraformTickMs(state);
+  return true;
+}
+
+function terraformTick(state: GameState, m: Mission) {
+  const t = m.tickAt!;
+  const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
+  const body = findBody(systemAt(state, target.coords), target.body)!;
+  const key = bodyKey(target.coords.galaxy, target.coords.system, target.body);
+  if (ownerOf(state, target.coords, target.body)) {
+    m.phase = "vuelta";
+    m.returnAt = t + (m.arriveAt - m.departAt);
+    m.tickAt = null;
+    return;
+  }
+  if (payTerraformTick(state, m.planetId)) state.terraform[key] = Math.min(100, habitability(state, target.coords, body) + 1);
+  const hab = habitability(state, target.coords, body);
+  if (hab >= 100 || (hab >= COLONIES.minHabitability && hab % 10 === 0)) {
+    addReport(state, {
+      at: t, kind: "terraformacion", title: `${body.name}: habitabilidad ${hab}`, outcome: "informe",
+      note: hab >= 100 ? "Terraformación completa: la nave vuelve a casa." : hab === COLONIES.minHabitability ? "Ya se puede colonizar." : undefined,
+      body: { coords: target.coords, body: target.body, name: body.name, habitability: hab },
+    });
+  }
+  if (hab >= 100) {
+    m.phase = "vuelta";
+    m.returnAt = t + (m.arriveAt - m.departAt);
+    m.tickAt = null;
+  } else m.tickAt = t + terraformTickMs(state);
+}
+
 function arrive(state: GameState, m: Mission) {
   const t = m.arriveAt;
-  if (m.target.type === "nido") {
+  if (m.kind === "exploracion" && m.target.type === "sistema") explore(state, m, m.target.coords, t);
+  else if (m.kind === "colonizacion" || m.kind === "puesto") settle(state, m, t);
+  else if (m.kind === "terraformacion") {
+    if (startTerraform(state, m, t)) return;
+  } else if (m.target.type === "nido") {
     const nestId = m.target.nestId;
     const nest = state.nests.find((n) => n.id === nestId)!;
     if (m.kind === "ataque") attackNest(state, m, nest, t);
@@ -722,7 +826,7 @@ export function fleetNextEvent(state: GameState): number {
     }
   }
   for (const m of state.missions ?? []) {
-    const at = m.phase === "ida" ? m.arriveAt : m.returnAt;
+    const at = missionTime(m);
     if (at < next) next = at;
   }
   for (const r of state.raids ?? []) if (r.arriveAt < next) next = r.arriveAt;
@@ -744,9 +848,13 @@ export function processFleetEventsAt(state: GameState, t: number): boolean {
   let changed = false;
   for (const p of state.planets) if (processProduction(state, p, t)) changed = true;
 
-  for (const m of [...state.missions].sort((a, b) => (a.phase === "ida" ? a.arriveAt : a.returnAt) - (b.phase === "ida" ? b.arriveAt : b.returnAt))) {
+  for (const m of [...state.missions].sort((a, b) => missionTime(a) - missionTime(b))) {
     if (m.phase === "ida" && m.arriveAt <= t) {
       arrive(state, m);
+      changed = true;
+    }
+    if (m.phase === "orbita" && m.tickAt != null && m.tickAt <= t) {
+      terraformTick(state, m);
       changed = true;
     }
     if (m.phase === "vuelta" && m.returnAt <= t && state.missions.includes(m)) {

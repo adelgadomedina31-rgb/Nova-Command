@@ -15,6 +15,7 @@
 | `experience.ts` | Niveles con 6 estrellas, curva de XP, rangos de oficial, tope de la academia. |
 | `data/ships.ts` | Clases de nave y defensas fijas con puntos de tamaño, armas, escudos, costes, bodega y combustible. |
 | `data/production.ts` | Qué fabrica cada instalación (hangar, astillero pequeño, Centro de defensa) y sus requisitos. |
+| `data/universe.ts` | Universo generado con semilla: galaxias, regiones, constelaciones, sistemas, planetas, lunas y asteroides. |
 | `data/pirates.ts` | Niveles de nido pirata (Guarida, Nido, Fortín), botín, recompensa, crecimiento e incursiones. |
 | `data/damage.ts` | Tipos de daño, escudos, blindaje y munición. |
 | `data/terrain.ts` | Terrenos (frente en puntos, cobertura) y matriz de doctrinas. |
@@ -24,6 +25,7 @@
 | `game/state.ts` | Estado de la partida e inicio igual para todos. |
 | `game/economy.ts` | Producción, energía, almacenes, casillas, colas de construcción e investigación, y `advance`. |
 | `game/fleet.ts` | Fabricación y reparación, límites de flota, misiones con viaje y combustible, nidos piratas, incursiones e informes. |
+| `game/colonies.ts` | Colonias, puestos avanzados, lunas y terraformación: comprobaciones, casillas y fundación. |
 | `game/save.ts` | Guardado con versión de formato, migraciones y adaptadores de almacenamiento. |
 | `ai/economyBot.ts` | Bot que juega la economía sin pantallas. |
 | `ai/militaryBot.ts` | Bot de campaña: economía, cazas, defensas y ataques a nidos (`npm run sim:campana`). |
@@ -55,13 +57,26 @@ Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados
 - **Incursiones:** cada 60 h ±25 % sale la mitad del nido; combaten las naves de combate atracadas y las defensas (con la eficacia de la energía). Si ganan los piratas, se llevan el 25 % de cada recurso hasta llenar sus bodegas. El 70 % de las defensas destruidas se reconstruye sola.
 - Todo son sucesos del reloj: `advance` llama a `fleetNextEvent` y `processFleetEventsAt`, así que una incursión ocurre igual si estabas conectado o no.
 
+## Universo y expansión (fase 3)
+
+- **Coordenadas (OGame):** 9 galaxias de 499 sistemas y 15 posiciones. Cada galaxia tiene 5 regiones de 100 sistemas (45 en total) y cada región 10 constelaciones de 10 sistemas. Así las distancias y el combustible de la fase 2 no cambian.
+- **Generación:** `generateSystem(semilla, galaxia, sistema)` es determinista y se guarda en caché; la partida solo guarda lo que cambia (`explored` y `terraform`). Cada sistema tiene estrella, posición 3D en el mapa de su región, de 3 a 12 planetas, lunas y cinturones con asteroides grandes. La región natal es siempre de seguridad alta.
+- **Tipos de planeta:** templado, oceánico, árido, helado, volcánico, sin atmósfera y gigante gaseoso, con habitabilidad, rasgos y bonos de minas propios (por ejemplo, el gaseoso da +50 % de helio-3).
+- **Sistema natal garantizado:** planeta natal templado con habitabilidad 100 y una luna rocosa, otro templado colonizable (habitabilidad 62–81, 120 casillas o más, con luna) y un cinturón con 2 asteroides grandes.
+- **Exploración:** una sonda viaja a un sistema y lo marca como explorado; hasta entonces no se ven sus planetas ni se puede colonizar.
+- **Colonia:** planeta con habitabilidad 60 o más (o sin atmósfera con Terraformación 4 y gaseoso con Terraformación 5). Límite de 10, +1 cada 2 niveles de Administración imperial. Arranca con 30 casillas y gana 2 por cada nivel de edificio, hasta las del planeta.
+- **Puesto avanzado:** en un planeta hostil, una luna libre o un asteroide grande, sin límite de número. Pocas casillas (asteroide 8–14, luna 10, planeta 16), solo minas, almacenes, energía y defensas, sin producción pasiva y con un yacimiento (3 M en asteroides) que se agota.
+- **Lunas:** la del planeta natal es tuya desde el principio; las de tus colonias se ocupan con una colonizadora. 1 casilla, +3 por nivel de Base lunar; las minas rinden al 60 %.
+- **Terraformación:** la terraformadora se queda en órbita y sube la habitabilidad 1 punto cada 6 h a x1 (4 al día, ×1,5 con Terraformación 2), pagando 400 Si y 300 He3 por punto desde su planeta. Vuelve al llegar a 100.
+- **Naves nuevas:** colonizadora (astillero pequeño 4, Terraformación 1; se gasta al fundar) y terraformadora (astillero mediano 2).
+
 ## Interfaz (`packages/web`)
 
-React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus órdenes (`enqueueBuild`, `enqueueResearch`…). Cada segundo llama a `advance(estado, Date.now())`; guarda cada 15 s, al cambiar de pestaña y tras cada orden. Al abrir, pone la partida al día y muestra lo que pasó mientras no estabas. Está pensada para pantallas táctiles y móviles desde el principio (sin depender del ratón), para empaquetarla con Capacitor más adelante.
+React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus órdenes (`enqueueBuild`, `enqueueResearch`…). Cada segundo llama a `advance(estado, Date.now())`; guarda cada 15 s, al cambiar de pestaña y tras cada orden. Al abrir, pone la partida al día y muestra lo que pasó mientras no estabas. La pestaña Galaxia dibuja el mapa 3D de una región en un lienzo (proyección en perspectiva, sin librerías): arrastrar gira, la rueda o el pellizco acercan y un toque elige un sistema. El selector de la cabecera cambia de planeta, luna, colonia o puesto. Está pensada para pantallas táctiles y móviles desde el principio (sin depender del ratón), para empaquetarla con Capacitor más adelante.
 
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
 ## Próximas fases
 

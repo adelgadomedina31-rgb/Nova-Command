@@ -1,4 +1,5 @@
-import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BuildingId, type PlanetTrait, type Resources } from "../data/buildings";
+import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type BuildingId, type PlanetTrait, type ResourceId, type Resources } from "../data/buildings";
+import { generateSystem, systemKey } from "../data/universe";
 import { PIRATE_NAMES, PIRATE_TIERS, PIRATES } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
@@ -6,7 +7,7 @@ import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -68,6 +69,19 @@ export interface Planet {
   id: string;
   name: string;
   coords: Coords;
+  /** Qué es: planeta (natal o colonia), luna o puesto avanzado. */
+  kind: BodyOwnership;
+  /** Cuerpo del sistema que ocupa (ver data/universe.ts): p8, p8l1, a3-2… */
+  body: string;
+  /** Tipo de planeta, de luna o "asteroide". */
+  bodyType: string;
+  /** Casillas máximas del cuerpo (las colonias crecen hasta aquí). */
+  maxFields: number;
+  /** Bonos de producción del cuerpo (0.15 = +15 %). */
+  bonus: Partial<Record<ResourceId, number>>;
+  foundedAt: number;
+  /** Puestos avanzados: recursos que quedan en el yacimiento (null: sin límite). */
+  deposit: number | null;
   /** Casillas totales; cada nivel de edificio ocupa casillas. */
   fields: number;
   traits: PlanetTrait[];
@@ -112,8 +126,12 @@ export interface PirateNest {
   intel: PirateIntel | null;
 }
 
-export type MissionKind = "ataque" | "espionaje" | "reciclaje";
-export type MissionTarget = { type: "nido"; nestId: string } | { type: "orbita"; planetId: string };
+export type MissionKind = "ataque" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "puesto" | "terraformacion";
+export type MissionTarget =
+  | { type: "nido"; nestId: string }
+  | { type: "orbita"; planetId: string }
+  | { type: "sistema"; coords: Coords }
+  | { type: "cuerpo"; coords: Coords; body: string };
 
 export interface Mission {
   id: number;
@@ -126,7 +144,10 @@ export interface Mission {
   departAt: number;
   arriveAt: number;
   returnAt: number;
-  phase: "ida" | "vuelta";
+  /** "orbita": la terraformadora trabajando en su planeta hasta que termina o se la llama. */
+  phase: "ida" | "vuelta" | "orbita";
+  /** Terraformación: próximo punto de habitabilidad. */
+  tickAt?: number | null;
 }
 
 export interface Raid {
@@ -141,7 +162,7 @@ export interface Raid {
 export interface BattleReport {
   id: number;
   at: number;
-  kind: "ataque" | "defensa" | "espionaje" | "reciclaje";
+  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion";
   title: string;
   /** Lado del jugador en la batalla. */
   playerSide?: "atacante" | "defensor";
@@ -154,6 +175,12 @@ export interface BattleReport {
   defensesRebuilt?: Record<string, number>;
   /** Satélites solares destruidos en un ataque al planeta. */
   satellitesLost?: number;
+  /** Exploración: sistema que vio la sonda. */
+  system?: { galaxy: number; system: number };
+  /** Colonización o terraformación: cuerpo afectado. */
+  body?: { coords: Coords; body: string; name: string; habitability?: number };
+  /** Texto del resultado (fundación fallida, terraformación terminada…). */
+  note?: string;
   read: boolean;
 }
 
@@ -165,7 +192,9 @@ export type GameEvent =
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
   | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
-  | { at: number; type: "investigacion_terminada"; tech: TechId; level: number };
+  | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
+  | { at: number; type: "colonia_fundada"; planetId: string; name: string; kind: BodyOwnership }
+  | { at: number; type: "yacimiento_agotado"; planetId: string };
 
 export interface GameState {
   schemaVersion: number;
@@ -188,6 +217,10 @@ export interface GameState {
   nextId: number;
   /** Últimos sucesos (para el registro y las notificaciones). */
   log: GameEvent[];
+  /** Sistemas explorados por una sonda ("galaxia:sistema"): se ve su habitabilidad y sus recursos. */
+  explored: string[];
+  /** Habitabilidad actual de los cuerpos terraformados ("galaxia:sistema:cuerpo"). */
+  terraform: Record<string, number>;
 }
 
 export const MAX_REPORTS = 40;
@@ -228,7 +261,16 @@ export function createGame(opts: NewGameOptions): GameState {
     resources: { ferrita: 500, silicio: 500, helio3: 0 },
     queue: [],
     ...emptyMilitary(),
+    kind: "planeta",
+    body: "",
+    bodyType: "templado",
+    maxFields: HOME_FIELDS,
+    bonus: {},
+    foundedAt: opts.nowMs,
+    deposit: null,
   };
+  home.body = `p${home.coords.position}`;
+  const moon = homeMoon(opts.seed, home, opts.nowMs);
   return {
     schemaVersion: SCHEMA_VERSION,
     seed: opts.seed,
@@ -239,13 +281,39 @@ export function createGame(opts: NewGameOptions): GameState {
     credits: START_CREDITS,
     research: emptyResearch(),
     researchQueue: [],
-    planets: [home],
+    planets: [home, moon],
     missions: [],
     nests: createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED),
     raids: [],
     reports: [],
     nextId: 1,
     log: [],
+    explored: [systemKey(home.coords.galaxy, home.coords.system)],
+    terraform: {},
+  };
+}
+
+/** La luna natural del planeta natal (documento: "Tu planeta inicial tiene una luna natural"). */
+export function homeMoon(seed: number, home: Planet, nowMs: number): Planet {
+  const sys = generateSystem(seed, home.coords.galaxy, home.coords.system, home.coords);
+  const b = sys.bodies.find((x) => x.kind === "luna" && x.parent === home.body);
+  return {
+    id: "l1",
+    name: `Luna de ${home.name}`,
+    coords: { ...home.coords },
+    kind: "luna",
+    body: b?.id ?? `${home.body}l1`,
+    bodyType: (b?.type as string) ?? "rocosa",
+    fields: 1,
+    maxFields: 1,
+    traits: [],
+    bonus: { ...(b?.bonus ?? {}) },
+    foundedAt: nowMs,
+    deposit: null,
+    buildings: emptyBuildings(),
+    resources: { ferrita: 0, silicio: 0, helio3: 0 },
+    queue: [],
+    ...emptyMilitary(),
   };
 }
 
@@ -253,7 +321,7 @@ export const emptyMilitary = () => ({
   ships: {} as Record<string, number>,
   damaged: [] as DamagedShip[],
   defenses: {} as Record<string, number>,
-  production: { hangar: [], astillero_pequeno: [], centro_defensa: [] } as Record<FacilityId, ProductionItem[]>,
+  production: { hangar: [], astillero_pequeno: [], astillero_mediano: [], centro_defensa: [] } as Record<FacilityId, ProductionItem[]>,
   debris: { ferrita: 0, silicio: 0 },
 });
 
