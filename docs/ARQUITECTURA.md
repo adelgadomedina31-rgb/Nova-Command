@@ -16,10 +16,11 @@
 | `data/ships.ts` | Clases de nave de la fase 0 con puntos de tamaño, armas, escudos y costes. |
 | `data/damage.ts` | Tipos de daño, escudos, blindaje y munición. |
 | `data/terrain.ts` | Terrenos (frente en puntos, cobertura) y matriz de doctrinas. |
-| `data/buildings.ts` | Edificios de la economía básica. |
+| `data/buildings.ts` | Edificios de la economía básica: minas, energía (térmica, eólica, represa), almacenes, fábrica de robots, laboratorio. |
+| `data/research.ts` | Investigación básica de la fase 1 y sus bonos. |
 | `combat/battle.ts` | Resolución de batallas y simulación Monte Carlo. |
 | `game/state.ts` | Estado de la partida e inicio igual para todos. |
-| `game/economy.ts` | Producción, energía, almacenes, cola de construcción y `advance`. |
+| `game/economy.ts` | Producción, energía, almacenes, casillas, colas de construcción e investigación, y `advance`. |
 | `game/save.ts` | Guardado con versión de formato, migraciones y adaptadores de almacenamiento. |
 | `ai/economyBot.ts` | Bot que juega la economía sin pantallas. |
 
@@ -36,9 +37,13 @@ Rondas al estilo OGame (hasta 6). En cada ronda:
 
 Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados salen en `damaged` para pasar por el astillero.
 
+## Interfaz (`packages/web`)
+
+React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus órdenes (`enqueueBuild`, `enqueueResearch`…). Cada segundo llama a `advance(estado, Date.now())`; guarda cada 15 s, al cambiar de pestaña y tras cada orden. Al abrir, pone la partida al día y muestra lo que pasó mientras no estabas. Está pensada para pantallas táctiles y móviles desde el principio (sin depender del ratón), para empaquetarla con Capacitor más adelante.
+
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas; IndexedDB en el navegador y el almacenamiento nativo en la app llegarán con la interfaz. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas, y migra sola las partidas de la versión 1. `loadGame` pone la partida al día con la hora actual.
 
 ## Próximas fases
 

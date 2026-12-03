@@ -5,7 +5,8 @@
  * más adelante, el servidor). Así el paso de navegador a app no toca el motor.
  */
 import { advance } from "./economy";
-import { SCHEMA_VERSION, type GameState } from "./state";
+import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
+import { SCHEMA_VERSION, emptyBuildings, emptyResearch, type GameState } from "./state";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -30,8 +31,21 @@ export class MemoryStorage implements StorageAdapter {
   }
 }
 
-/** Migraciones: de la versión N a la N+1. Vacío mientras solo exista la versión 1. */
-const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => Record<string, unknown>> = {};
+type Raw = Record<string, unknown>;
+
+/** Migraciones: de la versión N a la N+1. */
+const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
+  // v1 → v2 (fase 1): créditos, investigación, casillas, rasgos del planeta y edificios nuevos.
+  1: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => ({
+      ...p,
+      fields: HOME_FIELDS,
+      traits: ["fosil", "atmosfera", "agua"],
+      buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+    }));
+    return { ...raw, schemaVersion: 2, credits: START_CREDITS, research: emptyResearch(), researchQueue: [], planets };
+  },
+};
 
 export function serialize(state: GameState): string {
   return JSON.stringify(state);

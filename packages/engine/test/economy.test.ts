@@ -100,12 +100,15 @@ describe("economía", () => {
     expect(g.log.some((e) => e.type === "reservas_fosiles_agotadas")).toBe(true);
   });
 
-  it("se puede jugar una partida entera sin pantallas (bot económico)", () => {
+  it("se juega la primera semana sin pantallas (bot económico): minas, energía, laboratorio e investigación", () => {
     const g = createGame({ seed: 42, nowMs: T0 });
     runEconomyBot(g, "p1", T0 + 7 * 24 * HOUR);
     const b = g.planets[0]!.buildings;
     expect(b.mina_ferrita).toBeGreaterThanOrEqual(10);
     expect(b.extractor_helio3).toBeGreaterThan(0);
+    expect(b.laboratorio).toBeGreaterThan(0);
+    expect(b.parque_eolico + b.represa_hidro).toBeGreaterThan(0);
+    expect(g.research.ingenieria_energetica).toBeGreaterThan(0);
     expect(g.now).toBe(T0 + 7 * 24 * HOUR);
   });
 });
