@@ -2,7 +2,7 @@
 
 Juego de estrategia espacial en un universo eterno: construcción y gestión de recursos al estilo OGame, con la economía, los mercados regionales y la conquista de EVE. Primero para un jugador contra la IA, en el navegador; más adelante como app y con multijugador.
 
-> Estado: **fase 1, planeta**. Ya se juega la economía del planeta natal en el navegador: minas, energía, almacenes, laboratorio e investigación básica, con el reloj real.
+> Estado: **fase 2, primeras naves y combate**. Además de la economía del planeta: hangar, astillero pequeño y Centro de defensa, cazas, fragatas, sondas, cargueros, recicladores y defensas ligeras, ataques a nidos piratas, incursiones, informes de batalla, escombros y reparación.
 
 **Jugar en la web:** https://adelgadomedina31-rgb.github.io/Nova-Command/ (se publica sola con cada cambio en main).
 
@@ -20,6 +20,7 @@ npm test               # pruebas del motor
 npm run typecheck      # comprobación de tipos
 npm run sim:combate    # simulador de batallas (Monte Carlo, 500 por escenario)
 npm run sim:economia   # simulador de economía (60 días con el bot)
+npm run sim:campana    # bot de campaña: cazas, defensas y ataques a piratas (14 días)
 ```
 
 Opciones de los simuladores:

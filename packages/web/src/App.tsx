@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, TECHS, advance, buildCost, buildTimeMs, buildingLock, canBuild, canResearch, cancelLastBuild,
+  BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild, canResearch, cancelLastBuild,
   cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, type BuildingId, type GameEvent, type GameSpeed, type GameState, type Planet, type Resources,
@@ -8,12 +8,14 @@ import {
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { clock, duration, num, signed } from "./format";
+import { CostLine, QueueRow, type Act } from "./common";
+import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
 const storage = new BrowserStorage();
 
-type Tab = "planeta" | "investigacion" | "registro";
+type Tab = "planeta" | "investigacion" | "astillero" | "flotas" | "informes" | "registro";
 
 export function App() {
   const [boot, setBoot] = useState<{ game: GameState | null; offline: GameEvent[]; away: number } | null>(null);
@@ -157,6 +159,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
 
   const g = gameRef.current;
   const planet = g.planets.find((p) => p.id === planetId)!;
+  const unread = g.reports.filter((r) => !r.read).length;
 
   return (
     <div className="app">
@@ -167,9 +170,17 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
           <button className={tab === "investigacion" ? "on" : ""} onClick={() => setTab("investigacion")}>
             Investigación{g.researchQueue.length > 0 && <span className="dot" />}
           </button>
+          <button className={tab === "astillero" ? "on" : ""} onClick={() => setTab("astillero")}>
+            Astillero{Object.values(planet.production).some((q) => q.length > 0) && <span className="dot" />}
+          </button>
+          <button className={tab === "flotas" ? "on" : ""} onClick={() => setTab("flotas")}>
+            Flotas{g.raids.length > 0 ? <span className="dot bad-dot" /> : g.missions.length > 0 && <span className="dot" />}
+          </button>
+          <button className={tab === "informes" ? "on" : ""} onClick={() => setTab("informes")}>
+            Informes{unread > 0 && <span className="count">{unread}</span>}
+          </button>
           <button className={tab === "registro" ? "on" : ""} onClick={() => setTab("registro")}>Registro</button>
           <button disabled title="Llega en la fase 3">Galaxia</button>
-          <button disabled title="Llega en la fase 2">Flotas</button>
           <button disabled title="Llega en la fase 5">Mercado</button>
         </nav>
         <div className="who">
@@ -179,6 +190,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
       </header>
 
       <ResourceBar game={g} planet={planet} />
+      <RaidBanner game={g} planet={planet} />
 
       {offline && (
         <div className="banner">
@@ -202,9 +214,14 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
         <div className="content">
           {tab === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
           {tab === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
+          {tab === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
+          {tab === "flotas" && <FleetView game={g} planet={planet} act={act} />}
+          {tab === "informes" && <ReportsView game={g} rerender={() => { save(); rerender(); }} />}
           {tab === "registro" && <LogView game={g} onReset={props.onReset} />}
         </div>
         <aside className="side">
+          <Movements game={g} planet={planet} act={act} />
+          <ProductionQueues game={g} planet={planet} act={act} />
           <BuildQueue game={g} planet={planet} act={act} />
           <ResearchQueue game={g} act={act} />
         </aside>
@@ -214,8 +231,6 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
     </div>
   );
 }
-
-type Act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => void;
 
 /* ───────────── Recursos ───────────── */
 
@@ -255,7 +270,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
       <div className="res cr">
         <div className="lbl">Créditos</div>
         <div className="val">{num(game.credits)}</div>
-        <div className="sub">mercado en la fase 5</div>
+        <div className="sub">recompensas por piratas</div>
       </div>
       <div className="res po">
         <div className="lbl">Población</div>
@@ -272,11 +287,8 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
   {
-    id: "industria", label: "Industria", buildings: ["fabrica_robots"],
-    soon: [
-      { name: "Hangar de cazas", phase: 2, text: "Escuadrones de cazas" },
-      { name: "Astillero pequeño", phase: 2, text: "Sondas, cargueros y fragatas" },
-    ],
+    id: "industria", label: "Industria", buildings: ["fabrica_robots", "hangar", "astillero_pequeno"],
+    soon: [{ name: "Astillero mediano", phase: 4, text: "Destructores y cruceros" }],
   },
   { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3"] },
   {
@@ -284,8 +296,8 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
     soon: [{ name: "Academia espacial", phase: 4, text: "Pilotos y oficiales" }],
   },
   {
-    id: "defensa", label: "Defensa", buildings: [],
-    soon: [{ name: "Centro de defensa", phase: 2, text: "Defensas ligeras del planeta" }],
+    id: "defensa", label: "Defensa", buildings: ["centro_defensa"],
+    soon: [{ name: "Defensas pesadas", phase: 4, text: "Cañones de riel y escudo planetario" }],
   },
 ];
 
@@ -359,23 +371,12 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   }
   if (d.stores) return `Capacidad ${num(storageCapacity(lvl))} → ${num(storageCapacity(lvl + 1))}`;
   if (id === "fabrica_robots") return `Obras ${10 * (lvl + 1)} % más rápidas · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
+  const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
+  if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
+  if (id === "astillero_pequeno") return `Naves más rápidas · más puestos de flota · ${en()} energía`;
+  if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
-}
-
-function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
-  const parts: [keyof Resources, string][] = [["ferrita", "Fe"], ["silicio", "Si"], ["helio3", "He3"]];
-  return (
-    <div className="cost">
-      {parts
-        .filter(([k]) => cost[k] > 0)
-        .map(([k, l]) => (
-          <span key={k} className={have[k] < cost[k] ? "bad" : ""}>
-            {num(cost[k])} {l}
-          </span>
-        ))}
-    </div>
-  );
 }
 
 function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameState; planet: Planet; act: Act }) {
@@ -466,24 +467,11 @@ function ResearchQueue({ game, act }: { game: GameState; act: Act }) {
   );
 }
 
-function QueueRow(props: { label: string; start: number | null; end: number | null; now: number; index: number }) {
-  const { start, end, now } = props;
-  const running = start !== null && end !== null;
-  const pct = running ? Math.min(100, (100 * (now - start)) / Math.max(1, end - start)) : 0;
-  return (
-    <div className="qrow">
-      <div className="qline">
-        <span>{props.index + 1}. {props.label}</span>
-        <span className="mono">{running ? duration(end - now) : "en espera"}</span>
-      </div>
-      {running && <div className="bar"><span style={{ width: `${pct}%` }} /></div>}
-    </div>
-  );
-}
-
 /* ───────────── Investigación ───────────── */
 
-const BRANCHES: TechBranch[] = ["Química y energía", "Industria", "Estructura y materiales", "Sensores y guerra electrónica", "Propulsión"];
+const BRANCHES: TechBranch[] = [
+  "Química y energía", "Industria", "Estructura y materiales", "Armas", "Escudos", "Sensores y guerra electrónica", "Propulsión",
+];
 
 function ResearchView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const lab = planet.buildings.laboratorio;
@@ -565,6 +553,20 @@ function describe(e: GameEvent): string {
       return `Investigación completada: ${TECHS[e.tech].name} ${e.level}`;
     case "reservas_fosiles_agotadas":
       return "Se agotó el yacimiento fósil: la central térmica ya no produce";
+    case "produccion_terminada":
+      return e.repair
+        ? `Reparadas: ${e.count} × ${SHIP_CLASSES[e.unitId]?.name ?? e.unitId}`
+        : `Fabricadas: ${e.count} × ${SHIP_CLASSES[e.unitId]?.name ?? e.unitId}`;
+    case "batalla":
+      return `${e.title}: ${{ victoria: "victoria", derrota: "derrota", empate: "empate", informe: "informe" }[e.outcome]}`;
+    case "informe":
+      return e.title;
+    case "flota_regresa":
+      return "Una flota volvió al planeta";
+    case "incursion_detectada":
+      return `¡Incursión pirata de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
+    case "nido_reaparece":
+      return `Reapareció un nido pirata más fuerte: ${e.nestName}`;
   }
 }
 
