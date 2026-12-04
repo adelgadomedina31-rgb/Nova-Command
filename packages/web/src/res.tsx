@@ -6,12 +6,19 @@ import silicio from "./img/silicio.webp";
 import helio3 from "./img/helio3.webp";
 import minaFerrita from "./img/mina_ferrita.webp";
 import minaSilicio from "./img/mina_silicio.webp";
+import extractorHelio3Luna from "./img/extractor_helio3_luna.webp";
 
 type Res = keyof Resources;
 export const RES_ICON: Record<Res, string> = { ferrita, silicio, helio3 };
 export const RES_NAME: Record<Res, string> = { ferrita: "Ferrita", silicio: "Silicio", helio3: "Helio-3" };
 /** Ilustración de cada edificio (las que ya existen). */
 export const BUILDING_ART: Partial<Record<string, string>> = { mina_ferrita: minaFerrita, mina_silicio: minaSilicio };
+/** Ilustraciones que solo se usan cuando el edificio está en una luna. */
+const MOON_BUILDING_ART: Partial<Record<string, string>> = { extractor_helio3: extractorHelio3Luna };
+/** Ilustración de un edificio según dónde está (luna o planeta). */
+export function buildingArt(id: string, kind: string): string | undefined {
+  return (kind === "luna" ? MOON_BUILDING_ART[id] : undefined) ?? BUILDING_ART[id];
+}
 /** Recurso que representa a cada edificio (para su icono junto al nombre). */
 export const BUILDING_RES: Partial<Record<string, Res>> = {
   mina_ferrita: "ferrita", mina_silicio: "silicio", extractor_helio3: "helio3",
