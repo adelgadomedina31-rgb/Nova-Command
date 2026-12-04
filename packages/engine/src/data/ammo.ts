@@ -22,6 +22,28 @@ export interface AmmoRecipe {
   role: string;
 }
 
+/**
+ * Munición básica (la "estándar"). Ya no es gratis: cada planeta tiene un
+ * depósito del que las flotas cargan al salir. La armería del planeta guarda
+ * un poco aunque no haya fábrica; la Fábrica de munición lo amplía y lo repone
+ * sola, pagando cada carga, en una línea aparte de la munición especial.
+ */
+export const BASIC_AMMO = {
+  /** Coste de cada carga básica. */
+  cost: { ferrita: 2, silicio: 1, helio3: 0 } as Resources,
+  /** Depósito de la armería de un planeta sin fábrica. */
+  armory: 1500,
+  /** Depósito extra por nivel de fábrica. */
+  stockPerLevel: 5000,
+  /** Reposición por hora (a x1): la armería sola y por nivel de fábrica. */
+  refillArmory: 150,
+  refillPerLevel: 400,
+  /** Una fábrica en una luna es más pequeña. */
+  moonFactor: 0.5,
+  /** Cargas que lleva cada nave por disparo de cañón por ronda (dos batallas completas de 6 rondas). */
+  perShotSlot: 12,
+};
+
 /** Cargas por lote. */
 export const AMMO_LOT = 50;
 /** Cargas que guarda el polvorín por nivel de fábrica. */

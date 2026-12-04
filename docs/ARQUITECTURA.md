@@ -78,7 +78,7 @@ React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus
 
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación; la 6 (fase 4), tripulaciones, munición, cola de la academia, astillero orbital y oficiales. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación; la 6 (fase 4), tripulaciones, munición, cola de la academia, astillero orbital y oficiales; la 7 (mejoras de juego), el depósito de munición básica, el tamaño de las lunas, el Dique lunar y las misiones de minería, despliegue y transporte. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
 **Partida en varios dispositivos.** Dentro de claude.ai (el artefacto), la web guarda además la partida en un documento privado de cada jugador (`data/users/<id>/partida`, capacidades `db` y `user` del artefacto): nadie más puede leerlo. Se sube unos segundos después de cada orden del jugador y al salir, y cada dispositivo escucha el documento: si en otro se dio una orden más reciente (`actedAt`), carga esa copia y el motor la pone al día con el reloj. Fuera de claude.ai (GitHub Pages) no hay servidor, así que la partida se pasa con un enlace `#partida=<código>` (la partida comprimida con gzip en base64url, `web/src/transfer.ts`). Cuando haya servidor (fase 10), la nube pasará a ser un `StorageAdapter` más.
 
@@ -91,6 +91,20 @@ React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus
 - **Límites de flota** por hitos de astillero; los grandes piden Logística de flota.
 
 Queda para más adelante: intercepción y defensa por capas (zonas del sistema), interferencia y minas inteligentes (con la guerra electrónica), suministros de campaña.
+
+## Mejoras de juego (tras la fase 4)
+
+- **Requisitos completos.** `buildingRequirements`, `techRequirements` y `productionRequirements` devuelven la lista entera (edificios, investigación, casillas, tamaño de luna) con lo que tienes y lo que falta; la interfaz la muestra debajo de cada tarjeta bloqueada.
+- **Tecnologías nuevas.** Escudos reactivos (cazas y ligeras), disipadores (medianas), iónicos (+1 % a todo) y planetarios (defensas). Navegación warp (más velocidad fuera del sistema), salto hiperespacial (acorta la distancia entre galaxias, hasta −60 %) y eficiencia de combustible (hasta −40 %). Minería espacial, láseres de extracción (+10 % de ritmo por nivel) y bodegas mineras (+10 % de bodega).
+- **Minería con naves.** Nave minera (astillero pequeño 2) y barcaza minera (astillero mediano 1). La misión Minería va a cualquier asteroide o cuerpo sin dueño, extrae hasta llenar la bodega (los cargueros de la flota suman bodega) y vuelve. Según la seguridad de la zona pueden aparecer piratas: con la postura *huir* corta la extracción y vuelve con lo extraído; con *combatir* luchan las escoltas (sin escolta, la interfaz avisa en rojo). Si pierde, se pierde la mitad del mineral. Se puede cortar la extracción a mano.
+- **Munición básica.** Cada planeta tiene un depósito (1.500 + 5.000 por nivel de fábrica; en lunas, la mitad) que la fábrica repone sola en su propia cola, cobrando 2 Fe + 1 Si por carga, si está activado el relleno automático. Las flotas cargan munición especial o básica al salir (12 cargas por disparo cinético y ronda); si se quedan cortas combaten con munición escasa (60 % de daño) o agotada (20 %). Lo que sobra vuelve al depósito.
+- **Lunas.** Tamaño pequeña, mediana o grande (la luna natal, al menos mediana) que limita los niveles de algunos edificios (`moonMax`). Dique lunar: permite que las flotas atraquen (misión Despliegue o volver a la luna con `returnTo`), carguen munición y combustible allí y se reparen (nivel 2 cazas y ligeras; nivel 4 medianas en lunas medianas o grandes). En las lunas no hay investigación ni producción de naves de guerra.
+- **Transporte.** Lleva recursos entre tus planetas y lunas.
+- **Informes** con papelera (uno, los leídos o todos).
+
+## Interfaz 2
+
+Menú lateral plegable (en el móvil, cajón deslizable) con pestañas propias para Astillero (militar, civil, industrial), Centro de defensa (por tipo), Munición y Dique; las lunas solo muestran lo que se puede hacer en ellas. La cabecera con la barra de recursos queda fija al desplazarse. Se quitó el registro del imperio; los nidos piratas muestran horas fijas en vez de un contador por segundo.
 
 ## Próximas fases
 

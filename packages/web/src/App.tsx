@@ -4,14 +4,16 @@ import {
   cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, officerRank, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
-import { clock, duration, num, signed } from "./format";
-import { CostLine, QueueRow, type Act } from "./common";
-import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
+import { clock, compact, duration, num, signed } from "./format";
+import { CostLine, QueueRow, ReqList, type Act } from "./common";
+import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView } from "./military";
+import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
+import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { BUILDING_ART, BUILDING_RES, ResIcon } from "./res";
 import { AcademyQueue, AcademyView, unitName } from "./army";
@@ -20,7 +22,6 @@ const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
 const storage = new BrowserStorage();
 
-type Tab = "planeta" | "investigacion" | "astillero" | "academia" | "flotas" | "galaxia" | "movimientos" | "informes" | "registro";
 
 const sync = new GameSync();
 let bootSeq = 0;
@@ -224,6 +225,8 @@ function Game(props: {
   const gameRef = useRef(props.initial);
   const [, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>("planeta");
+  const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem("nova-command/menu") === "plegado");
+  const [navOpen, setNavOpen] = useState(false);
   const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
   const [offline, setOffline] = useState(props.offline.length > 0 || props.away > 60_000 ? props.offline : null);
   const [toast, setToast] = useState<string | null>(null);
@@ -280,46 +283,45 @@ function Game(props: {
     rerender();
   };
 
+  const reportsRerender = useCallback(() => {
+    save();
+    rerender();
+  }, [save, rerender]);
   const g = gameRef.current;
   const planet = g.planets.find((p) => p.id === planetId) ?? g.planets[0]!;
   const unread = g.reports.filter((r) => !r.read).length;
 
+  const view: Tab = tabAllowed(planet, tab) ? tab : "planeta";
+  const toggleNav = () => {
+    const next = !navCollapsed;
+    setNavCollapsed(next);
+    localStorage.setItem("nova-command/menu", next ? "plegado" : "abierto");
+  };
+
   return (
-    <div className="app">
+    <div className={`app ${navCollapsed ? "nav-collapsed" : ""}`}>
+      <SideNav
+        game={g} planet={planet} tab={view} onTab={setTab} collapsed={navCollapsed} onCollapse={toggleNav} open={navOpen} onClose={() => setNavOpen(false)}
+      />
+      <div className="main">
       <header className="top">
-        <div className="brand">NOVA COMMAND</div>
-        <nav className="tabs">
-          <button className={tab === "planeta" ? "on" : ""} onClick={() => setTab("planeta")}>Planeta</button>
-          <button className={tab === "investigacion" ? "on" : ""} onClick={() => setTab("investigacion")}>
-            Investigación{g.researchQueue.length > 0 && <span className="dot" />}
+        <div className="topline">
+          <button className="icon-btn menu-btn" onClick={() => setNavOpen(true)} aria-label="Abrir menú">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>
-          <button className={tab === "astillero" ? "on" : ""} onClick={() => setTab("astillero")}>
-            Astillero{Object.values(planet.production).some((q) => q.length > 0) && <span className="dot" />}
-          </button>
-          <button className={tab === "academia" ? "on" : ""} onClick={() => setTab("academia")}>
-            Academia{planet.academy.length > 0 && <span className="dot" />}
-          </button>
-          <button className={tab === "flotas" ? "on" : ""} onClick={() => setTab("flotas")}>
-            Flotas{g.raids.length > 0 ? <span className="dot bad-dot" /> : g.missions.length > 0 && <span className="dot" />}
-          </button>
-          <button className={tab === "galaxia" ? "on" : ""} onClick={() => setTab("galaxia")}>Galaxia</button>
-          <button className={tab === "movimientos" ? "on" : ""} onClick={() => setTab("movimientos")}>
-            Movimientos{g.missions.length > 0 && <span className="count">{g.missions.length}</span>}
-          </button>
-          <button className={tab === "informes" ? "on" : ""} onClick={() => setTab("informes")}>
-            Informes{unread > 0 && <span className="count">{unread}</span>}
-          </button>
-          <button className={tab === "registro" ? "on" : ""} onClick={() => setTab("registro")}>Registro</button>
-          <button disabled title="Llega en la fase 5">Mercado</button>
-        </nav>
-        <div className="who">
+          <span className="brand mobile-only">NOVA</span>
           <PlanetSwitcher game={g} value={planet.id} onChange={setPlanetId} />
+          <span className="spacer" />
+          <button className={`icon-btn reports-btn ${unread > 0 ? "has" : ""}`} onClick={() => setTab("informes")} aria-label="Informes">
+            <Icon name="report" size={20} />
+            {unread > 0 && <span className="count">{unread}</span>}
+          </button>
           <span className="muted hide-sm">{g.player.name}</span>
-          <span className="chip">Universo x{g.speed}</span>
+          <span className="chip hide-sm">Universo x{g.speed}</span>
         </div>
+        <ResourceBar game={g} planet={planet} />
       </header>
 
-      <ResourceBar game={g} planet={planet} />
       <RaidBanner game={g} planet={planet} />
 
       {offline && (
@@ -342,27 +344,31 @@ function Game(props: {
 
       <main className="layout">
         <div className="content">
-          {tab === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
-          {tab === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
-          {tab === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
-          {tab === "academia" && <AcademyView game={g} planet={planet} act={act} />}
-          {tab === "flotas" && <FleetView game={g} planet={planet} act={act} />}
-          {tab === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
-          {tab === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
-          {tab === "informes" && <ReportsView game={g} rerender={() => { save(); rerender(); }} />}
-          {tab === "registro" && <LogView game={g} onReset={props.onReset} onLoad={props.onLoad} />}
+          {view === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
+          {view === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
+          {view === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
+          {view === "defensa" && <DefenseView game={g} planet={planet} act={act} />}
+          {view === "municion" && <AmmoView game={g} planet={planet} act={act} />}
+          {view === "dique" && <DockView game={g} planet={planet} act={act} />}
+          {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
+          {view === "flotas" && <FleetView game={g} planet={planet} act={act} />}
+          {view === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
+          {view === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
+          {view === "informes" && <ReportsView game={g} act={act} rerender={reportsRerender} />}
+          {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} />}
         </div>
         <aside className="side">
-          {tab !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
+          {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
           <ProductionQueues game={g} planet={planet} act={act} />
           <AcademyQueue game={g} planet={planet} act={act} />
           <BuildQueue game={g} planet={planet} act={act} />
-          <ResearchQueue game={g} act={act} />
+          {planet.kind === "planeta" && <ResearchQueue game={g} act={act} />}
         </aside>
       </main>
 
       {toast && <div className="toast">{toast}</div>}
       {!toast && notice && <div className="toast info">{notice}</div>}
+      </div>
     </div>
   );
 }
@@ -404,8 +410,8 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
             <div className="res-txt">
               <div className="lbl">{label}</div>
               <div className={`val ${full ? "bad" : ""}`}>{num(planet.resources[k])}</div>
-              <div className="sub">
-                {signed(rates.perHour[k])}/h · cap {num(cap[k])}
+              <div className="sub" title={`Capacidad ${num(cap[k])}`}>
+                {signed(rates.perHour[k])}/h<span className="cap"> · cap {compact(cap[k])}</span>
               </div>
             </div>
           </div>
@@ -418,8 +424,8 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
           {num(e.produced - e.consumed)}
         </div>
-        <div className="sub">
-          {num(e.consumed)} usada / {num(e.produced)} producida{e.ratio < 1 ? ` · rinde ${Math.round(e.ratio * 100)} %` : ""}
+        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida`}>
+          {e.ratio < 1 ? `rinde ${Math.round(e.ratio * 100)} %` : `${num(e.consumed)} / ${num(e.produced)}`}
         </div>
         </div>
       </div>
@@ -428,7 +434,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className="res-txt">
           <div className="lbl">Créditos</div>
           <div className="val">{num(game.credits)}</div>
-          <div className="sub">recompensas por piratas</div>
+          <div className="sub cap">recompensas</div>
         </div>
       </div>
       <div className="res po">
@@ -436,7 +442,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className="res-txt">
           <div className="lbl">Población</div>
           <div className="val">{num(population(planet))}</div>
-          <div className="sub">solo informativa</div>
+          <div className="sub cap">informativa</div>
         </div>
       </div>
     </div>
@@ -476,7 +482,7 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
   {
     id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar"],
+    buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
     soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
   { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3"] },
@@ -537,10 +543,20 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
               <span key={r} className="chip good-chip">+{pct} % <ResIcon r={r} size={14} /></span>
             ))}
             {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
+            {planet.kind === "luna" && <span className="chip">Luna {MOON_SIZE_NAMES[moonSizeOf(planet)]}</span>}
           </div>
         </div>
       </section>
 
+      {planet.kind === "luna" && (
+        <section className="panel intro">
+          <div className="small">
+            Las lunas son puestos de apoyo: minas, defensas, una fábrica de munición pequeña y el <b>Dique lunar</b>, donde tus flotas atracan,
+            repostan helio-3 y munición y se reparan. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
+            el dique y la fábrica.
+          </div>
+        </section>
+      )}
       <div className="subtabs">
         {cats.map((c) => (
           <button key={c.id} className={category.id === c.id ? "on" : ""} onClick={() => setCat(c.id)}>
@@ -588,8 +604,13 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   if (id === "astillero_mediano") return `Cruceros y terraformadoras · más puestos de flota · ${en()} energía`;
   if (id === "astillero_orbital") return `Cruceros de batalla, acorazados y bombarderos · ${en()} energía`;
   if (id === "academia") return `${lvl + 1} oficiales · cursos hasta nivel ${Math.min(4, Math.floor((lvl + 1) / 2))} · ${en()} energía`;
-  if (id === "fabrica_municion") return `Polvorín de ${num(2000 * (lvl + 1))} cargas · más tipos · ${en()} energía`;
+  if (id === "fabrica_municion") {
+    const k = planet.kind === "luna" ? 0.5 : 1;
+    return `Depósito básico ${num(basicStockCapacity(next))} · polvorín ${num(2000 * (lvl + 1) * k)} · ${en()} energía`;
+  }
   if (id === "base_lunar") return `+3 casillas en la luna (${1 + 3 * (lvl + 1)} en total)`;
+  if (id === "dique_lunar")
+    return lvl + 1 === 1 ? "Atraque y reabastecimiento de flotas" : lvl + 1 === 2 ? "Repara cazas y fragatas" : lvl + 1 === 4 ? "Repara destructores y cruceros (lunas medianas o grandes)" : `Reparaciones más rápidas · ${en()} energía`;
   if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
@@ -620,7 +641,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
       </div>
       <div className="muted small">{d.description}</div>
       {lock ? (
-        <div className="small lockmsg">🔒 {lock}</div>
+        <ReqList reqs={buildingRequirements(planet, id, game.research)} />
       ) : (
         <>
           <div className="small effect">Nivel {target}: {effectLine(game, planet, id)}</div>
@@ -645,7 +666,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
 
 function BuildQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   return (
-    <div className="panel">
+    <div className={`panel ${planet.queue.length === 0 ? "empty" : ""}`}>
       <div className="lbl">Cola de construcción · {planet.name}</div>
       {planet.queue.length === 0 && <div className="muted small">Vacía. Tus constructores esperan órdenes.</div>}
       {planet.queue.map((q, i) => (
@@ -669,7 +690,7 @@ function BuildQueue({ game, planet, act }: { game: GameState; planet: Planet; ac
 
 function ResearchQueue({ game, act }: { game: GameState; act: Act }) {
   return (
-    <div className="panel">
+    <div className={`panel ${game.researchQueue.length === 0 ? "empty" : ""}`}>
       <div className="lbl">Investigación (global)</div>
       {game.researchQueue.length === 0 && <div className="muted small">Sin investigación en curso.</div>}
       {game.researchQueue.map((q, i) => (
@@ -749,7 +770,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
       </div>
       <div className="muted small">{d.effect}</div>
       {lock ? (
-        <div className="small lockmsg">🔒 {lock}</div>
+        <ReqList reqs={techRequirements(game, planet.id, id)} />
       ) : (
         <>
           <CostLine cost={cost} have={planet.resources} />
@@ -768,7 +789,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
   );
 }
 
-/* ───────────── Registro ───────────── */
+/* ───────────── Sucesos (resumen al volver) ───────────── */
 
 function describe(e: GameEvent): string {
   switch (e.type) {
@@ -802,27 +823,11 @@ function describe(e: GameEvent): string {
       return `Academia: ${e.what} terminado`;
     case "tripulacion_sube":
       return `La tripulación de ${unitName(e.classId)} ya es ${PILOT_RANKS[e.level] ?? e.level}`;
+    case "flota_desplegada":
+      return "Una flota llegó a su nuevo destino y se quedó allí";
+    case "transporte_entregado":
+      return "Un transporte entregó su carga";
   }
-}
-
-function LogView({ game, onReset, onLoad }: { game: GameState; onReset: () => void; onLoad: (g: GameState) => void }) {
-  const events = [...game.log].reverse().slice(0, 60);
-  return (
-    <>
-      <section className="panel">
-        <div className="lbl">Registro del imperio</div>
-        {events.length === 0 && <div className="muted small">Todavía no ha pasado nada.</div>}
-        <ul className="log">
-          {events.map((e, i) => (
-            <li key={i}>
-              <span className="mono muted">{clock(e.at)}</span> {describe(e)}
-            </li>
-          ))}
-        </ul>
-      </section>
-      <GamePanel game={game} onReset={onReset} onLoad={onLoad} />
-    </>
-  );
 }
 
 function useSyncStatus() {

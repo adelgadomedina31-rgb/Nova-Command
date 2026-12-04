@@ -149,6 +149,21 @@ const mix = (...xs: number[]) => {
   return h >>> 0;
 };
 
+export type MoonSize = "pequena" | "mediana" | "grande";
+export const MOON_SIZE_NAMES: Record<MoonSize, string> = { pequena: "pequeña", mediana: "mediana", grande: "grande" };
+
+/**
+ * Tamaño de una luna (decide qué se puede levantar en ella): la mitad son
+ * pequeñas, un tercio medianas y el resto grandes. Las de los gigantes
+ * gaseosos tienden a ser mayores.
+ */
+export function moonSize(seed: number, galaxy: number, system: number, bodyId: string): MoonSize {
+  let h = mix(seed, 0x300a, galaxy, system);
+  for (let i = 0; i < bodyId.length; i++) h = mix(h, bodyId.charCodeAt(i));
+  const roll = (h % 1000) / 1000;
+  return roll < 0.5 ? "pequena" : roll < 0.83 ? "mediana" : "grande";
+}
+
 export const regionOf = (system: number) => Math.min(5, Math.ceil(system / SYSTEMS_PER_REGION));
 export const constellationOf = (system: number) => Math.ceil(system / SYSTEMS_PER_CONSTELLATION);
 

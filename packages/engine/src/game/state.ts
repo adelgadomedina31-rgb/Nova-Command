@@ -1,5 +1,5 @@
 import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type BuildingId, type PlanetTrait, type ResourceId, type Resources } from "../data/buildings";
-import { generateSystem, systemKey } from "../data/universe";
+import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
 import { PIRATE_NAMES, PIRATE_TIERS, PIRATES } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
@@ -8,7 +8,7 @@ import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -76,6 +76,8 @@ export interface Planet {
   body: string;
   /** Tipo de planeta, de luna o "asteroide". */
   bodyType: string;
+  /** Lunas: tamaño (limita el dique lunar y la fábrica de munición). */
+  size?: MoonSize;
   /** Casillas máximas del cuerpo (las colonias crecen hasta aquí). */
   maxFields: number;
   /** Bonos de producción del cuerpo (0.15 = +15 %). */
@@ -108,6 +110,13 @@ export interface Planet {
   defenseAmmo: string;
   /** Cola de la Academia espacial: cursos de oficiales y entrenamiento de tripulaciones. */
   academy: AcademyItem[];
+  /**
+   * Depósito de munición básica (cargas). Las flotas cargan de aquí al salir y
+   * devuelven lo que no gastan. La Fábrica de munición lo repone sola, pagando.
+   */
+  ammoStock: number;
+  /** La fábrica repone sola el depósito básico (se puede pausar). */
+  ammoAuto: boolean;
 }
 
 export type AcademyItem =
@@ -159,7 +168,30 @@ export interface PirateNest {
   intel: PirateIntel | null;
 }
 
-export type MissionKind = "ataque" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "puesto" | "terraformacion";
+export type MissionKind =
+  | "ataque" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "puesto" | "terraformacion"
+  | "mineria" | "despliegue" | "transporte";
+
+/** Qué hace una flota minera si aparecen piratas. */
+export type MiningStance = "huir" | "combatir";
+
+/** Extracción en curso de una flota minera (fase "orbita"). */
+export interface MiningState {
+  /** Mena por hora de reloj real (ya con la velocidad del universo y la tecnología). */
+  perHour: number;
+  /** Bodega total de mena (mineras más cargueros). */
+  hold: number;
+  /** Desde cuándo extrae y lo que ya llevaba antes (si una batalla lo interrumpió). */
+  since: number;
+  banked: number;
+  /** Reparto de la mena del cuerpo (fracciones que suman 1). */
+  mix: Resources;
+  /** Cuándo aparecen piratas (null: no aparecen). */
+  pirateAt: number | null;
+  stance: MiningStance;
+  /** Bodega llena. */
+  fullAt: number;
+}
 export type MissionTarget =
   | { type: "nido"; nestId: string }
   | { type: "orbita"; planetId: string }
@@ -187,6 +219,12 @@ export interface Mission {
   ammo?: string;
   /** Cargas de munición especial que lleva (se gastan en la batalla). */
   ammoLoaded?: number;
+  /** Cargas de munición básica que lleva (se cargan del depósito al salir). */
+  basicLoaded?: number;
+  /** Asentamiento propio al que vuelve (por defecto, el de salida). */
+  returnTo?: string;
+  /** Minería: extracción en curso. */
+  mining?: MiningState;
 }
 
 export interface Raid {
@@ -201,7 +239,7 @@ export interface Raid {
 export interface BattleReport {
   id: number;
   at: number;
-  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion";
+  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion" | "mineria" | "transporte" | "despliegue";
   title: string;
   /** Lado del jugador en la batalla. */
   playerSide?: "atacante" | "defensor";
@@ -220,6 +258,10 @@ export interface BattleReport {
   body?: { coords: Coords; body: string; name: string; habitability?: number };
   /** Texto del resultado (fundación fallida, terraformación terminada…). */
   note?: string;
+  /** Munición que gastó la flota del jugador: disparos de cañón y cargas de cada tipo. */
+  ammoUsed?: { shots: number; basic: number; special: number; type?: string };
+  /** Minería: mena traída o perdida. */
+  mined?: Resources;
   read: boolean;
 }
 
@@ -229,6 +271,8 @@ export type GameEvent =
   | { at: number; type: "batalla"; reportId: number; title: string; outcome: BattleReport["outcome"] }
   | { at: number; type: "informe"; reportId: number; title: string }
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
+  | { at: number; type: "flota_desplegada"; planetId: string; missionId: number }
+  | { at: number; type: "transporte_entregado"; planetId: string; cargo: Resources }
   | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
@@ -320,6 +364,7 @@ export function createGame(opts: NewGameOptions): GameState {
     deposit: null,
   };
   home.body = `p${home.coords.position}`;
+  home.ammoStock = 1500;
   const moon = homeMoon(opts.seed, home, opts.nowMs);
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -355,6 +400,10 @@ export function homeMoon(seed: number, home: Planet, nowMs: number): Planet {
     kind: "luna",
     body: b?.id ?? `${home.body}l1`,
     bodyType: (b?.type as string) ?? "rocosa",
+    size: (() => {
+      const s = moonSize(seed, home.coords.galaxy, home.coords.system, b?.id ?? `${home.body}l1`);
+      return s === "pequena" ? "mediana" : s;
+    })(),
     fields: 1,
     maxFields: 1,
     traits: [],
@@ -378,10 +427,12 @@ export const emptyMilitary = () => ({
   ammo: {} as Record<string, number>,
   defenseAmmo: "estandar",
   academy: [] as AcademyItem[],
+  ammoStock: 0,
+  ammoAuto: true,
 });
 
 export const emptyProduction = () =>
-  ({ hangar: [], astillero_pequeno: [], astillero_mediano: [], astillero_orbital: [], centro_defensa: [], fabrica_municion: [] }) as Record<FacilityId, ProductionItem[]>;
+  ({ hangar: [], astillero_pequeno: [], astillero_mediano: [], astillero_orbital: [], centro_defensa: [], fabrica_municion: [], dique_lunar: [] }) as Record<FacilityId, ProductionItem[]>;
 
 const NEST_PLACES: { dSystem: number; terrainId: string }[] = [
   { dSystem: 0, terrainId: "abierto" },

@@ -8,8 +8,8 @@ import type { TechId } from "./research";
 import { AMMO_RECIPES } from "./ammo";
 import { SHIP_CLASSES, VARIANTS } from "./ships";
 
-export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "astillero_orbital" | "centro_defensa" | "fabrica_municion";
-export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "centro_defensa", "fabrica_municion"];
+export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "astillero_orbital" | "centro_defensa" | "fabrica_municion" | "dique_lunar";
+export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "centro_defensa", "fabrica_municion", "dique_lunar"];
 
 export const FACILITY_NAMES: Record<FacilityId, string> = {
   hangar: "Hangar de cazas",
@@ -18,6 +18,7 @@ export const FACILITY_NAMES: Record<FacilityId, string> = {
   astillero_orbital: "Astillero orbital",
   centro_defensa: "Centro de defensa",
   fabrica_municion: "Fábrica de munición",
+  dique_lunar: "Dique lunar",
 };
 
 export interface ProductionDef {
@@ -44,6 +45,8 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "carguero_ligero", facility: "astillero_pequeno", level: 1, tech: { propulsion_combustion: 2 }, role: "Lleva 5.000 de carga: botín y transporte." },
   { id: "reciclador", facility: "astillero_pequeno", level: 4, tech: { escudos: 2 }, role: "Recoge escombros después de una batalla." },
   { id: "colonizadora", facility: "astillero_pequeno", level: 4, tech: { ingenieria_estructural: 2, terraformacion: 1 }, role: "Funda una colonia (habitabilidad 60 o más) o un puesto avanzado. Se queda allí." },
+  { id: "nave_minera", facility: "astillero_pequeno", level: 2, tech: { mineria_espacial: 1, propulsion_combustion: 2 }, role: "Extrae mena de asteroides, lunas y planetas sin colonizarlos y vuelve con la bodega llena. Torretas solo contra cazas." },
+  { id: "barcaza_minera", facility: "astillero_mediano", level: 1, tech: { mineria_espacial: 4, laseres_extraccion: 2, motor_fusion: 2 }, role: "Minera pesada: cinco veces la bodega de una nave minera. Lenta y muy valiosa: llévala con escolta." },
   { id: "terraformadora", facility: "astillero_mediano", level: 2, tech: { terraformacion: 1, quimica: 3 }, role: "Se queda en órbita de un planeta hostil y sube su habitabilidad poco a poco. Gasta recursos cada hora." },
   { id: "centinela", facility: "centro_defensa", level: 1, tech: { balistica: 1 }, role: "Cañón barato; absorbe disparos." },
   { id: "enjambre", facility: "centro_defensa", level: 2, tech: { balistica: 3 }, role: "Antiaérea con disparo encadenado contra cazas." },

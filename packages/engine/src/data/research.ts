@@ -32,7 +32,18 @@ export type TechId =
   | "impulso_plasma"
   | "energia_fusion"
   | "logistica_flota"
-  | "bombardeo_orbital";
+  | "bombardeo_orbital"
+  // Mejoras de jugabilidad: escudos, saltos y minería espacial.
+  | "escudos_reactivos"
+  | "escudos_disipadores"
+  | "escudos_ionicos"
+  | "escudos_planetarios"
+  | "navegacion_warp"
+  | "salto_hiperespacial"
+  | "eficiencia_combustible"
+  | "mineria_espacial"
+  | "laseres_extraccion"
+  | "bodegas_mineras";
 
 export type TechBranch =
   | "Industria"
@@ -218,6 +229,70 @@ Object.assign(TECHS, {
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
+// Escudos por tipo, saltos entre sistemas y galaxias, y naves mineras.
+Object.assign(TECHS, {
+  escudos_reactivos: t({
+    id: "escudos_reactivos", name: "Escudos reactivos", branch: "Escudos",
+    baseCost: { ferrita: 1000, silicio: 2000, helio3: 500 }, costGrowth: 2, lab: 4,
+    requires: { escudos: 3, materiales_compuestos: 1 },
+    effect: "Escudos que se endurecen con el impacto. +5 % de escudo por nivel a las naves y defensas con escudo reactivo (fuertes contra cañones y misiles).",
+  }),
+  escudos_disipadores: t({
+    id: "escudos_disipadores", name: "Escudos disipadores", branch: "Escudos",
+    baseCost: { ferrita: 1000, silicio: 2500, helio3: 800 }, costGrowth: 2, lab: 5,
+    requires: { escudos: 4, laseres: 2 },
+    effect: "Reparten el calor por todo el casco. +5 % de escudo por nivel a las unidades con escudo disipador (fuertes contra láser y plasma).",
+  }),
+  escudos_ionicos: t({
+    id: "escudos_ionicos", name: "Escudos iónicos", branch: "Escudos",
+    baseCost: { ferrita: 2000, silicio: 4000, helio3: 1500 }, costGrowth: 2, lab: 6,
+    requires: { escudos: 5, ionica: 2 },
+    effect: "Campo cargado que desvía las armas EM. +5 % de escudo por nivel a las unidades con escudo iónico, y +1 % al resto.",
+  }),
+  escudos_planetarios: t({
+    id: "escudos_planetarios", name: "Escudos planetarios", branch: "Escudos",
+    baseCost: { ferrita: 2000, silicio: 3000, helio3: 1000 }, costGrowth: 2, lab: 4,
+    requires: { escudos: 3, ingenieria_energetica: 4 },
+    effect: "Generadores en superficie para tus defensas. +5 % de escudo por nivel a todas las defensas de planetas y lunas.",
+  }),
+  navegacion_warp: t({
+    id: "navegacion_warp", name: "Navegación warp", branch: "Propulsión",
+    baseCost: { ferrita: 3000, silicio: 6000, helio3: 3000 }, costGrowth: 2, lab: 5,
+    requires: { motor_fusion: 2, sensores: 3 },
+    effect: "Burbuja warp para viajar entre sistemas. +8 % de velocidad por nivel en los viajes fuera del sistema (todas las naves).",
+  }),
+  salto_hiperespacial: t({
+    id: "salto_hiperespacial", name: "Salto hiperespacial", branch: "Propulsión",
+    baseCost: { ferrita: 10000, silicio: 20000, helio3: 10000 }, costGrowth: 2, lab: 7,
+    requires: { navegacion_warp: 3, energia_fusion: 4 },
+    effect: "Saltos entre galaxias: la distancia entre galaxias cuenta un 10 % menos por nivel (hasta −60 %).",
+  }),
+  eficiencia_combustible: t({
+    id: "eficiencia_combustible", name: "Eficiencia de combustible", branch: "Propulsión",
+    baseCost: { ferrita: 800, silicio: 1200, helio3: 1200 }, costGrowth: 2, lab: 3,
+    requires: { propulsion_combustion: 3, quimica: 2 },
+    effect: "Motores que queman mejor el helio-3. −4 % de combustible por nivel en todos los viajes (hasta −40 %).",
+  }),
+  mineria_espacial: t({
+    id: "mineria_espacial", name: "Minería espacial", branch: "Industria",
+    baseCost: { ferrita: 1000, silicio: 800, helio3: 300 }, costGrowth: 2, lab: 2,
+    requires: { mineria_profunda: 2, propulsion_combustion: 2 },
+    effect: "Nave minera (nivel 1) y barcaza minera (nivel 4): extraen mena de asteroides, lunas y planetas sin colonizarlos.",
+  }),
+  laseres_extraccion: t({
+    id: "laseres_extraccion", name: "Láseres de extracción", branch: "Industria",
+    baseCost: { ferrita: 1200, silicio: 1600, helio3: 400 }, costGrowth: 2, lab: 3,
+    requires: { mineria_espacial: 1, laseres: 1 },
+    effect: "Las naves mineras extraen un 10 % más rápido por nivel: llenan antes la bodega y pasan menos tiempo expuestas.",
+  }),
+  bodegas_mineras: t({
+    id: "bodegas_mineras", name: "Bodegas de mena", branch: "Industria",
+    baseCost: { ferrita: 1500, silicio: 1000, helio3: 300 }, costGrowth: 2, lab: 3,
+    requires: { mineria_espacial: 2, ingenieria_estructural: 3 },
+    effect: "+10 % de bodega de mena por nivel en las naves mineras: traen más en cada viaje.",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
+
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
 
 /** Bonos de las tecnologías por nivel. */
@@ -233,6 +308,23 @@ export const TECH_BONUS = {
   alloyHullPerLevel: 0.03,
   /** Daño extra contra defensas por nivel de Bombardeo orbital. */
   bombardPerLevel: 0.05,
+  /** Escudo extra por nivel de la tecnología de su tipo (reactivo, disipador, iónico). */
+  shieldTypePerLevel: 0.05,
+  /** Escudo extra de todas las unidades por nivel de Escudos iónicos. */
+  ionicAllPerLevel: 0.01,
+  /** Escudo extra de las defensas por nivel de Escudos planetarios. */
+  planetaryShieldPerLevel: 0.05,
+  /** Velocidad extra fuera del sistema por nivel de Navegación warp. */
+  warpPerLevel: 0.08,
+  /** Distancia entre galaxias que se ahorra por nivel de Salto hiperespacial (y su tope). */
+  hyperjumpPerLevel: 0.1,
+  hyperjumpMax: 0.6,
+  /** Combustible que se ahorra por nivel de Eficiencia de combustible (y su tope). */
+  fuelSavingPerLevel: 0.04,
+  fuelSavingMax: 0.4,
+  /** Extracción y bodega de las naves mineras por nivel. */
+  miningRatePerLevel: 0.1,
+  miningHoldPerLevel: 0.1,
 };
 
 /** Horas de investigación: (Fe + Si) / (1000 · (1 + laboratorio)), como en OGame. */

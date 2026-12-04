@@ -70,6 +70,13 @@ interface SideState {
   morale: number;
   retreated: boolean;
   startPoints: number;
+  kineticShots: number;
+}
+
+/** Escudo extra de una unidad con los bonos de su bando (general, por tipo y de defensas). */
+export function shieldBonusFor(bonus: SideInput["bonus"] | undefined, cls: ShipClass): number {
+  if (!bonus) return 0;
+  return (bonus.shield ?? 0) + (bonus.shieldByType?.[cls.shieldType] ?? 0) + (cls.immobile ? bonus.defenseShield ?? 0 : 0);
 }
 
 const level = (s: { level: number; stars: number }) => s.level + s.stars / 6;
@@ -117,7 +124,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
   const side: SideState = {
     key, input, fleets, units,
     morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
-    retreated: false, startPoints: 0,
+    retreated: false, startPoints: 0, kineticShots: 0,
   };
   side.startPoints = points(units);
   return side;
@@ -167,8 +174,9 @@ export function vsMultiplier(w: Weapon, target: ShipClass): number {
 
 function applyShot(
   rng: Rng, shooter: Unit, w: Weapon, target: Unit, mult: number, terrain: Terrain, targetIsDefender: boolean,
-  bonus?: SideInput["bonus"], targetShieldBonus?: number,
+  bonus?: SideInput["bonus"], targetBonus?: SideInput["bonus"],
 ) {
+  const targetShieldBonus = shieldBonusFor(targetBonus, target.cls);
   const ammo = w.type === "cinetico" ? shooter.ammo : AMMO_TYPES.estandar!;
   const p = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
   if (!rng.chance(p)) return;
@@ -224,8 +232,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     fought = round;
     // 1. Escudos al máximo.
     for (const s of sides) {
-      const sb = 1 + (s.input.bonus?.shield ?? 0);
-      for (const u of s.units) if (active(u)) u.shield = u.cls.shield * terrain.shieldMod * sb;
+      for (const u of s.units) if (active(u)) u.shield = u.cls.shield * terrain.shieldMod * (1 + shieldBonusFor(s.input.bonus, u.cls));
     }
 
     // 2. Multiplicadores por flota.
@@ -267,7 +274,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
               again = false;
               const target = pickTarget(rng, candidates, w);
               if (!target) break;
-              applyShot(rng, shooter, w, target, mult, terrain, targetIsDefender, s.input.bonus, enemyOf(s).input.bonus?.shield);
+              if (w.type === "cinetico") s.kineticShots++;
+              applyShot(rng, shooter, w, target, mult, terrain, targetIsDefender, s.input.bonus, enemyOf(s).input.bonus);
               const r = w.rapidFire
                 ? Math.max(0, ...target.cls.tags.map((t: ShipTag) => w.rapidFire?.[t] ?? 0))
                 : 0;
@@ -394,6 +402,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     retreated: s.retreated,
     byClass,
     damaged,
+    kineticShots: s.kineticShots,
   };
 }
 

@@ -169,16 +169,22 @@ describe("munición", () => {
     const need = ammoNeed({ fragata: 4 });
     expect(need).toBe(4);
     const target = { type: "nido" as const, nestId: g.nests[2]!.id };
-    const m = sendMission(g, "p1", "ataque", target, { fragata: 4 }, T0, { ammo: "perforante" });
+    p.ammoAuto = false;
+    const stock = p.ammoStock;
+    const m = sendMission(g, "p1", "ataque", target, { fragata: 4 }, T0, { ammo: "perforante", ammoCharges: 4 });
     if (!m.ok) throw new Error(m.reason);
     expect(p.ammo.perforante).toBe(6);
     expect(m.value.ammoLoaded).toBe(4);
+    // El resto de lo que cabe (2 disparos × 12 × 4 fragatas = 96) se llena con munición básica del depósito.
+    expect(m.value.basicLoaded).toBe(92);
+    expect(p.ammoStock).toBe(stock - 92);
     recallMission(g, m.value.id, T0 + 1000);
     advance(g, T0 + 10 * HOUR);
     expect(p.ammo.perforante).toBe(10);
+    expect(p.ammoStock).toBe(stock);
     // Sin cargas suficientes no se puede elegir.
     p.ammo.perforante = 1;
-    expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammo: "perforante" }).ok).toBe(false);
+    expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammo: "perforante", ammoCharges: 4 }).ok).toBe(false);
   });
 });
 

@@ -42,4 +42,7 @@ export const AMMO_TYPES: Record<string, AmmoType> = {
   explosiva: { id: "explosiva", name: "Explosiva", damage: 1.25, penetration: 0.1, accuracy: -0.05, damageType: "explosivo" },
   guiada: { id: "guiada", name: "Guiada", damage: 1, penetration: 0, accuracy: 0.15 },
   nucleo_iridio: { id: "nucleo_iridio", name: "Núcleo de Iridio", damage: 1.6, penetration: 0.5, accuracy: 0 },
+  // No se eligen: la flota va con poca munición o sin ella (los cañones disparan a ráfagas cortas).
+  escasa: { id: "escasa", name: "Munición escasa", damage: 0.6, penetration: 0, accuracy: -0.05 },
+  agotada: { id: "agotada", name: "Sin munición", damage: 0.2, penetration: 0, accuracy: -0.1 },
 };

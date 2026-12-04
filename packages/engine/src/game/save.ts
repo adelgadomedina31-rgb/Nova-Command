@@ -7,6 +7,8 @@
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { systemKey } from "../data/universe";
+import { basicStockCapacity, fleetAmmoCapacity } from "./army";
+import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
 export interface StorageAdapter {
@@ -105,6 +107,27 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       production: { ...emptyProduction(), ...(p.production as Raw) },
     }));
     return { ...raw, schemaVersion: 6, planets, research: { ...emptyResearch(), ...(raw.research as Raw) }, officers: [] };
+  },
+  // v6 → v7 (mejoras de jugabilidad): depósito de munición básica, dique lunar, tamaño de las lunas,
+  // tecnologías nuevas, y las flotas en vuelo salen con la munición básica llena.
+  6: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => {
+      const q = {
+        ...p,
+        buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+        production: { ...emptyProduction(), ...(p.production as Raw) },
+        ammoAuto: true,
+      } as unknown as Planet;
+      if (q.kind === "luna" && !q.size) q.size = rollMoonSize(raw.seed as number, q);
+      q.ammoStock = basicStockCapacity(q);
+      return q;
+    });
+    const missions = ((raw.missions as Raw[]) ?? []).map((m) => {
+      const ships = { ...(m.ships as Record<string, number>) };
+      const cap = fleetAmmoCapacity(ships, (m.damaged as { id: string }[]) ?? []);
+      return m.kind === "ataque" ? { ...m, basicLoaded: Math.max(0, cap - ((m.ammoLoaded as number) ?? 0)) } : m;
+    });
+    return { ...raw, schemaVersion: 7, planets, missions, research: { ...emptyResearch(), ...(raw.research as Raw) } };
   },
 };
 

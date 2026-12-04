@@ -13,7 +13,9 @@ import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } 
 import { SHIP_CLASSES } from "../data/ships";
 import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from "./state";
 import { fleetNextEvent, processFleetEventsAt } from "./fleet";
-import { COLONIES, placementLock, refreshFields } from "./colonies";
+import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
+import { refillBasicAmmo } from "./army";
+import { MOON_SIZE_NAMES } from "../data/universe";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -232,6 +234,7 @@ export function advance(state: GameState, nowMs: number): GameState {
     state.planets.forEach((p, i) => {
       const before = p.deposit;
       integrate(p, rates[i]!, next - t);
+      refillBasicAmmo(p, (next - t) / HOUR, state.speed);
       if (depletion[i]! <= next) p.deposit = 0;
       if (before != null && before > 0 && p.deposit === 0) pushLog(state, { at: next, type: "yacimiento_agotado", planetId: p.id });
     });
@@ -259,24 +262,60 @@ function missingResources(p: Planet, cost: Resources): string | null {
   return null;
 }
 
-/** Requisitos de un edificio (sin mirar recursos ni cola). null si se cumplen. */
-export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>): string | null {
+/**
+ * Un requisito para la interfaz: se muestran todos a la vez (cumplidos y no),
+ * no solo el primero que falta.
+ */
+export interface Requirement {
+  kind: "edificio" | "tecnologia" | "lugar" | "rasgo";
+  /** Texto listo para mostrar ("Laboratorio 2", "Balística 3", "Atmósfera"). */
+  label: string;
+  ok: boolean;
+  /** Nivel que tienes y el que hace falta (edificios y tecnologías). */
+  have?: number;
+  need?: number;
+}
+
+const TRAIT_TEXT = { atmosfera: "atmósfera", agua: "agua líquida" } as const;
+
+/** Todos los requisitos de un edificio, cumplidos o no (sin mirar recursos ni cola). */
+export function buildingRequirements(p: Planet, building: BuildingId, research: Record<TechId, number>): Requirement[] {
   const d = BUILDINGS[building];
+  const out: Requirement[] = [];
   const place = placementLock(p, building);
-  if (place) return place;
-  if (d.requiresTrait && !p.traits.includes(d.requiresTrait)) {
-    const t = { atmosfera: "atmósfera", agua: "agua líquida" }[d.requiresTrait];
-    return `El planeta necesita ${t}`;
+  if (place) out.push({ kind: "lugar", label: place, ok: false });
+  if (d.requiresTrait) {
+    out.push({ kind: "rasgo", label: `Planeta con ${TRAIT_TEXT[d.requiresTrait]}`, ok: p.traits.includes(d.requiresTrait) });
   }
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [BuildingId, number][]) {
     // Lunas y puestos no tienen laboratorio: la investigación es de todo el imperio.
     if (req === "laboratorio" && (p.kind ?? "planeta") !== "planeta") continue;
-    if (p.buildings[req] < lvl) return `Requiere ${BUILDINGS[req].name} ${lvl}`;
+    const have = p.buildings[req] ?? 0;
+    out.push({ kind: "edificio", label: `${BUILDINGS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
   for (const [req, lvl] of Object.entries(d.requiresTech ?? {}) as [TechId, number][]) {
-    if ((research[req] ?? 0) < lvl) return `Requiere ${TECHS[req].name} ${lvl}`;
+    const have = research[req] ?? 0;
+    out.push({ kind: "tecnologia", label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
-  return null;
+  const max = maxLevelOn(p, building);
+  if (Number.isFinite(max)) {
+    out.push({ kind: "lugar", label: `Hasta nivel ${max} en una luna ${MOON_SIZE_NAMES[moonSizeOf(p)]}`, ok: nextLevel(p, building) <= max });
+  }
+  return out;
+}
+
+/** El primer requisito que falta, como texto. */
+function firstMissing(reqs: Requirement[]): string | null {
+  const r = reqs.find((x) => !x.ok);
+  if (!r) return null;
+  if (r.kind === "edificio" || r.kind === "tecnologia") return `Requiere ${r.label}`;
+  if (r.kind === "rasgo") return `El planeta necesita ${r.label.replace("Planeta con ", "")}`;
+  return r.label;
+}
+
+/** Requisitos de un edificio (sin mirar recursos ni cola). null si se cumplen. */
+export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>): string | null {
+  return firstMissing(buildingRequirements(p, building, research));
 }
 
 export function canBuild(p: Planet, building: BuildingId, research: Record<TechId, number> = {} as Record<TechId, number>): BuildCheck {
@@ -315,15 +354,25 @@ export function cancelLastBuild(state: GameState, planetId: string, nowMs: numbe
   return true;
 }
 
+/** Todos los requisitos de una tecnología: laboratorio del planeta y tecnologías previas. */
+export function techRequirements(state: GameState, planetId: string, tech: TechId): Requirement[] {
+  const d = TECHS[tech];
+  const p = getPlanet(state, planetId);
+  const lab = p.buildings.laboratorio ?? 0;
+  const out: Requirement[] = [{ kind: "edificio", label: `${BUILDINGS.laboratorio.name} ${d.lab}`, ok: lab >= d.lab, have: lab, need: d.lab }];
+  for (const [req, lvl] of Object.entries(d.requires ?? {}) as [TechId, number][]) {
+    const have = state.research[req] ?? 0;
+    out.push({ kind: "tecnologia", label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+  }
+  return out;
+}
+
 /** Requisitos de una tecnología (laboratorio y tecnologías previas). null si se cumplen. */
 export function techLock(state: GameState, planetId: string, tech: TechId): string | null {
   const d = TECHS[tech];
   const p = getPlanet(state, planetId);
   if (p.buildings.laboratorio < d.lab) return d.lab === 1 ? "Requiere un laboratorio" : `Requiere Laboratorio ${d.lab}`;
-  for (const [req, lvl] of Object.entries(d.requires ?? {}) as [TechId, number][]) {
-    if (state.research[req] < lvl) return `Requiere ${TECHS[req].name} ${lvl}`;
-  }
-  return null;
+  return firstMissing(techRequirements(state, planetId, tech));
 }
 
 export function canResearch(state: GameState, planetId: string, tech: TechId): BuildCheck {

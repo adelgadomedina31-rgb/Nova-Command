@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, colonyLimit, constellationName,
-  distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck,
+  distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
 } from "@nova/engine";
 import { MissionComposer, type Plan } from "./military";
@@ -361,6 +361,8 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
       if (o.ok) actions.push({ kind: "puesto", label: o.kind === "luna" ? "Ocupar la luna" : "Puesto avanzado", pri: o.kind === "luna" });
     }
   }
+  if (!owner) actions.push({ kind: "mineria", label: "Minar" });
+  const mining = game.missions.some((m) => m.kind === "mineria" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
   const terraforming = game.missions.some((m) => m.kind === "terraformacion" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
   const enRoute = game.missions.some((m) => (m.kind === "colonizacion" || m.kind === "puesto") && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
   return (
@@ -373,13 +375,14 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
             {owner && <span className="chip own-chip">{owner.id === game.planets[0]!.id ? "Planeta natal" : SETTLEMENT_NAMES[owner.kind]}</span>}
           </div>
           <div className="small muted">
-            {bodyTypeName(body.type)} · {body.fields} {body.fields === 1 ? "casilla" : "casillas"}
+            {bodyTypeName(body.type)}{body.kind === "luna" ? ` ${MOON_SIZE_NAMES[owner?.size ?? moonSize(game.seed, sys.galaxy, sys.system, body.id)]}` : ` · ${body.fields} ${body.fields === 1 ? "casilla" : "casillas"}`}
             {hab !== null && <> · habitabilidad <span className={hab >= 60 ? "good" : ""}>{hab}</span>{terraformed && " (terraformado)"}</>}
             {bonusParts(body.bonus).map(([r, pct]) => (
               <span key={r} className="bonus"> · +{pct} % <ResIcon r={r} size={14} /></span>
             ))}
           </div>
           {terraforming && <div className="small effect">Terraformadora en órbita</div>}
+          {mining && <div className="small effect">Flota minera trabajando aquí</div>}
           {enRoute && <div className="small effect">Colonizadora de camino</div>}
           {!owner && actions.length === 0 && why && body.kind === "planeta" && <div className="small muted">{why}</div>}
         </div>

@@ -1,4 +1,4 @@
-import type { DamageType } from "../data/damage";
+import type { DamageType, ShieldType } from "../data/damage";
 import type { Doctrine } from "../data/terrain";
 
 export interface SkillLevel {
@@ -33,7 +33,16 @@ export interface SideInput {
    * Bonos de investigación: daño extra por tipo (0.06 = +6 %), escudo extra,
    * casco extra y daño extra contra defensas (bombardeo orbital).
    */
-  bonus?: { damage?: Partial<Record<DamageType, number>>; shield?: number; hull?: number; vsDefense?: number };
+  bonus?: {
+    damage?: Partial<Record<DamageType, number>>;
+    shield?: number;
+    hull?: number;
+    vsDefense?: number;
+    /** Escudo extra según el tipo de escudo de la unidad (Escudos reactivos, disipadores, iónicos). */
+    shieldByType?: Partial<Record<ShieldType, number>>;
+    /** Escudo extra de las defensas fijas (Escudos planetarios). */
+    defenseShield?: number;
+  };
 }
 
 export interface BattleInput {
@@ -69,6 +78,8 @@ export interface SideResult {
   byClass: Record<string, ClassLosses>;
   /** Supervivientes con casco por debajo del 100 %, para reparar. */
   damaged: { classId: string; hullFraction: number }[];
+  /** Disparos de armas cinéticas (gastan munición), contando los encadenados. */
+  kineticShots?: number;
 }
 
 export interface BattleResult {
