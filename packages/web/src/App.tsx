@@ -15,7 +15,7 @@ import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView } from 
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
-import { BUILDING_ART, BUILDING_RES, ResIcon } from "./res";
+import { buildingArt, BUILDING_RES, ResIcon } from "./res";
 import { AcademyQueue, AcademyView, unitName } from "./army";
 
 const SLOT = "principal";
@@ -625,11 +625,12 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const time = buildTimeMs(id, target, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion);
   const check = canBuild(planet, id, game.research);
   const queued = planet.queue.filter((q) => q.building === id).length;
+  const art = buildingArt(id, planet.kind);
   return (
-    <div className={`card ${lock ? "locked" : ""} ${BUILDING_ART[id] ? "has-art" : ""}`}>
-      {BUILDING_ART[id] && (
+    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`}>
+      {art && (
         <div className="card-art">
-          <img src={BUILDING_ART[id]} alt="" loading="lazy" draggable={false} />
+          <img src={art} alt="" loading="lazy" draggable={false} />
         </div>
       )}
       <div className="card-head">
