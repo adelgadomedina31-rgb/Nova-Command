@@ -3,11 +3,12 @@ import { generateSystem, systemKey } from "../data/universe";
 import { PIRATE_NAMES, PIRATE_TIERS, PIRATES } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
+import type { Doctrine } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -96,6 +97,38 @@ export interface Planet {
   production: Record<FacilityId, ProductionItem[]>;
   /** Escombros en órbita. */
   debris: { ferrita: number; silicio: number };
+  /**
+   * Experiencia de las tripulaciones por clase de nave (fase 4), en XP total
+   * desde Recluta. Las naves nuevas la diluyen; si se pierden todas, vuelve a 0.
+   */
+  crews: Record<string, number>;
+  /** Munición especial en el polvorín (cargas por tipo). */
+  ammo: Record<string, number>;
+  /** Munición que usan las defensas y la guarnición del planeta. */
+  defenseAmmo: string;
+  /** Cola de la Academia espacial: cursos de oficiales y entrenamiento de tripulaciones. */
+  academy: AcademyItem[];
+}
+
+export type AcademyItem =
+  | { kind: "oficial"; officerId: number; targetLevel: number; paid: Resources; credits: number; startedAt: number | null; finishAt: number | null }
+  | { kind: "tripulacion"; classId: string; targetLevel: number; paid: Resources; credits: number; startedAt: number | null; finishAt: number | null };
+
+/** Oficial formado en la Academia (fase 4). Manda la flota en la que va. */
+export interface Officer {
+  id: number;
+  name: string;
+  /** Experiencia total; el nivel (1 a 10) y las estrellas salen de aquí. */
+  xp: number;
+  /** Base: planeta donde espera órdenes (y defiende si lo atacan). */
+  planetId: string;
+  /** Misión en la que va, o null. */
+  missionId: number | null;
+  /** Rasgo (por ahora, solo descriptivo). */
+  trait: string;
+  battles: number;
+  victories: number;
+  hiredAt: number;
 }
 
 export interface PirateIntel {
@@ -148,6 +181,12 @@ export interface Mission {
   phase: "ida" | "vuelta" | "orbita";
   /** Terraformación: próximo punto de habitabilidad. */
   tickAt?: number | null;
+  /** Fase 4: oficial al mando, doctrina y munición cargada. */
+  officerId?: number | null;
+  doctrine?: Doctrine;
+  ammo?: string;
+  /** Cargas de munición especial que lleva (se gastan en la batalla). */
+  ammoLoaded?: number;
 }
 
 export interface Raid {
@@ -194,7 +233,11 @@ export type GameEvent =
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
   | { at: number; type: "colonia_fundada"; planetId: string; name: string; kind: BodyOwnership }
-  | { at: number; type: "yacimiento_agotado"; planetId: string };
+  | { at: number; type: "yacimiento_agotado"; planetId: string }
+  | { at: number; type: "oficial_asciende"; officerId: number; name: string; level: number }
+  | { at: number; type: "oficial_caido"; officerId: number; name: string; captured: boolean }
+  | { at: number; type: "academia_terminada"; planetId: string; what: string }
+  | { at: number; type: "tripulacion_sube"; planetId: string; classId: string; level: number };
 
 export interface GameState {
   schemaVersion: number;
@@ -221,6 +264,8 @@ export interface GameState {
   explored: string[];
   /** Habitabilidad actual de los cuerpos terraformados ("galaxia:sistema:cuerpo"). */
   terraform: Record<string, number>;
+  /** Oficiales del imperio (fase 4). */
+  officers: Officer[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.
@@ -295,6 +340,7 @@ export function createGame(opts: NewGameOptions): GameState {
     log: [],
     explored: [systemKey(home.coords.galaxy, home.coords.system)],
     terraform: {},
+    officers: [],
   };
 }
 
@@ -326,9 +372,16 @@ export const emptyMilitary = () => ({
   ships: {} as Record<string, number>,
   damaged: [] as DamagedShip[],
   defenses: {} as Record<string, number>,
-  production: { hangar: [], astillero_pequeno: [], astillero_mediano: [], centro_defensa: [] } as Record<FacilityId, ProductionItem[]>,
+  production: emptyProduction(),
   debris: { ferrita: 0, silicio: 0 },
+  crews: {} as Record<string, number>,
+  ammo: {} as Record<string, number>,
+  defenseAmmo: "estandar",
+  academy: [] as AcademyItem[],
 });
+
+export const emptyProduction = () =>
+  ({ hangar: [], astillero_pequeno: [], astillero_mediano: [], astillero_orbital: [], centro_defensa: [], fabrica_municion: [] }) as Record<FacilityId, ProductionItem[]>;
 
 const NEST_PLACES: { dSystem: number; terrainId: string }[] = [
   { dSystem: 0, terrainId: "abierto" },

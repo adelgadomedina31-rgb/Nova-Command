@@ -16,7 +16,17 @@ export interface Weapon {
   rapidFire?: Partial<Record<ShipTag, number>>;
   /** Etiquetas preferidas al elegir objetivo (peso ×3). */
   prefers?: ShipTag[];
+  /**
+   * Multiplicador de daño según el objetivo (variantes y bombarderos). Si el
+   * objetivo tiene varias etiquetas de la lista, vale la mayor.
+   */
+  vsTags?: Partial<Record<ShipTag, number>>;
+  /** Solo dispara en la ronda 1 (minas de contacto). */
+  round1Only?: boolean;
 }
+
+/** Motor: decide qué tecnología de propulsión acelera la nave. */
+export type Drive = "combustion" | "fusion" | "plasma";
 
 export type ShipTag = "caza" | "ligera" | "media" | "grande" | "capital" | "apoyo" | "defensa";
 
@@ -49,6 +59,16 @@ export interface ShipClass {
   energyUse?: number;
   /** Energía que produce cada unidad (satélite solar). */
   energyOut?: number;
+  /** Motor (por defecto, combustión). */
+  drive?: Drive;
+  /** Precisión extra (alcance largo, sensores mejores). */
+  accuracy?: number;
+  /** Variante de una clase de línea: id de la clase base. */
+  variantOf?: string;
+  /** Variante: nombre corto (Lince, Muralla…) y en qué se distingue. */
+  variant?: { name: string; emphasis: string; changes: string };
+  /** Defensas: dónde se instala. */
+  section?: "planetaria" | "orbital" | "espacial";
 }
 
 const ship = (s: ShipClass) => s;
@@ -91,7 +111,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
       { name: "Láser ligero", damage: 180, shots: 3, type: "termico", prefers: ["ligera"], rapidFire: { ligera: 2 } },
       { name: "Antiaérea", damage: 25, shots: 4, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
     ],
-    cost: { ferrita: 30000, silicio: 15000, helio3: 3000 }, supplyDays: 8, combatant: true, cargo: 2500, fuel: 90,
+    cost: { ferrita: 30000, silicio: 15000, helio3: 3000 }, supplyDays: 8, combatant: true, cargo: 2500, fuel: 90, drive: "fusion",
   }),
   crucero: ship({
     id: "crucero", name: "Crucero", tags: ["media"], sizePoints: 3, signature: 8,
@@ -100,7 +120,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
       { name: "Láser pesado", damage: 350, shots: 3, type: "termico", prefers: ["media"], rapidFire: { ligera: 2 } },
       { name: "Lanzamisiles", damage: 200, shots: 2, type: "explosivo", explosionSize: 6 },
     ],
-    cost: { ferrita: 60000, silicio: 30000, helio3: 8000 }, supplyDays: 10, combatant: true, cargo: 5000, fuel: 180,
+    cost: { ferrita: 60000, silicio: 30000, helio3: 8000 }, supplyDays: 10, combatant: true, cargo: 5000, fuel: 180, drive: "fusion",
   }),
   crucero_batalla: ship({
     id: "crucero_batalla", name: "Crucero de batalla", tags: ["grande"], sizePoints: 4, signature: 10,
@@ -108,7 +128,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     weapons: [
       { name: "Cañón de riel", damage: 700, shots: 3, type: "cinetico", prefers: ["media", "grande"], rapidFire: { media: 2 } },
     ],
-    cost: { ferrita: 100000, silicio: 50000, helio3: 15000 }, supplyDays: 12, combatant: true, cargo: 8000, fuel: 300,
+    cost: { ferrita: 100000, silicio: 50000, helio3: 15000 }, supplyDays: 12, combatant: true, cargo: 8000, fuel: 300, drive: "plasma",
   }),
   acorazado: ship({
     id: "acorazado", name: "Acorazado", tags: ["grande"], sizePoints: 6, signature: 14,
@@ -117,7 +137,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
       { name: "Cañón de plasma", damage: 1100, shots: 3, type: "termico", prefers: ["grande", "media"] },
       { name: "Antiaérea", damage: 30, shots: 6, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
     ],
-    cost: { ferrita: 180000, silicio: 90000, helio3: 30000 }, supplyDays: 15, combatant: true, cargo: 12000, fuel: 500,
+    cost: { ferrita: 180000, silicio: 90000, helio3: 30000 }, supplyDays: 15, combatant: true, cargo: 12000, fuel: 500, drive: "plasma",
   }),
   nave_suministro: ship({
     id: "nave_suministro", name: "Nave de suministro ligera", tags: ["apoyo"], sizePoints: 0, signature: 4,
@@ -162,20 +182,189 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     id: "centinela", name: "Centinela (cañón 40 mm)", tags: ["defensa", "ligera"], sizePoints: 0.5, signature: 2,
     hull: 260, shield: 25, shieldType: "deflector", speed: 0,
     weapons: [{ name: "Cañón 40 mm", damage: 35, shots: 2, type: "cinetico" }],
-    cost: { ferrita: 2000, silicio: 0, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 1,
+    cost: { ferrita: 2000, silicio: 0, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 1, section: "planetaria",
   }),
   enjambre: ship({
     id: "enjambre", name: "Enjambre (antiaérea)", tags: ["defensa", "ligera"], sizePoints: 0.5, signature: 2,
     hull: 220, shield: 30, shieldType: "reactivo", speed: 0,
     weapons: [{ name: "Antiaérea", damage: 18, shots: 5, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } }],
-    cost: { ferrita: 1500, silicio: 500, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 1,
+    cost: { ferrita: 1500, silicio: 500, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 1, section: "planetaria",
   }),
   avispa: ship({
     id: "avispa", name: "Avispa (lanzamisiles)", tags: ["defensa", "ligera"], sizePoints: 0.5, signature: 2,
     hull: 300, shield: 40, shieldType: "deflector", speed: 0,
     weapons: [{ name: "Misiles ligeros", damage: 120, shots: 2, type: "explosivo", explosionSize: 4, prefers: ["ligera", "media"] }],
-    cost: { ferrita: 3000, silicio: 1000, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 2,
+    cost: { ferrita: 3000, silicio: 1000, helio3: 0 }, supplyDays: 0, combatant: true, immobile: true, energyUse: 2, section: "planetaria",
   }),
 };
+
+// ───────────── Fase 4: naves de línea nuevas, variantes y todas las defensas ─────────────
+
+Object.assign(SHIP_CLASSES, {
+  crucero_pesado: ship({
+    id: "crucero_pesado", name: "Crucero pesado", tags: ["media"], sizePoints: 3, signature: 9,
+    hull: 3200, shield: 300, shieldType: "reactivo", speed: 7500,
+    weapons: [{ name: "Cañón de riel ligero", damage: 480, shots: 3, type: "cinetico", prefers: ["media", "grande"] }],
+    cost: { ferrita: 80000, silicio: 40000, helio3: 12000 }, supplyDays: 10, combatant: true, cargo: 4000, fuel: 220, drive: "fusion", accuracy: 0.05,
+  }),
+  bombardero_linea: ship({
+    id: "bombardero_linea", name: "Bombardero de línea", tags: ["grande"], sizePoints: 6, signature: 14,
+    hull: 5500, shield: 500, shieldType: "deflector", speed: 5500,
+    weapons: [
+      {
+        name: "Bombas orbitales", damage: 2400, shots: 2, type: "explosivo", explosionSize: 2, prefers: ["defensa"],
+        vsTags: { defensa: 1, caza: 0.1, ligera: 0.25, media: 0.25, grande: 0.25, capital: 0.25 },
+      },
+      { name: "Antiaérea", damage: 25, shots: 4, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } },
+    ],
+    cost: { ferrita: 140000, silicio: 80000, helio3: 30000 }, supplyDays: 15, combatant: true, cargo: 10000, fuel: 450, drive: "plasma",
+  }),
+} satisfies Record<string, ShipClass>);
+
+/** Defensas de la fase 4 (Centro de defensa). Documento: "Defensa planetaria y lunas". */
+const def = (d: Omit<ShipClass, "speed" | "supplyDays" | "combatant" | "immobile" | "shieldType"> & { shieldType?: ShipClass["shieldType"] }): ShipClass => ({
+  shieldType: "deflector", ...d, speed: 0, supplyDays: 0, combatant: true, immobile: true,
+});
+
+Object.assign(SHIP_CLASSES, {
+  bastion: def({ id: "bastion", name: "Bastión (cañón 120 mm)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 1000, shield: 100,
+    weapons: [{ name: "Cañón 120 mm", damage: 160, shots: 2, type: "cinetico" }], cost: { ferrita: 6000, silicio: 2000, helio3: 0 }, energyUse: 2, section: "planetaria" }),
+  martillo: def({ id: "martillo", name: "Martillo (cañón 400 mm)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 4600, shield: 450,
+    weapons: [{ name: "Cañón 400 mm", damage: 650, shots: 2, type: "cinetico", prefers: ["grande", "media"] }], cost: { ferrita: 25000, silicio: 12000, helio3: 2000 }, energyUse: 5, section: "planetaria" }),
+  tormenta_acero: def({ id: "tormenta_acero", name: "Tormenta de Acero (antiaérea pesada)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 2200, shield: 250, shieldType: "reactivo",
+    weapons: [{ name: "Antiaérea pesada", damage: 30, shots: 16, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 4 } }], cost: { ferrita: 12000, silicio: 6000, helio3: 1000 }, energyUse: 4, section: "planetaria" }),
+  lanza: def({ id: "lanza", name: "Lanza (láser ligero)", tags: ["defensa", "ligera"], sizePoints: 0.5, signature: 2, hull: 500, shield: 50, shieldType: "disipador",
+    weapons: [{ name: "Láser ligero", damage: 70, shots: 2, type: "termico" }], cost: { ferrita: 2500, silicio: 1500, helio3: 0 }, energyUse: 3, section: "planetaria" }),
+  aurora: def({ id: "aurora", name: "Aurora (láser de pulso)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 1500, shield: 200, shieldType: "disipador",
+    weapons: [{ name: "Láser de pulso", damage: 60, shots: 8, type: "termico", prefers: ["ligera", "media"], rapidFire: { ligera: 2 } }], cost: { ferrita: 6000, silicio: 6000, helio3: 1000 }, energyUse: 5, section: "planetaria" }),
+  alabarda: def({ id: "alabarda", name: "Alabarda (láser pesado)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 5000, shield: 600, shieldType: "disipador",
+    weapons: [{ name: "Láser pesado", damage: 700, shots: 2, type: "termico", prefers: ["media", "grande"] }], cost: { ferrita: 20000, silicio: 20000, helio3: 4000 }, energyUse: 10, section: "planetaria" }),
+  ballesta: def({ id: "ballesta", name: "Ballesta (riel)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 2900, shield: 300, shieldType: "reactivo", accuracy: 0.1,
+    weapons: [{ name: "Cañón de riel", damage: 500, shots: 2, type: "cinetico", prefers: ["media"] }], cost: { ferrita: 15000, silicio: 8000, helio3: 2000 }, energyUse: 6, section: "orbital" }),
+  tridente: def({ id: "tridente", name: "Tridente (riel pesado)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 8700, shield: 900, shieldType: "reactivo", accuracy: 0.1,
+    weapons: [{ name: "Cañón de riel pesado", damage: 1600, shots: 2, type: "cinetico", prefers: ["grande"] }], cost: { ferrita: 45000, silicio: 25000, helio3: 6000 }, energyUse: 12, section: "orbital" }),
+  granizo: def({ id: "granizo", name: "Granizo (salvas de misiles)", tags: ["defensa", "ligera"], sizePoints: 0.5, signature: 2, hull: 700, shield: 60,
+    weapons: [{ name: "Micromisiles", damage: 40, shots: 6, type: "explosivo", explosionSize: 1, prefers: ["caza"], rapidFire: { caza: 2 } }], cost: { ferrita: 3000, silicio: 2500, helio3: 500 }, energyUse: 2, section: "planetaria" }),
+  halcon: def({ id: "halcon", name: "Halcón (misiles medios)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 1750, shield: 180,
+    weapons: [{ name: "Misiles medios", damage: 400, shots: 2, type: "explosivo", explosionSize: 5, prefers: ["ligera", "media"] }], cost: { ferrita: 9000, silicio: 5000, helio3: 1000 }, energyUse: 4, section: "planetaria" }),
+  condor: def({ id: "condor", name: "Cóndor (misiles pesados)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 5600, shield: 600,
+    weapons: [{ name: "Misiles pesados", damage: 1500, shots: 2, type: "explosivo", explosionSize: 10, prefers: ["grande"] }], cost: { ferrita: 30000, silicio: 15000, helio3: 5000 }, energyUse: 7, section: "orbital" }),
+  leviatan: def({ id: "leviatan", name: "Leviatán (torpedos)", tags: ["defensa", "grande"], sizePoints: 2, signature: 9, hull: 10000, shield: 1000,
+    weapons: [{ name: "Torpedo pesado", damage: 4500, shots: 1, type: "explosivo", explosionSize: 14, prefers: ["grande", "capital"] }], cost: { ferrita: 50000, silicio: 30000, helio3: 10000 }, energyUse: 9, section: "orbital" }),
+  kraken: def({ id: "kraken", name: "Kraken (torpedos capitales)", tags: ["defensa", "capital"], sizePoints: 4, signature: 16, hull: 25000, shield: 2500,
+    weapons: [{ name: "Torpedo capital", damage: 14000, shots: 1, type: "explosivo", explosionSize: 25, prefers: ["capital", "grande"] }], cost: { ferrita: 120000, silicio: 80000, helio3: 30000 }, energyUse: 18, section: "orbital" }),
+  relampago: def({ id: "relampago", name: "Relámpago (iónico)", tags: ["defensa", "media"], sizePoints: 1, signature: 4, hull: 1750, shield: 400, shieldType: "ionico",
+    weapons: [{ name: "Cañón iónico", damage: 220, shots: 2, type: "em", prefers: ["media"] }], cost: { ferrita: 6000, silicio: 8000, helio3: 2000 }, energyUse: 8, section: "planetaria" }),
+  tempestad: def({ id: "tempestad", name: "Tempestad (iónico pesado)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 6900, shield: 1200, shieldType: "ionico",
+    weapons: [{ name: "Cañón iónico pesado", damage: 900, shots: 2, type: "em", prefers: ["grande"] }], cost: { ferrita: 25000, silicio: 30000, helio3: 8000 }, energyUse: 15, section: "orbital" }),
+  fragua: def({ id: "fragua", name: "Fragua (plasma)", tags: ["defensa", "grande"], sizePoints: 2, signature: 8, hull: 10000, shield: 1000, shieldType: "disipador",
+    weapons: [{ name: "Cañón de plasma", damage: 2800, shots: 1, type: "termico", prefers: ["media", "grande"] }], cost: { ferrita: 40000, silicio: 40000, helio3: 15000 }, energyUse: 15, section: "planetaria" }),
+  volcan: def({ id: "volcan", name: "Volcán (plasma pesado)", tags: ["defensa", "grande"], sizePoints: 3, signature: 12, hull: 20000, shield: 2000, shieldType: "disipador",
+    weapons: [{ name: "Plasma pesado", damage: 6000, shots: 1, type: "termico", prefers: ["grande"] }], cost: { ferrita: 80000, silicio: 80000, helio3: 30000 }, energyUse: 25, section: "planetaria" }),
+  supernova: def({ id: "supernova", name: "Supernova (plasma capital)", tags: ["defensa", "capital"], sizePoints: 5, signature: 20, hull: 75000, shield: 8000, shieldType: "disipador",
+    weapons: [{ name: "Plasma capital", damage: 20000, shots: 2, type: "termico", prefers: ["capital", "grande"] }], cost: { ferrita: 300000, silicio: 300000, helio3: 120000 }, energyUse: 60, section: "planetaria" }),
+  abrojo: def({ id: "abrojo", name: "Abrojo (minas de contacto)", tags: ["defensa", "ligera"], sizePoints: 0.2, signature: 1, hull: 150, shield: 0,
+    weapons: [{ name: "Mina", damage: 300, shots: 1, type: "explosivo", explosionSize: 3, round1Only: true }], cost: { ferrita: 1000, silicio: 500, helio3: 0 }, section: "espacial" }),
+  egida: def({ id: "egida", name: "Égida (escudo planetario)", tags: ["defensa", "grande"], sizePoints: 2, signature: 30, hull: 2000, shield: 2500,
+    weapons: [], cost: { ferrita: 10000, silicio: 10000, helio3: 0 }, energyUse: 8, section: "orbital" }),
+  baluarte: def({ id: "baluarte", name: "Baluarte (gran escudo planetario)", tags: ["defensa", "grande"], sizePoints: 4, signature: 60, hull: 10000, shield: 12000,
+    weapons: [], cost: { ferrita: 50000, silicio: 50000, helio3: 0 }, energyUse: 20, section: "orbital" }),
+} satisfies Record<string, ShipClass>);
+
+/** Variantes de las naves de línea (documento: "Variantes de las naves de línea"). Cuestan un 10 % más que la base. */
+export interface VariantSpec {
+  id: string;
+  name: string;
+  emphasis: string;
+  changes: string;
+  atk?: number;
+  /** Multiplicador por arma (en el orden de la clase base), además de `atk`. */
+  weaponMult?: number[];
+  hull?: number;
+  shield?: number;
+  speed?: number;
+  accuracy?: number;
+  vs?: Partial<Record<ShipTag, number>>;
+  rapidFire?: Partial<Record<ShipTag, number>>;
+  /** Sustituye las armas de la base. */
+  weapons?: Weapon[];
+}
+
+export const VARIANT_COST = 1.1;
+
+export function makeVariant(base: ShipClass, v: VariantSpec): ShipClass {
+  const weapons = (v.weapons ?? base.weapons).map((w, i) => {
+    const vsTags = v.vs ? { ...(w.vsTags ?? {}) } : w.vsTags;
+    if (v.vs && vsTags) for (const [t, m] of Object.entries(v.vs) as [ShipTag, number][]) vsTags[t] = (vsTags[t] ?? 1) * m;
+    return {
+      ...w,
+      damage: Math.round(w.damage * (v.atk ?? 1) * (v.weaponMult?.[i] ?? 1)),
+      vsTags,
+      rapidFire: v.rapidFire && i === 0 ? { ...(w.rapidFire ?? {}), ...v.rapidFire } : w.rapidFire,
+    };
+  });
+  return {
+    ...base,
+    id: v.id,
+    name: `${base.name} ${v.name}`,
+    hull: Math.round(base.hull * (v.hull ?? 1)),
+    shield: Math.round(base.shield * (v.shield ?? 1)),
+    speed: Math.round(base.speed * (v.speed ?? 1)),
+    accuracy: (base.accuracy ?? 0) + (v.accuracy ?? 0),
+    weapons,
+    cost: {
+      ferrita: Math.round(base.cost.ferrita * VARIANT_COST),
+      silicio: Math.round(base.cost.silicio * VARIANT_COST),
+      helio3: Math.round(base.cost.helio3 * VARIANT_COST),
+    },
+    variantOf: base.id,
+    variant: { name: v.name, emphasis: v.emphasis, changes: v.changes },
+  };
+}
+
+export const VARIANTS: Record<string, VariantSpec[]> = {
+  fragata: [
+    { id: "fragata_lince", name: "Lince", emphasis: "Ataque", changes: "Ataque +20 %, casco −10 %, escudo −10 %", atk: 1.2, hull: 0.9, shield: 0.9 },
+    { id: "fragata_muralla", name: "Muralla", emphasis: "Blindada", changes: "Casco +25 %, ataque −15 %, velocidad −10 %", hull: 1.25, atk: 0.85, speed: 0.9 },
+    { id: "fragata_zorro", name: "Zorro", emphasis: "Exploración", changes: "Sensores +2 (más puntería), velocidad +20 %, ataque −20 %", accuracy: 0.06, speed: 1.2, atk: 0.8 },
+  ],
+  destructor: [
+    { id: "destructor_lebrel", name: "Lebrel", emphasis: "Caza naves ligeras", changes: "+40 % contra cazas y fragatas, −20 % contra naves grandes", vs: { caza: 1.4, ligera: 1.4, grande: 0.8, capital: 0.8 } },
+    { id: "destructor_daga", name: "Daga", emphasis: "Torpedero", changes: "+30 % contra cruceros y mayores, −30 % contra cazas", vs: { media: 1.3, grande: 1.3, capital: 1.3, caza: 0.7 } },
+    { id: "destructor_broquel", name: "Broquel", emphasis: "Escolta", changes: "Escudo +30 %, casco +10 %, ataque −20 %", shield: 1.3, hull: 1.1, atk: 0.8 },
+  ],
+  crucero: [
+    { id: "crucero_vigia", name: "Vigía", emphasis: "Largo alcance", changes: "Alcance +30 % y sensores +2 (más puntería), casco −10 %", accuracy: 0.1, hull: 0.9 },
+    { id: "crucero_paladin", name: "Paladín", emphasis: "Blindado", changes: "Casco +25 %, velocidad −15 %", hull: 1.25, speed: 0.85 },
+  ],
+  crucero_pesado: [
+    { id: "crucero_pesado_pretor", name: "Pretor", emphasis: "Artillería de riel", changes: "Alcance +25 % (más puntería), daño +10 %, escudo −10 %", accuracy: 0.08, atk: 1.1, shield: 0.9 },
+    { id: "crucero_pesado_templario", name: "Templario", emphasis: "Blindado", changes: "Casco +30 %, escudo +10 %, ataque −15 %", hull: 1.3, shield: 1.1, atk: 0.85 },
+    {
+      id: "crucero_pesado_hostigador", name: "Hostigador", emphasis: "Misiles", changes: "Cambia el riel por misiles: daño explosivo +30 %, casco −15 %", hull: 0.85,
+      weapons: [{ name: "Lanzamisiles pesado", damage: 625, shots: 3, type: "explosivo", explosionSize: 6, prefers: ["media", "grande"] }],
+    },
+  ],
+  crucero_batalla: [
+    { id: "crucero_batalla_corsario", name: "Corsario", emphasis: "Rápido y agresivo", changes: "Ataque +25 %, velocidad +15 %, casco −20 %", atk: 1.25, speed: 1.15, hull: 0.8 },
+    { id: "crucero_batalla_vendaval", name: "Vendaval", emphasis: "Salvas", changes: "Más disparo encadenado contra naves medianas, escudo −15 %", rapidFire: { media: 3 }, shield: 0.85 },
+  ],
+  acorazado: [
+    { id: "acorazado_ciudadela", name: "Ciudadela", emphasis: "Fortaleza", changes: "Casco y escudo +35 %, ataque −20 %, velocidad −10 %", hull: 1.35, shield: 1.35, atk: 0.8, speed: 0.9 },
+    { id: "acorazado_atronador", name: "Atronador", emphasis: "Potencia de fuego", changes: "Ataque +30 %, casco −15 %", atk: 1.3, hull: 0.85 },
+    { id: "acorazado_heraldo", name: "Heraldo", emphasis: "Artillería pesada", changes: "Alcance +30 % (más puntería), antiaérea −30 %", accuracy: 0.1, weaponMult: [1, 0.7] },
+  ],
+  bombardero_linea: [
+    { id: "bombardero_linea_ariete", name: "Ariete", emphasis: "Máximo bombardeo", changes: "Bombardeo +30 %, casco −15 %, autodefensa −20 %", weaponMult: [1.3, 0.8], hull: 0.85 },
+    { id: "bombardero_linea_yunque", name: "Yunque", emphasis: "Blindado", changes: "Casco +35 %, escudo +10 %, bombardeo −10 %, velocidad −15 %", hull: 1.35, shield: 1.1, weaponMult: [0.9, 1], speed: 0.85 },
+    { id: "bombardero_linea_guardian", name: "Guardián", emphasis: "Autodefensa", changes: "Antiaérea +40 %, bombardeo −15 %", weaponMult: [0.85, 1.4] },
+    { id: "bombardero_linea_saeta", name: "Saeta", emphasis: "Rápido", changes: "Velocidad +30 %, bombardeo −20 %, casco −10 %", speed: 1.3, weaponMult: [0.8, 1], hull: 0.9 },
+  ],
+};
+
+for (const [baseId, specs] of Object.entries(VARIANTS)) {
+  const base = SHIP_CLASSES[baseId]!;
+  for (const v of specs) SHIP_CLASSES[v.id] = makeVariant(base, v);
+}
 
 export const totalCost = (c: ShipClass) => c.cost.ferrita + c.cost.silicio + c.cost.helio3;

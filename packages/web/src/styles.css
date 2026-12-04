@@ -335,3 +335,21 @@ input { font: inherit; }
 .transfer { margin: 10px 0; }
 .transfer > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .transfer .row { margin-top: 6px; flex-wrap: wrap; }
+
+/* Fase 4: academia, tripulaciones, variantes y órdenes */
+.stars { color: #f3c14b; letter-spacing: 1px; font-size: 12px; white-space: nowrap; }
+.stars .off { color: rgba(255, 255, 255, 0.16); }
+.crew { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.crew.lv2, .crew.lv3 { color: var(--text); }
+.crew.lv4, .crew.lv5 { color: #f3c14b; }
+.bar.thin { height: 4px; margin: 4px 0; }
+.variants { display: flex; flex-wrap: wrap; gap: 4px; }
+.variants button {
+  background: #0b1222; border: 1px solid var(--line2); color: var(--muted); border-radius: 999px; padding: 4px 10px; font-size: 12px; min-height: 30px; cursor: pointer;
+}
+.variants button.on { border-color: var(--accent); color: var(--text); background: rgba(80, 150, 255, 0.14); }
+.orders { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 12px; margin: 10px 0; }
+.orders > .small { grid-column: 1 / -1; }
+.orders .field { margin: 0; }
+.orders .sel { width: 100%; }
+.card.officer .card-title { color: #f3e3b0; }

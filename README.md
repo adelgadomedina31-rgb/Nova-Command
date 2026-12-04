@@ -2,7 +2,7 @@
 
 Juego de estrategia espacial en un universo eterno: construcción y gestión de recursos al estilo OGame, con la economía, los mercados regionales y la conquista de EVE. Primero para un jugador contra la IA, en el navegador; más adelante como app y con multijugador.
 
-> Estado: **fase 3, universo y expansión**. Un universo de 9 galaxias (45 regiones, 4.491 sistemas) con mapa 3D, exploración con sondas, colonias (límite de 10), puestos avanzados con yacimiento, lunas y terraformación. Sigue todo lo de las fases 1 y 2: economía, investigación, naves, combate y piratas.
+> Estado: **fase 4, ejército con calidad**. Academia espacial con oficiales (nivel 1 a 10 con estrellas) que mandan las flotas, tripulaciones que suben de Recluta a As, munición especial de la Fábrica de munición, doctrinas al atacar, destructores, cruceros, cruceros pesados, cruceros de batalla, acorazados y bombarderos de línea con sus variantes, Astillero orbital y 21 defensas nuevas. La partida se puede seguir en varios dispositivos. Sigue todo lo de las fases 1 a 3.
 
 **Jugar en la web:** https://adelgadomedina31-rgb.github.io/Nova-Command/ (se publica sola con cada cambio en main).
 
