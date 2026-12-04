@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  advance, buildCost, cancelBuild, cancelProduction, cancelResearch, createGame, deserialize, enqueueBuild, enqueueCourse,
+  SCHEMA_VERSION, advance, buildCost, cancelBuild, cancelProduction, cancelResearch, createGame, deserialize, enqueueBuild, enqueueCourse,
   enqueueProduction, enqueueResearch, moveBuild, moveProduction, moveResearch, recruitOfficer, researchCost, serialize,
-  shortageOf, unitCost, type GameState,
+  shortageOf, unitCost, planetOrders, moveOrder, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -194,9 +194,114 @@ describe("colas dinámicas: academia y guardado", () => {
     raw.planets[0].queue[1].paid = paid;
     raw.planets[0].resources.ferrita -= paid.ferrita;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.schemaVersion).toBe(8);
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION);
     expect(back.planets[0]!.queue[1]!.paid).toEqual({ ferrita: 0, silicio: 0, helio3: 0 });
     expect(back.planets[0]!.resources.ferrita).toBeCloseTo(p.resources.ferrita, 6);
     expect(back.planets[0]!.queue[0]!.paid).toEqual(g.planets[0]!.queue[0]!.paid);
+  });
+});
+
+describe("prioridad de pago entre colas", () => {
+  function base(): GameState {
+    const g = createGame({ seed: 4, nowMs: T0, speed: 1 });
+    const p = g.planets[0]!;
+    Object.assign(p.buildings, {
+      hangar: 3, astillero_pequeno: 3, centro_defensa: 2, central_termica: 12, extractor_helio3: 5, almacen_ferrita: 4, almacen_silicio: 4, tanque_helio3: 3,
+    });
+    Object.assign(g.research, { ingenieria_estructural: 3, balistica: 3, propulsion_combustion: 3, escudos: 1, mineria_espacial: 1 });
+    return g;
+  }
+
+  it("subir la nave minera por encima del caza en marcha pausa el caza y le cede lo pagado", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    const caza = unitCost("caza_ligero");
+    const minera = unitCost("nave_minera");
+    // Alcanza para el caza, no para la minera.
+    p.resources = { ferrita: caza.ferrita + 500, silicio: caza.silicio + minera.silicio, helio3: caza.helio3 + minera.helio3 };
+    expect(enqueueProduction(g, "p1", "caza_ligero", 1, T0, W).ok).toBe(true);
+    expect(enqueueProduction(g, "p1", "nave_minera", 1, T0, W).ok).toBe(true);
+    const caza0 = p.production.hangar[0]!;
+    expect(caza0.nextAt).not.toBeNull();
+    expect(p.production.astillero_pequeno[0]!.nextAt).toBeNull();
+    // Avanza a mitad del caza.
+    advance(g, T0 + caza0.unitMs! / 2);
+    const orders = planetOrders(g, p);
+    expect(orders.map((o) => (o.q === "fabrica" ? o.item.unitId : o.q))).toEqual(["caza_ligero", "nave_minera"]);
+    expect(moveOrder(g, "p1", 1, -1, g.now, advance).ok).toBe(true);
+    // El caza se pausa (devuelve lo pagado, guarda el avance) y la minera va primero.
+    expect(planetOrders(g, p).map((o) => (o.q === "fabrica" ? o.item.unitId : o.q))).toEqual(["nave_minera", "caza_ligero"]);
+    expect(caza0.nextAt).toBeNull();
+    expect(caza0.progress).toBeCloseTo(0.5, 2);
+    // La minera aún no alcanza, y el caza tampoco empieza: espera detrás.
+    expect(p.production.hangar[0]!.nextAt).toBeNull();
+    // El caza no empieza mientras la minera no esté pagada; luego sigue donde iba.
+    advance(g, g.now + 10 * DAY);
+    const made = g.log.filter((e) => e.type === "produccion_terminada").map((e) => (e.type === "produccion_terminada" ? e.unitId : ""));
+    expect(made).toEqual(["nave_minera", "caza_ligero"]);
+  });
+
+  it("lo de arriba sin recursos frena lo de abajo, aunque eso sí se pueda pagar", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    p.resources = { ferrita: 3000, silicio: 1000, helio3: 0 };
+    enqueueProduction(g, "p1", "fragata", 1, T0, W); // no alcanza
+    enqueueProduction(g, "p1", "caza_ligero", 1, T0, W); // alcanzaría
+    expect(p.production.astillero_pequeno[0]!.nextAt).toBeNull();
+    expect(p.production.hangar[0]!.nextAt).toBeNull();
+    expect(moveOrder(g, "p1", 1, -1, T0, advance).ok).toBe(true);
+    expect(p.production.hangar[0]!.nextAt).not.toBeNull();
+  });
+
+  it("lo que no se puede pagar nunca (no cabe en el almacén) no frena al resto", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    p.buildings.almacen_ferrita = 0;
+    p.resources = { ferrita: 3000, silicio: 1000, helio3: 0 };
+    enqueueBuild(g, "p1", "mina_ferrita", T0, W);
+    p.queue[0]!.startedAt = null; // sin empezar
+    p.queue[0]!.paid = { ferrita: 0, silicio: 0, helio3: 0 };
+    p.queue[0]!.targetLevel = 30; // carísima: no cabe
+    p.resources = { ferrita: 3000, silicio: 1000, helio3: 0 };
+    expect(enqueueProduction(g, "p1", "caza_ligero", 1, T0, W).ok).toBe(true);
+    expect(p.production.hangar[0]!.nextAt).not.toBeNull();
+  });
+
+  it("una obra pausada sigue donde iba", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    p.resources = { ferrita: 1e5, silicio: 1e5, helio3: 1e5 };
+    enqueueBuild(g, "p1", "mina_ferrita", T0, W);
+    const q = p.queue[0]!;
+    const dur = q.finishAt! - q.startedAt!;
+    enqueueBuild(g, "p1", "mina_silicio", T0, W);
+    advance(g, T0 + dur / 4);
+    // Bajar la obra en marcha detrás de otra de la misma cola la pausa.
+    expect(moveOrder(g, "p1", 0, 1, T0 + dur / 4, advance).ok).toBe(true);
+    expect(p.queue[0]!.building).toBe("mina_silicio");
+    expect(p.queue[1]!.progress).toBeCloseTo(0.25, 2);
+    expect(p.queue[1]!.paid).toEqual({ ferrita: 0, silicio: 0, helio3: 0 });
+    const t1 = p.queue[0]!.finishAt!;
+    advance(g, t1);
+    // Al seguir, le queda el 75 %.
+    expect(p.queue[0]!.building).toBe("mina_ferrita");
+    expect(p.queue[0]!.finishAt! - t1).toBeCloseTo(dur * 0.75, -3);
+  });
+
+  it("una partida v8 recibe la prioridad en el orden de antes", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    p.resources = { ferrita: 1e5, silicio: 1e5, helio3: 1e5 };
+    enqueueProduction(g, "p1", "caza_ligero", 2, T0, W);
+    enqueueBuild(g, "p1", "mina_ferrita", T0, W);
+    const raw = JSON.parse(serialize(g));
+    raw.schemaVersion = 8;
+    delete raw.prioSeq;
+    for (const q of raw.planets[0].queue) delete q.prio;
+    for (const q of raw.planets[0].production.hangar) delete q.prio;
+    const back = deserialize(JSON.stringify(raw));
+    const o = planetOrders(back, back.planets[0]!);
+    expect(o.map((x) => x.q)).toEqual(["obra", "fabrica"]);
+    expect(back.prioSeq).toBe(2);
   });
 });

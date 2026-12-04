@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import {
-  AMMO_TYPES, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
-  cancelProduction, energyBalance, fundedUnits, maxAffordable, moveProduction, nextUnitCost, shortageOf, unitTimeMs,
+  AMMO_TYPES, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
   deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, minedSoFar, missionAllows,
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
-  type BattleReport, type Doctrine, type FacilityId, type FleetOrders, type GameState, type MiningStance, type MissionKind,
+  type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
 } from "@nova/engine";
-import { CostLine, QueuePanel, type Act, type QueueEntry } from "./common";
+import { CostLine, type Act } from "./common";
 import { clock, duration, num } from "./format";
-import { Amt, Amts, UnitIcon, unitArt, unitIcon } from "./res";
+import { Amt, Amts, UnitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
 
@@ -33,48 +32,6 @@ function ShipList({ ships, empty, planet }: { ships: Record<string, number>; emp
         </li>
       ))}
     </ul>
-  );
-}
-
-export function ProductionQueues({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  const facs = (Object.keys(FACILITY_NAMES) as FacilityId[]).filter((f) => planet.production[f].length > 0);
-  if (facs.length === 0) return null;
-  const ratio = energyBalance(planet, game.research).ratio;
-  return (
-    <>
-      {facs.map((f) => {
-        const items: QueueEntry[] = planet.production[f].map((q, i) => {
-          const running = q.nextAt !== null && q.unitMs !== null;
-          const needsPay = !running && fundedUnits(q) <= q.done;
-          const unpaid = q.count - fundedUnits(q);
-          const afford = q.kind === "unidad" ? maxAffordable(planet, q.unitId) : 0;
-          return {
-            key: `${i}-${q.kind}-${q.unitId}-${q.count}`,
-            title: `${q.kind === "reparacion" ? "Reparar " : ""}${shipName(q.unitId)}`,
-            detail: `${num(q.done)}/${num(q.count)}`,
-            thumb: unitIcon(q.unitId) ?? unitArt(q.unitId),
-            glyph: <span aria-hidden>{q.kind === "reparacion" ? "🔧" : "▲"}</span>,
-            start: running ? q.nextAt! - q.unitMs! : null,
-            end: running ? q.nextAt : null,
-            duration: q.kind === "unidad" ? unitTimeMs(q.unitId, Math.max(1, planet.buildings[f] ?? 1), game.speed, ratio) * (q.count - q.done) : undefined,
-            shortage: needsPay ? shortageOf(game, planet, nextUnitCost(q)) : null,
-            note: q.kind === "unidad" && unpaid > 1 && afford < unpaid ? `Hay recursos para ${num(afford)} de ${num(unpaid)}; el resto, al llegar` : undefined,
-          };
-        });
-        return (
-          <QueuePanel
-            key={f}
-            title={FACILITY_NAMES[f]}
-            items={items}
-            now={game.now}
-            max={MAX_PRODUCTION_QUEUE}
-            onMove={(from, to) => act((g, now) => moveProduction(g, planet.id, f, from, to, now))}
-            onRemove={(i) => act((g, now) => cancelProduction(g, planet.id, f, i, now))}
-            refundText="¿Cancelar la orden? Se devuelve lo pagado de lo que falta."
-          />
-        );
-      })}
-    </>
   );
 }
 

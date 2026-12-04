@@ -22,7 +22,8 @@ import { SHIP_CLASSES } from "../data/ships";
 import { COMBAT, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput } from "../combat/types";
 import { createRng } from "../rng";
-import { advance, canAfford, energyBalance, moveInQueue, payCost, type QueueOptions, type QueueResult } from "./economy";
+import { advance, energyBalance, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
+import { allocate, nextPrio, reprioritize } from "./orders";
 import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
   payTerraformTick, systemAt, terraformCheck, terraformTickMs,
@@ -134,7 +135,8 @@ export function maxAffordable(p: Planet, unitId: string): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-function stepMs(state: GameState, p: Planet, f: FacilityId, item: ProductionItem): number {
+/** Lo que tarda la unidad en curso de una orden. */
+export function productionStepMs(state: GameState, p: Planet, f: FacilityId, item: ProductionItem): number {
   const ratio = energyBalance(p, state.research).ratio;
   if (item.kind === "reparacion") return repairTimeMs(item.unitId, item.hulls?.[item.done] ?? 0, p.buildings[f], state.speed, ratio);
   return unitTimeMs(item.unitId, p.buildings[f], state.speed, ratio);
@@ -162,35 +164,6 @@ export function unpaidCost(item: ProductionItem): Resources {
   return unitCost(item.unitId, Math.max(0, item.count - fundedUnits(item)));
 }
 
-/**
- * La orden que encabeza la cola fabrica la siguiente unidad. Cada unidad se
- * paga al empezarla: si no hay recursos, la orden espera y sigue sola cuando los haya.
- */
-function startProductionHead(state: GameState, p: Planet, f: FacilityId, at: number) {
-  const head = p.production[f][0];
-  if (!head || head.nextAt !== null || head.done >= head.count) return;
-  if (fundedUnits(head) <= head.done) {
-    const cost = nextUnitCost(head);
-    if (!canAfford(p, cost)) return;
-    payCost(p, cost);
-    for (const r of RESOURCES) head.paid[r] += cost[r];
-    head.funded = head.done + 1;
-  }
-  head.startedAt ??= at;
-  head.unitMs = stepMs(state, p, f, head);
-  head.nextAt = at + head.unitMs;
-}
-
-/** Cabezas de cola de las instalaciones que esperan recursos para su próxima unidad. */
-export function productionWaiting(p: Planet): { p: Planet; cost: Resources }[] {
-  const out: { p: Planet; cost: Resources }[] = [];
-  for (const f of FACILITIES) {
-    const h = p.production?.[f]?.[0];
-    if (h && h.nextAt === null && fundedUnits(h) <= h.done && h.done < h.count) out.push({ p, cost: nextUnitCost(h) });
-  }
-  return out;
-}
-
 /** Encarga `n` naves o defensas. Cada unidad se paga al empezar a fabricarla. */
 export function enqueueProduction(state: GameState, planetId: string, unitId: string, n: number, nowMs: number, opts: QueueOptions = {}): FleetCheck<Resources> {
   advance(state, nowMs);
@@ -198,8 +171,8 @@ export function enqueueProduction(state: GameState, planetId: string, unitId: st
   if (!check.ok) return check;
   const p = getPlanet(state, planetId);
   const f = facilityOf(unitId);
-  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, funded: 0, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null });
-  startProductionHead(state, p, f, state.now);
+  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, funded: 0, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null, prio: nextPrio(state) });
+  allocate(state, p, state.now);
   return check;
 }
 
@@ -241,8 +214,10 @@ export function enqueueRepair(state: GameState, planetId: string, unitId: string
   if (m) return { ok: false, reason: m };
   const hulls = p.damaged.filter((d) => d.id === unitId).map((d) => d.hull).sort((a, b) => b - a);
   p.damaged = p.damaged.filter((d) => d.id !== unitId);
-  p.production[f].push({ kind: "reparacion", unitId, count: hulls.length, done: 0, funded: 0, hulls, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null });
-  startProductionHead(state, p, f, state.now);
+  p.production[f].push({
+    kind: "reparacion", unitId, count: hulls.length, done: 0, funded: 0, hulls, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null, prio: nextPrio(state),
+  });
+  allocate(state, p, state.now);
   return { ok: true, value: q.cost };
 }
 
@@ -251,7 +226,10 @@ export function moveProduction(state: GameState, planetId: string, f: FacilityId
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
   const r = moveInQueue(p.production[f], from, to, (q) => q.nextAt !== null);
-  if (r.ok) startProductionHead(state, p, f, state.now);
+  if (r.ok) {
+    reprioritize(p.production[f]);
+    allocate(state, p, state.now);
+  }
   return r;
 }
 
@@ -272,7 +250,7 @@ export function cancelProduction(state: GameState, planetId: string, f: Facility
   if (item.kind === "reparacion") {
     for (const hull of item.hulls?.slice(item.done) ?? []) p.damaged.push({ id: item.unitId, hull });
   }
-  startProductionHead(state, p, f, state.now);
+  allocate(state, p, state.now);
   return true;
 }
 
@@ -284,7 +262,7 @@ export function cancelLastProduction(state: GameState, planetId: string, f: Faci
 function processProduction(state: GameState, p: Planet, t: number): boolean {
   let changed = false;
   for (const f of FACILITIES) {
-    startProductionHead(state, p, f, t);
+    allocate(state, p, t);
     const head = p.production[f][0];
     if (!head || head.nextAt == null || head.nextAt > t) continue;
     const at = head.nextAt;
@@ -302,7 +280,7 @@ function processProduction(state: GameState, p: Planet, t: number): boolean {
       pushLog(state, { at, type: "produccion_terminada", planetId: p.id, unitId: head.unitId, count: head.count, repair: head.kind === "reparacion" });
       p.production[f].shift();
     }
-    startProductionHead(state, p, f, at);
+    allocate(state, p, at);
   }
   return changed;
 }

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import {
-  AMMO_BY_LOT, AMMO_TYPES, OFFICERS, PILOT_RANKS, SHIP_CLASSES, academyLabel, cancelAcademy, moveAcademy, shortageOf, courseCheck, courseQuote, crewOf,
+  AMMO_BY_LOT, AMMO_TYPES, OFFICERS, PILOT_RANKS, SHIP_CLASSES, shortageOf, courseCheck, courseQuote, crewOf,
   crewRank, crewTrainingCheck, enqueueCourse, enqueueCrewTraining, moveOfficer, officerBusy, officerExp, officerLimit, officerTitle,
   recruitCheck, recruitOfficer, xpForStar, advance, dismissOfficer,
   type Experience, type GameState, type Officer, type Planet,
 } from "@nova/engine";
-import { CostLine, QueuePanel, ShortageNote, type Act, type QueueEntry } from "./common";
+import { CostLine, ShortageNote, type Act } from "./common";
 import { duration, num } from "./format";
 
 /** Nombre de cualquier unidad de las colas (nave, defensa o lote de munición). */
@@ -201,26 +201,3 @@ function CrewCard({ id, game, planet, act }: { id: string; game: GameState; plan
   );
 }
 
-export function AcademyQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  if (planet.academy.length === 0) return null;
-  const items: QueueEntry[] = planet.academy.map((it, i) => ({
-    key: `${i}-${it.kind}-${it.kind === "oficial" ? it.officerId : it.classId}`,
-    title: academyLabel(game, it),
-    glyph: <span aria-hidden>{it.kind === "oficial" ? "★" : "⛭"}</span>,
-    start: it.startedAt,
-    end: it.finishAt,
-    shortage: it.startedAt === null ? shortageOf(game, planet, it.cost) : null,
-    creditsShort: it.startedAt === null && game.credits < it.creditCost ? Math.ceil(it.creditCost - game.credits) : undefined,
-  }));
-  return (
-    <QueuePanel
-      title={`Academia · ${planet.name}`}
-      items={items}
-      now={game.now}
-      max={OFFICERS.maxQueue}
-      onMove={(from, to) => act((g, now) => moveAcademy(g, planet.id, from, to, now, advance))}
-      onRemove={(i) => act((g, now) => cancelAcademy(g, planet.id, i, now, advance))}
-      refundText="¿Cancelar el curso? Se devuelve todo lo cobrado."
-    />
-  );
-}

@@ -16,6 +16,7 @@ export * from "./game/economy";
 export * from "./game/fleet";
 export * from "./game/colonies";
 export * from "./game/army";
+export * from "./game/orders";
 export * from "./data/ammo";
 export * from "./game/save";
 export * from "./ai/economyBot";

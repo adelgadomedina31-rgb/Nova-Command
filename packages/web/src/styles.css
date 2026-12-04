@@ -570,3 +570,7 @@ input { font: inherit; }
   .qfab .warn { width: 8px; height: 8px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 6px var(--bad); }
   .side { scroll-margin-top: 110px; }
 }
+.qwhere { font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: -2px; }
+.qchip.pause { color: #ffd38a; border-color: rgba(255, 196, 87, 0.45); background: rgba(255, 196, 87, 0.08); }
+.qchip.turn { color: #b9c7e2; }
+@media (max-width: 860px) { .layout { padding-bottom: 76px; } }
