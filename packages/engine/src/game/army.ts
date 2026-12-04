@@ -229,7 +229,7 @@ const academyMs = (state: GameState, p: Planet, hours: number) =>
   Math.max(1000, Math.round((hours * HOUR) / state.speed / (1 + 0.1 * (p.buildings.academia ?? 0))));
 
 /** Comprueba un curso para un oficial (subir un nivel, hasta lo que permite la academia). */
-export function courseCheck(state: GameState, planetId: string, officerId: number): ArmyCheck<{ target: number; cost: Resources; credits: number; hours: number }> {
+export function courseCheck(state: GameState, planetId: string, officerId: number, opts: { wait?: boolean } = {}): ArmyCheck<{ target: number; cost: Resources; credits: number; hours: number }> {
   const p = getPlanet(state, planetId);
   const lvl = p.buildings.academia ?? 0;
   if (lvl < 1) return { ok: false, reason: "Requiere Academia espacial" };
@@ -242,13 +242,15 @@ export function courseCheck(state: GameState, planetId: string, officerId: numbe
   if (target > cap) return { ok: false, reason: cap < 2 ? "La academia enseña cursos desde el nivel 4" : `La academia ${lvl} solo forma hasta nivel ${cap}; más arriba, solo combatiendo` };
   if (p.academy.length >= OFFICERS.maxQueue) return { ok: false, reason: "La cola de la academia está llena" };
   const q = courseQuote(target);
-  if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
-  const miss = missing(p, q.cost);
-  if (miss) return { ok: false, reason: miss };
+  if (!opts.wait) {
+    if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
+    const miss = missing(p, q.cost);
+    if (miss) return { ok: false, reason: miss };
+  }
   return { ok: true, value: { target, ...q } };
 }
 
-export function crewTrainingCheck(state: GameState, planetId: string, classId: string): ArmyCheck<{ target: number; ships: number; cost: Resources; credits: number; hours: number }> {
+export function crewTrainingCheck(state: GameState, planetId: string, classId: string, opts: { wait?: boolean } = {}): ArmyCheck<{ target: number; ships: number; cost: Resources; credits: number; hours: number }> {
   const p = getPlanet(state, planetId);
   const lvl = p.buildings.academia ?? 0;
   if (lvl < 1) return { ok: false, reason: "Requiere Academia espacial" };
@@ -262,48 +264,90 @@ export function crewTrainingCheck(state: GameState, planetId: string, classId: s
   if (target > cap) return { ok: false, reason: cap >= 2 ? "La academia solo entrena hasta Experimentado; más arriba, solo combatiendo" : "Sube la academia a 2 para entrenar hasta Experimentado" };
   if (p.academy.length >= OFFICERS.maxQueue) return { ok: false, reason: "La cola de la academia está llena" };
   const q = crewTrainingQuote(classId, ships, target);
-  if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
-  const miss = missing(p, q.cost);
-  if (miss) return { ok: false, reason: miss };
+  if (!opts.wait) {
+    if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
+    const miss = missing(p, q.cost);
+    if (miss) return { ok: false, reason: miss };
+  }
   return { ok: true, value: { target, ships, ...q } };
 }
 
 function pay(state: GameState, p: Planet, cost: Resources, credits: number) {
-  for (const r of RESOURCES) p.resources[r] -= cost[r];
+  for (const r of RESOURCES) p.resources[r] = Math.max(0, p.resources[r] - cost[r]);
   state.credits -= credits;
 }
 
-export function enqueueCourse(state: GameState, planetId: string, officerId: number, nowMs: number, advanceFn?: (s: GameState, t: number) => void): ArmyCheck {
+const ZERO_RES = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
+const affordable = (state: GameState, p: Planet, it: AcademyItem) =>
+  state.credits + 1e-6 >= it.creditCost && RESOURCES.every((r) => p.resources[r] + 1e-6 >= it.cost[r]);
+
+type QueueOpts = { wait?: boolean };
+
+/** Encola un curso; se cobra al empezar (con `wait`, aunque ahora falten recursos o créditos). */
+export function enqueueCourse(state: GameState, planetId: string, officerId: number, nowMs: number, advanceFn?: (s: GameState, t: number) => void, opts: QueueOpts = {}): ArmyCheck {
   advanceFn?.(state, nowMs);
-  const c = courseCheck(state, planetId, officerId);
+  const c = courseCheck(state, planetId, officerId, opts);
   if (!c.ok) return c;
   const p = getPlanet(state, planetId);
-  pay(state, p, c.value.cost, c.value.credits);
-  p.academy.push({ kind: "oficial", officerId, targetLevel: c.value.target, paid: c.value.cost, credits: c.value.credits, startedAt: null, finishAt: null });
+  p.academy.push({
+    kind: "oficial", officerId, targetLevel: c.value.target, cost: c.value.cost, creditCost: c.value.credits,
+    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null,
+  });
   startAcademyHead(state, p, state.now);
   return { ok: true };
 }
 
-export function enqueueCrewTraining(state: GameState, planetId: string, classId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void): ArmyCheck {
+export function enqueueCrewTraining(state: GameState, planetId: string, classId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void, opts: QueueOpts = {}): ArmyCheck {
   advanceFn?.(state, nowMs);
-  const c = crewTrainingCheck(state, planetId, classId);
+  const c = crewTrainingCheck(state, planetId, classId, opts);
   if (!c.ok) return c;
   const p = getPlanet(state, planetId);
-  pay(state, p, c.value.cost, c.value.credits);
-  p.academy.push({ kind: "tripulacion", classId, targetLevel: c.value.target, paid: c.value.cost, credits: c.value.credits, startedAt: null, finishAt: null });
+  p.academy.push({
+    kind: "tripulacion", classId, targetLevel: c.value.target, cost: c.value.cost, creditCost: c.value.credits,
+    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null,
+  });
+  startAcademyHead(state, p, state.now);
+  return { ok: true };
+}
+
+/** Quita cualquier curso de la cola (si estaba en marcha, se devuelve todo lo cobrado). */
+export function cancelAcademy(state: GameState, planetId: string, index: number, nowMs: number, advanceFn?: (s: GameState, t: number) => void): boolean {
+  advanceFn?.(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const [it] = p.academy.splice(index, 1);
+  if (!it) return false;
+  for (const r of RESOURCES) p.resources[r] += it.paid[r];
+  state.credits += it.credits;
+  startAcademyHead(state, p, state.now);
+  return true;
+}
+
+/** Cambia el orden de los cursos que aún no han empezado. */
+export function moveAcademy(
+  state: GameState, planetId: string, from: number, to: number, nowMs: number, advanceFn?: (s: GameState, t: number) => void,
+): ArmyCheck {
+  advanceFn?.(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const list = p.academy;
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length) return { ok: false, reason: "Posición no válida" };
+  if (list[from]!.startedAt !== null) return { ok: false, reason: "Ya está en marcha: no se puede mover" };
+  if (to === 0 && list[0]!.startedAt !== null) return { ok: false, reason: "No puede adelantar a lo que ya está en marcha" };
+  const [it] = list.splice(from, 1);
+  list.splice(to, 0, it!);
   startAcademyHead(state, p, state.now);
   return { ok: true };
 }
 
 /** Cancela el último curso de la cola (se devuelve todo). */
 export function cancelLastAcademy(state: GameState, planetId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void): boolean {
-  advanceFn?.(state, nowMs);
-  const p = getPlanet(state, planetId);
-  const it = p.academy.pop();
-  if (!it) return false;
-  for (const r of RESOURCES) p.resources[r] += it.paid[r];
-  state.credits += it.credits;
-  return true;
+  return cancelAcademy(state, planetId, getPlanet(state, planetId).academy.length - 1, nowMs, advanceFn);
+}
+
+/** Curso que encabeza la cola y espera recursos (los créditos no se producen: se espera a tenerlos). */
+export function academyWaiting(state: GameState, p: Planet): { p: Planet; cost: Resources }[] {
+  const h = p.academy?.[0];
+  if (!h || h.startedAt !== null || state.credits + 1e-6 < h.creditCost) return [];
+  return [{ p, cost: h.cost }];
 }
 
 function itemHours(it: AcademyItem): number {
@@ -312,7 +356,10 @@ function itemHours(it: AcademyItem): number {
 
 function startAcademyHead(state: GameState, p: Planet, at: number) {
   const head = p.academy?.[0];
-  if (!head || head.startedAt !== null) return;
+  if (!head || head.startedAt !== null || !affordable(state, p, head)) return;
+  pay(state, p, head.cost, head.creditCost);
+  head.paid = { ...head.cost };
+  head.credits = head.creditCost;
   head.startedAt = at;
   head.finishAt = at + academyMs(state, p, itemHours(head));
 }

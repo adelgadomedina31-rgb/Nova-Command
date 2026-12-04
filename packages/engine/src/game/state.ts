@@ -8,7 +8,7 @@ import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -28,7 +28,7 @@ export interface Coords {
 export interface QueueItem {
   building: BuildingId;
   targetLevel: number;
-  /** Recursos pagados al encolar (se devuelven si se cancela). */
+  /** Recursos pagados al empezar la obra (se devuelven si se cancela); cero mientras espera turno. */
   paid: Resources;
   /** Tiempos en ms de reloj real; null mientras espera turno en la cola. */
   startedAt: number | null;
@@ -53,7 +53,10 @@ export interface ProductionItem {
   done: number;
   /** Reparación: casco de cada unidad, en el orden en que se reparan. */
   hulls?: number[];
+  /** Lo pagado hasta ahora (cada unidad se paga al empezar a fabricarla). */
   paid: Resources;
+  /** Unidades ya pagadas (done ≤ funded ≤ count). */
+  funded?: number;
   unitMs: number | null;
   startedAt: number | null;
   /** Cuándo termina la próxima unidad. */
@@ -119,9 +122,22 @@ export interface Planet {
   ammoAuto: boolean;
 }
 
+/**
+ * Curso de la Academia. `cost` y `creditCost` son el precio; `paid` y
+ * `credits`, lo cobrado (se cobra al empezar el curso).
+ */
+interface AcademyBase {
+  targetLevel: number;
+  cost: Resources;
+  creditCost: number;
+  paid: Resources;
+  credits: number;
+  startedAt: number | null;
+  finishAt: number | null;
+}
 export type AcademyItem =
-  | { kind: "oficial"; officerId: number; targetLevel: number; paid: Resources; credits: number; startedAt: number | null; finishAt: number | null }
-  | { kind: "tripulacion"; classId: string; targetLevel: number; paid: Resources; credits: number; startedAt: number | null; finishAt: number | null };
+  | (AcademyBase & { kind: "oficial"; officerId: number })
+  | (AcademyBase & { kind: "tripulacion"; classId: string });
 
 /** Oficial formado en la Academia (fase 4). Manda la flota en la que va. */
 export interface Officer {

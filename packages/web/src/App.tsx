@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild, canResearch, cancelLastBuild,
-  cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
+  BUILDINGS, MAX_QUEUE, MAX_RESEARCH_QUEUE, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  canResearch, cancelBuild, cancelResearch, moveBuild, moveResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
@@ -10,12 +10,12 @@ import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
-import { CostLine, QueueRow, ReqList, type Act } from "./common";
+import { CostLine, QueuePanel, ReqList, ShortageNote, queueLabel, type Act, type QueueEntry } from "./common";
 import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView } from "./military";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
-import { buildingArt, BUILDING_RES, ResIcon } from "./res";
+import { buildingArt, BUILDING_RES, EnergyIcon, RES_ICON, ResIcon } from "./res";
 import { AcademyQueue, AcademyView, unitName } from "./army";
 
 const SLOT = "principal";
@@ -359,13 +359,14 @@ function Game(props: {
         </div>
         <aside className="side">
           {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
-          <ProductionQueues game={g} planet={planet} act={act} />
-          <AcademyQueue game={g} planet={planet} act={act} />
           <BuildQueue game={g} planet={planet} act={act} />
           {planet.kind === "planeta" && <ResearchQueue game={g} act={act} />}
+          <ProductionQueues game={g} planet={planet} act={act} />
+          <AcademyQueue game={g} planet={planet} act={act} />
         </aside>
       </main>
 
+      <QueueFab game={g} planet={planet} />
       {toast && <div className="toast">{toast}</div>}
       {!toast && notice && <div className="toast info">{notice}</div>}
       </div>
@@ -418,7 +419,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         );
       })}
       <div className={`res en ${e.ratio < 1 ? "alert" : ""}`}>
-        <Glyph kind="energia" />
+        <EnergyIcon />
         <div className="res-txt">
         <div className="lbl">Energía</div>
         <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
@@ -450,9 +451,8 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
 }
 
 /** Iconos provisionales (vectoriales) para lo que aún no tiene arte. */
-function Glyph({ kind }: { kind: "energia" | "creditos" | "poblacion" }) {
+function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
   const path = {
-    energia: <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor" />,
     creditos: (
       <>
         <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
@@ -623,7 +623,8 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const lock = buildingLock(planet, id, game.research);
   const cost = buildCost(id, target);
   const time = buildTimeMs(id, target, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion);
-  const check = canBuild(planet, id, game.research);
+  const check = canBuild(planet, id, game.research, { wait: true });
+  const short = shortageOf(game, planet, cost);
   const queued = planet.queue.filter((q) => q.building === id).length;
   const art = buildingArt(id, planet.kind);
   return (
@@ -650,13 +651,14 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
           <div className="small muted">⏱ {duration(time)}{(d.fields ?? 1) > 1 ? ` · ${d.fields} casillas` : ""}</div>
         </>
       )}
+      {!lock && check.ok && short && <ShortageNote s={short} />}
       <button
-        className={`btn ${check.ok ? "pri" : ""}`}
-        disabled={!!lock}
-        onClick={() => act((g, now) => enqueueBuild(g, planet.id, id, now))}
+        className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
+        disabled={!!lock || !check.ok}
+        onClick={() => act((g, now) => enqueueBuild(g, planet.id, id, now, { wait: true }))}
         title={check.ok ? "" : check.reason}
       >
-        {lock ? "Bloqueado" : lvl === 0 && queued === 0 ? "Construir" : "Mejorar"}
+        {lock ? "Bloqueado" : queueLabel(short != null, lvl === 0 && queued === 0 ? "Construir" : "Mejorar")}
       </button>
       {!lock && !check.ok && <div className="small why">{check.reason}</div>}
     </div>
@@ -665,51 +667,82 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
 
 /* ───────────── Colas ───────────── */
 
-function BuildQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+/** Móvil: acceso rápido a las colas, que quedan al final de la página. */
+function QueueFab({ game, planet }: { game: GameState; planet: Planet }) {
+  const prod = Object.values(planet.production).flat();
+  const n = planet.queue.length + (planet.kind === "planeta" ? game.researchQueue.length : 0) + prod.length + planet.academy.length;
+  if (n === 0) return null;
+  const lacking =
+    planet.queue.some((q) => q.startedAt === null && shortageOf(game, planet, buildCost(q.building, q.targetLevel))) ||
+    prod.some((q) => q.nextAt === null && q.done < q.count);
   return (
-    <div className={`panel ${planet.queue.length === 0 ? "empty" : ""}`}>
-      <div className="lbl">Cola de construcción · {planet.name}</div>
-      {planet.queue.length === 0 && <div className="muted small">Vacía. Tus constructores esperan órdenes.</div>}
-      {planet.queue.map((q, i) => (
-        <QueueRow
-          key={i}
-          label={`${BUILDINGS[q.building].name} → ${q.targetLevel}`}
-          start={q.startedAt}
-          end={q.finishAt}
-          now={game.now}
-          index={i}
-        />
-      ))}
-      {planet.queue.length > 0 && (
-        <button className="btn ghost small" onClick={() => act((g, now) => cancelLastBuild(g, planet.id, now))}>
-          Cancelar la última (se devuelve todo)
-        </button>
-      )}
-    </div>
+    <button className="qfab" onClick={() => document.querySelector(".side")?.scrollIntoView({ behavior: "smooth" })} aria-label="Ver colas">
+      {lacking && <span className="warn" aria-hidden />}
+      Colas <span className="n">{n}</span>
+    </button>
+  );
+}
+
+/** Miniatura de un edificio para las colas: su ilustración o el icono de su recurso. */
+function buildingThumb(id: BuildingId, kind: string): string | undefined {
+  const r = BUILDING_RES[id];
+  return buildingArt(id, kind) ?? (r ? RES_ICON[r] : undefined);
+}
+
+function BuildQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+  const items: QueueEntry[] = planet.queue.map((q, i) => {
+    const cost = buildCost(q.building, q.targetLevel);
+    return {
+      key: `${i}-${q.building}-${q.targetLevel}`,
+      title: BUILDINGS[q.building].name,
+      detail: `Nv ${q.targetLevel}`,
+      thumb: buildingThumb(q.building, planet.kind),
+      start: q.startedAt,
+      end: q.finishAt,
+      duration: buildTimeMs(q.building, q.targetLevel, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion),
+      shortage: q.startedAt === null ? shortageOf(game, planet, cost) : null,
+    };
+  });
+  return (
+    <QueuePanel
+      title={`Construcción · ${planet.name}`}
+      items={items}
+      now={game.now}
+      max={MAX_QUEUE}
+      empty="Vacía. Tus constructores esperan órdenes."
+      onMove={(from, to) => act((g, now) => moveBuild(g, planet.id, from, to, now))}
+      onRemove={(i) => act((g, now) => cancelBuild(g, planet.id, i, now))}
+      refundText="¿Cancelar la obra? Se devuelve todo lo pagado."
+    />
   );
 }
 
 function ResearchQueue({ game, act }: { game: GameState; act: Act }) {
+  const items: QueueEntry[] = game.researchQueue.map((q, i) => {
+    const p = game.planets.find((x) => x.id === q.planetId) ?? game.planets[0]!;
+    const cost = researchCost(q.tech, q.targetLevel);
+    return {
+      key: `${i}-${q.tech}-${q.targetLevel}`,
+      title: TECHS[q.tech].name,
+      detail: `Nv ${q.targetLevel}`,
+      glyph: <span className="qatom" aria-hidden>⚛</span>,
+      start: q.startedAt,
+      end: q.finishAt,
+      duration: researchTimeMs(q.tech, q.targetLevel, p.buildings.laboratorio, game.speed, energyBalance(p, game.research).ratio),
+      shortage: q.startedAt === null ? shortageOf(game, p, cost) : null,
+    };
+  });
   return (
-    <div className={`panel ${game.researchQueue.length === 0 ? "empty" : ""}`}>
-      <div className="lbl">Investigación (global)</div>
-      {game.researchQueue.length === 0 && <div className="muted small">Sin investigación en curso.</div>}
-      {game.researchQueue.map((q, i) => (
-        <QueueRow
-          key={i}
-          label={`${TECHS[q.tech].name} ${q.targetLevel}`}
-          start={q.startedAt}
-          end={q.finishAt}
-          now={game.now}
-          index={i}
-        />
-      ))}
-      {game.researchQueue.length > 0 && (
-        <button className="btn ghost small" onClick={() => act((g, now) => cancelLastResearch(g, now))}>
-          Cancelar la última (se devuelve todo)
-        </button>
-      )}
-    </div>
+    <QueuePanel
+      title="Investigación (global)"
+      items={items}
+      now={game.now}
+      max={MAX_RESEARCH_QUEUE}
+      empty="Sin investigación en curso."
+      onMove={(from, to) => act((g, now) => moveResearch(g, from, to, now))}
+      onRemove={(i) => act((g, now) => cancelResearch(g, i, now))}
+      refundText="¿Cancelar la investigación? Se devuelve todo lo pagado."
+    />
   );
 }
 
@@ -731,7 +764,7 @@ function ResearchView({ game, planet, act }: { game: GameState; planet: Planet; 
           <div>Construye un laboratorio (pestaña Planeta → Ciencia) para empezar a investigar.</div>
         ) : (
           <div>
-            Nivel {lab}. Una investigación a la vez para todo tu imperio; se paga al encolarla.
+            Nivel {lab}. Una investigación a la vez para todo tu imperio; se paga al empezar y puedes encolarla aunque aún no tengas los recursos.
             {ratio < 1 && <span className="bad"> Falta energía: investiga al {Math.round(ratio * 100)} %.</span>}
           </div>
         )}
@@ -761,7 +794,8 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
   const lock = techLock(game, planet.id, id);
   const cost = researchCost(id, target);
   const time = researchTimeMs(id, target, planet.buildings.laboratorio, game.speed, ratio);
-  const check = canResearch(game, planet.id, id);
+  const check = canResearch(game, planet.id, id, { wait: true });
+  const short = shortageOf(game, planet, cost);
   const queued = game.researchQueue.filter((q) => q.tech === id).length;
   return (
     <div className={`card ${lock ? "locked" : ""}`}>
@@ -778,12 +812,13 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
           <div className="small muted">⏱ {duration(time)}</div>
         </>
       )}
+      {!lock && check.ok && short && <ShortageNote s={short} />}
       <button
-        className={`btn ${check.ok ? "pri" : ""}`}
-        disabled={!!lock}
-        onClick={() => act((g, now) => enqueueResearch(g, planet.id, id, now))}
+        className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
+        disabled={!!lock || !check.ok}
+        onClick={() => act((g, now) => enqueueResearch(g, planet.id, id, now, { wait: true }))}
       >
-        {lock ? "Bloqueado" : "Investigar"}
+        {lock ? "Bloqueado" : queueLabel(short != null, "Investigar")}
       </button>
       {!lock && !check.ok && <div className="small why">{check.reason}</div>}
     </div>

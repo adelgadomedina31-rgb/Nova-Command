@@ -12,9 +12,9 @@ import {
 import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES } from "../data/ships";
 import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from "./state";
-import { fleetNextEvent, processFleetEventsAt } from "./fleet";
+import { fleetNextEvent, processFleetEventsAt, productionWaiting } from "./fleet";
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
-import { refillBasicAmmo } from "./army";
+import { academyWaiting, refillBasicAmmo } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
 
 const HOUR = 3_600_000;
@@ -138,9 +138,96 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   return { perHour, energy };
 }
 
+// ───────────────────────────── Pagar al empezar ─────────────────────────────
+//
+// Las colas son órdenes: se puede encolar sin tener los recursos. Cada cosa se
+// paga cuando le llega el turno y hay con qué; si no, la cola espera (en orden
+// de prioridad) y arranca sola en cuanto se juntan los recursos.
+
+const EPS = 1e-6;
+
+/** ¿Hay recursos para pagar `cost` ahora? */
+export function canAfford(p: Planet, cost: Resources): boolean {
+  return RESOURCES.every((r) => p.resources[r] + EPS >= cost[r]);
+}
+
+/** Lo que falta de cada recurso para pagar `cost` (vacío si alcanza). */
+export function shortfall(p: Planet, cost: Resources): Partial<Resources> {
+  const out: Partial<Resources> = {};
+  for (const r of RESOURCES) if (p.resources[r] + EPS < cost[r]) out[r] = Math.ceil(cost[r] - p.resources[r]);
+  return out;
+}
+
+export function payCost(p: Planet, cost: Resources) {
+  for (const r of RESOURCES) p.resources[r] = Math.max(0, p.resources[r] - cost[r]);
+}
+
+/**
+ * Cuándo se podrá pagar `cost` con la producción actual: `t` si ya alcanza,
+ * Infinity si no llega nunca (no cabe en el almacén o no se produce).
+ */
+export function affordableAt(p: Planet, cost: Resources, ctx: EconomyContext, t: number): number {
+  if (canAfford(p, cost)) return t;
+  const h = hoursUntilAffordable(p, cost, ctx);
+  return Number.isFinite(h) ? t + Math.max(1000, Math.ceil(h * HOUR)) : Infinity;
+}
+
+/**
+ * Por qué una orden en espera no puede empezar todavía, para la interfaz.
+ * null si ya se puede pagar.
+ */
+export interface Shortage {
+  missing: Partial<Resources>;
+  /** Milisegundos de reloj real hasta reunirlo con la producción actual (Infinity si nunca). */
+  etaMs: number;
+  /** Si no llega nunca: el recurso que no cabe en el almacén o que no se produce. */
+  blocked?: { resource: ResourceId; why: "almacen" | "produccion" };
+}
+
+export function shortageOf(state: GameState, p: Planet, cost: Resources): Shortage | null {
+  if (canAfford(p, cost)) return null;
+  const missing = shortfall(p, cost);
+  const ctx = ctxOf(state);
+  const h = hoursUntilAffordable(p, cost, ctx);
+  const out: Shortage = { missing, etaMs: Number.isFinite(h) ? Math.ceil(h * HOUR) : Infinity };
+  if (!Number.isFinite(h)) {
+    const cap = capacities(p);
+    const rates = productionRates(p, ctx).perHour;
+    const r = (Object.keys(missing) as ResourceId[]).find((x) => cost[x] > cap[x]);
+    if (r) out.blocked = { resource: r, why: "almacen" };
+    else {
+      const z = (Object.keys(missing) as ResourceId[]).find((x) => rates[x] <= 0);
+      if (z) out.blocked = { resource: z, why: "produccion" };
+    }
+  }
+  return out;
+}
+
+/** Recalcula los niveles de destino de la cola de obras tras mover o quitar algo. */
+function renumberBuilds(p: Planet) {
+  const seen: Partial<Record<BuildingId, number>> = {};
+  for (const q of p.queue) {
+    seen[q.building] = (seen[q.building] ?? 0) + 1;
+    q.targetLevel = p.buildings[q.building] + seen[q.building]!;
+  }
+}
+
+function renumberResearch(state: GameState) {
+  const seen: Partial<Record<TechId, number>> = {};
+  for (const q of state.researchQueue) {
+    seen[q.tech] = (seen[q.tech] ?? 0) + 1;
+    q.targetLevel = state.research[q.tech] + seen[q.tech]!;
+  }
+}
+
+/** La obra que encabeza la cola empieza si hay con qué pagarla. */
 function startBuildHead(state: GameState, p: Planet, at: number) {
   const head = p.queue[0];
   if (!head || head.startedAt !== null) return;
+  const cost = buildCost(head.building, head.targetLevel);
+  if (!canAfford(p, cost)) return;
+  payCost(p, cost);
+  head.paid = cost;
   head.startedAt = at;
   head.finishAt = at + buildTimeMs(head.building, head.targetLevel, p.buildings.fabrica_robots, state.speed, state.research.automatizacion);
 }
@@ -149,9 +236,26 @@ function startResearchHead(state: GameState, at: number) {
   const head = state.researchQueue[0];
   if (!head || head.startedAt !== null) return;
   const p = getPlanet(state, head.planetId);
+  const cost = researchCost(head.tech, head.targetLevel);
+  if (!canAfford(p, cost)) return;
+  payCost(p, cost);
+  head.paid = cost;
   const ratio = energyBalance(p, state.research).ratio;
   head.startedAt = at;
   head.finishAt = at + researchTimeMs(head.tech, head.targetLevel, p.buildings.laboratorio, state.speed, ratio);
+}
+
+/** Órdenes que encabezan una cola y esperan recursos (para el próximo suceso del reloj). */
+function waitingHeads(state: GameState): { p: Planet; cost: Resources }[] {
+  const out: { p: Planet; cost: Resources }[] = [];
+  for (const p of state.planets) {
+    const h = p.queue[0];
+    if (h && h.startedAt === null) out.push({ p, cost: buildCost(h.building, h.targetLevel) });
+    out.push(...productionWaiting(p), ...academyWaiting(state, p));
+  }
+  const r = state.researchQueue[0];
+  if (r && r.startedAt === null) out.push({ p: getPlanet(state, r.planetId), cost: researchCost(r.tech, r.targetLevel) });
+  return out;
 }
 
 /** Aplica todo lo que termina en el instante `t` y arranca lo siguiente de cada cola. */
@@ -226,6 +330,11 @@ export function advance(state: GameState, nowMs: number): GameState {
     if (rf != null && rf < next) next = rf;
     const ff = fleetNextEvent(state);
     if (ff < next) next = Math.max(t, ff);
+    // Una orden en espera arranca en cuanto se reúnen sus recursos: también es un suceso.
+    for (const w of waitingHeads(state)) {
+      const at = affordableAt(w.p, w.cost, ctx, t);
+      if (at > t && at < next) next = at;
+    }
 
     const rates = state.planets.map((p) => productionRates(p, ctx));
     // Un yacimiento que se agota cambia la producción: es un suceso más.
@@ -318,7 +427,14 @@ export function buildingLock(p: Planet, building: BuildingId, research: Record<T
   return firstMissing(buildingRequirements(p, building, research));
 }
 
-export function canBuild(p: Planet, building: BuildingId, research: Record<TechId, number> = {} as Record<TechId, number>): BuildCheck {
+/** Opciones al encolar: `wait` deja encolar aunque falten recursos (se paga al empezar). */
+export interface QueueOptions {
+  wait?: boolean;
+}
+
+export function canBuild(
+  p: Planet, building: BuildingId, research: Record<TechId, number> = {} as Record<TechId, number>, opts: QueueOptions = {},
+): BuildCheck {
   const d = BUILDINGS[building];
   if (!d) return { ok: false, reason: `Edificio desconocido: ${building}` };
   if (p.queue.length >= MAX_QUEUE) return { ok: false, reason: "La cola de construcción está llena" };
@@ -327,31 +443,67 @@ export function canBuild(p: Planet, building: BuildingId, research: Record<TechI
   if (usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres" };
   const level = nextLevel(p, building);
   const cost = buildCost(building, level);
-  const missing = missingResources(p, cost);
+  const missing = opts.wait ? null : missingResources(p, cost);
   if (missing) return { ok: false, reason: missing };
   return { ok: true, cost, level };
 }
 
-/** Encola una obra (se paga al encolar). Avanza primero el reloj hasta `nowMs`. */
-export function enqueueBuild(state: GameState, planetId: string, building: BuildingId, nowMs: number): BuildCheck {
+/**
+ * Encola una obra. Se paga cuando le toca empezar; con `wait` se puede
+ * encolar aunque ahora falten recursos. Avanza primero el reloj hasta `nowMs`.
+ */
+export function enqueueBuild(state: GameState, planetId: string, building: BuildingId, nowMs: number, opts: QueueOptions = {}): BuildCheck {
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
-  const check = canBuild(p, building, state.research);
+  const check = canBuild(p, building, state.research, opts);
   if (!check.ok) return check;
-  for (const r of RESOURCES) p.resources[r] -= check.cost[r];
-  p.queue.push({ building, targetLevel: check.level, paid: check.cost, startedAt: null, finishAt: null });
+  p.queue.push({ building, targetLevel: check.level, paid: emptyResources(), startedAt: null, finishAt: null });
   startBuildHead(state, p, state.now);
   return check;
 }
 
-/** Cancela la última obra de la cola y devuelve lo pagado. */
-export function cancelLastBuild(state: GameState, planetId: string, nowMs: number): boolean {
+export type QueueResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Mueve un elemento de una cola de `from` a `to`. Lo que ya está en marcha no
+ * se mueve ni se adelanta (cancelarlo sí se puede).
+ */
+export function moveInQueue<T>(list: T[], from: number, to: number, running: (x: T) => boolean): QueueResult {
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length) return { ok: false, reason: "Posición no válida" };
+  if (from === to) return { ok: true };
+  if (running(list[from]!)) return { ok: false, reason: "Ya está en marcha: no se puede mover" };
+  if (to === 0 && running(list[0]!)) return { ok: false, reason: "No puede adelantar a lo que ya está en marcha" };
+  const [item] = list.splice(from, 1);
+  list.splice(to, 0, item!);
+  return { ok: true };
+}
+
+/** Cambia la prioridad de una obra de la cola. */
+export function moveBuild(state: GameState, planetId: string, from: number, to: number, nowMs: number): QueueResult {
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
-  const item = p.queue.pop();
+  const r = moveInQueue(p.queue, from, to, (q) => q.startedAt !== null);
+  if (!r.ok) return r;
+  renumberBuilds(p);
+  startBuildHead(state, p, state.now);
+  return r;
+}
+
+/** Quita cualquier obra de la cola. Si estaba en marcha se devuelve todo lo pagado. */
+export function cancelBuild(state: GameState, planetId: string, index: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const [item] = p.queue.splice(index, 1);
   if (!item) return false;
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
+  renumberBuilds(p);
+  startBuildHead(state, p, state.now);
   return true;
+}
+
+/** Cancela la última obra de la cola y devuelve lo pagado. */
+export function cancelLastBuild(state: GameState, planetId: string, nowMs: number): boolean {
+  return cancelBuild(state, planetId, getPlanet(state, planetId).queue.length - 1, nowMs);
 }
 
 /** Todos los requisitos de una tecnología: laboratorio del planeta y tecnologías previas. */
@@ -375,38 +527,53 @@ export function techLock(state: GameState, planetId: string, tech: TechId): stri
   return firstMissing(techRequirements(state, planetId, tech));
 }
 
-export function canResearch(state: GameState, planetId: string, tech: TechId): BuildCheck {
+export function canResearch(state: GameState, planetId: string, tech: TechId, opts: QueueOptions = {}): BuildCheck {
   if (!TECHS[tech]) return { ok: false, reason: `Tecnología desconocida: ${tech}` };
   if (state.researchQueue.length >= MAX_RESEARCH_QUEUE) return { ok: false, reason: "La cola de investigación está llena" };
   const lock = techLock(state, planetId, tech);
   if (lock) return { ok: false, reason: lock };
   const level = nextResearchLevel(state, tech);
   const cost = researchCost(tech, level);
-  const missing = missingResources(getPlanet(state, planetId), cost);
+  const missing = opts.wait ? null : missingResources(getPlanet(state, planetId), cost);
   if (missing) return { ok: false, reason: missing };
   return { ok: true, cost, level };
 }
 
-/** Encola una investigación pagada desde el planeta `planetId`. */
-export function enqueueResearch(state: GameState, planetId: string, tech: TechId, nowMs: number): BuildCheck {
+/** Encola una investigación que pagará el planeta `planetId` cuando le toque empezar. */
+export function enqueueResearch(state: GameState, planetId: string, tech: TechId, nowMs: number, opts: QueueOptions = {}): BuildCheck {
   advance(state, nowMs);
-  const check = canResearch(state, planetId, tech);
+  const check = canResearch(state, planetId, tech, opts);
   if (!check.ok) return check;
-  const p = getPlanet(state, planetId);
-  for (const r of RESOURCES) p.resources[r] -= check.cost[r];
-  state.researchQueue.push({ tech, targetLevel: check.level, planetId, paid: check.cost, startedAt: null, finishAt: null });
+  state.researchQueue.push({ tech, targetLevel: check.level, planetId, paid: emptyResources(), startedAt: null, finishAt: null });
   startResearchHead(state, state.now);
   return check;
 }
 
-/** Cancela la última investigación de la cola y devuelve lo pagado. */
-export function cancelLastResearch(state: GameState, nowMs: number): boolean {
+/** Cambia la prioridad de una investigación de la cola. */
+export function moveResearch(state: GameState, from: number, to: number, nowMs: number): QueueResult {
   advance(state, nowMs);
-  const item = state.researchQueue.pop();
+  const r = moveInQueue(state.researchQueue, from, to, (q) => q.startedAt !== null);
+  if (!r.ok) return r;
+  renumberResearch(state);
+  startResearchHead(state, state.now);
+  return r;
+}
+
+/** Quita cualquier investigación de la cola. Si estaba en marcha se devuelve todo lo pagado. */
+export function cancelResearch(state: GameState, index: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const [item] = state.researchQueue.splice(index, 1);
   if (!item) return false;
   const p = getPlanet(state, item.planetId);
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
+  renumberResearch(state);
+  startResearchHead(state, state.now);
   return true;
+}
+
+/** Cancela la última investigación de la cola y devuelve lo pagado. */
+export function cancelLastResearch(state: GameState, nowMs: number): boolean {
+  return cancelResearch(state, state.researchQueue.length - 1, nowMs);
 }
 
 /** Horas que faltan para poder pagar `cost` con la producción actual (Infinity si nunca). */

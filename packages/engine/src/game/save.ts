@@ -129,6 +129,48 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 7, planets, missions, research: { ...emptyResearch(), ...(raw.research as Raw) } };
   },
+  // v7 → v8 (colas dinámicas): todo se paga al empezar. Lo que esperaba turno ya
+  // pagado se devuelve al planeta (se volverá a cobrar al empezar); las órdenes de
+  // los astilleros ya pagadas quedan pagadas, y los cursos guardan su precio.
+  7: (raw) => {
+    type Res = Record<"ferrita" | "silicio" | "helio3", number>;
+    const zero = (): Res => ({ ferrita: 0, silicio: 0, helio3: 0 });
+    const planets = raw.planets as Raw[];
+    const byId = new Map(planets.map((p) => [p.id as string, p]));
+    const refund = (p: Raw | undefined, paid: Res | undefined) => {
+      if (!p || !paid) return;
+      const res = p.resources as Res;
+      for (const r of ["ferrita", "silicio", "helio3"] as const) res[r] = (res[r] ?? 0) + (paid[r] ?? 0);
+    };
+    for (const p of planets) {
+      for (const q of (p.queue as Raw[]) ?? []) {
+        if (q.startedAt == null) {
+          refund(p, q.paid as Res);
+          q.paid = zero();
+        }
+      }
+      for (const list of Object.values((p.production as Record<string, Raw[]>) ?? {})) {
+        for (const it of list) it.funded = it.count;
+      }
+      for (const a of (p.academy as Raw[]) ?? []) {
+        a.cost = { ...zero(), ...(a.paid as Res) };
+        a.creditCost = (a.credits as number) ?? 0;
+        if (a.startedAt == null) {
+          refund(p, a.paid as Res);
+          raw.credits = ((raw.credits as number) ?? 0) + ((a.credits as number) ?? 0);
+          a.paid = zero();
+          a.credits = 0;
+        }
+      }
+    }
+    for (const q of (raw.researchQueue as Raw[]) ?? []) {
+      if (q.startedAt == null) {
+        refund(byId.get(q.planetId as string), q.paid as Res);
+        q.paid = zero();
+      }
+    }
+    return { ...raw, schemaVersion: 8 };
+  },
 };
 
 export function serialize(state: GameState): string {

@@ -33,7 +33,7 @@ describe("investigación", () => {
     expect(canResearch(g, "p1", "mineria_profunda")).toMatchObject({ ok: false, reason: "Requiere un laboratorio" });
   });
 
-  it("se paga al encolar y termina con el reloj real, aunque no estés", () => {
+  it("con la cola vacía se paga al encolar y termina con el reloj real, aunque no estés", () => {
     const g = withLab();
     const before = getPlanet(g, "p1").resources.silicio;
     expect(enqueueResearch(g, "p1", "mineria_profunda", T0).ok).toBe(true);

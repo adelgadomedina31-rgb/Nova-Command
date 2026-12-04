@@ -8,10 +8,11 @@ import {
   AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, BASIC_AMMO, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
   ammoChoices, ammoStored, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
-  repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, unitCost, unitTimeMs, MOON_SIZE_NAMES,
+  repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   type FacilityId, type GameState, type Planet, type ShipClass,
 } from "@nova/engine";
-import { CostLine, ReqList, type Act } from "./common";
+import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { unitArt } from "./res";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
 
@@ -57,8 +58,8 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
       <section className="panel intro">
         <div className="lbl">Astillero · {planet.name}</div>
         <div className="small">
-          {SHIPYARDS.map((f) => `${FACILITY_NAMES[f]} ${planet.buildings[f]}`).join(" · ")}. Fabrica una unidad tras otra; se paga al encargar
-          y cancelar devuelve lo que falta. Escuadrones de {fleetLimits(planet).squadron} cazas.
+          {SHIPYARDS.map((f) => `${FACILITY_NAMES[f]} ${planet.buildings[f]}`).join(" · ")}. Fabrica una unidad tras otra y cada una se paga al empezarla:
+          puedes encargar aunque falten recursos y seguirá en cuanto lleguen. Escuadrones de {fleetLimits(planet).squadron} cazas.
           {ratio < 1 && <span className="bad"> Falta energía: fabrica al {Math.round(ratio * 100)} %.</span>}
         </div>
       </section>
@@ -98,11 +99,19 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
   const d = PRODUCTION_BY_ID[id]!;
   const lock = productionLock(planet, id, game.research);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
-  const check = canProduce(game, planet.id, id, n);
+  const check = canProduce(game, planet.id, id, n, { wait: true });
+  const short = shortageOf(game, planet, unitCost(id, n));
+  const canNow = Math.min(n, maxAffordable(planet, id));
+  const art = unitArt(id);
   const have = d.facility === "centro_defensa" ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
   const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]), game.speed, props.ratio);
   return (
-    <div className={`card ${lock ? "locked" : ""}`}>
+    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art unit-art" : ""}`}>
+      {art && (
+        <div className="card-art">
+          <img src={art} alt="" loading="lazy" draggable={false} />
+        </div>
+      )}
       <div className="card-head">
         <div className="card-title">{c.name}</div>
         <div className="level">Tienes {num(have)}</div>
@@ -130,10 +139,16 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
           <div className="qty">
             <input type="number" min={1} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Cantidad" />
             <button className="btn ghost small" onClick={() => setQty(String(Math.max(1, maxAffordable(planet, id))))}>Máx.</button>
-            <button className={`btn ${check.ok ? "pri" : ""}`} onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now))}>
-              Fabricar
+            <button
+              className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
+              disabled={!check.ok}
+              onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now, { wait: true }))}
+            >
+              {queueLabel(short != null, "Fabricar")}
             </button>
           </div>
+          {check.ok && short && <ShortageNote s={short} />}
+          {check.ok && short && canNow > 0 && <div className="small muted">Empieza ya con {num(canNow)} y sigue cuando lleguen los recursos.</div>}
         </>
       )}
       {!lock && !check.ok && <div className="small why">{check.reason}</div>}
@@ -287,7 +302,8 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
   const a = AMMO_TYPES[r.type]!;
   const lock = productionLock(planet, id, game.research);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
-  const check = canProduce(game, planet.id, id, n);
+  const check = canProduce(game, planet.id, id, n, { wait: true });
+  const short = shortageOf(game, planet, unitCost(id, n));
   const time = unitTimeMs(id, Math.max(1, planet.buildings.fabrica_municion), game.speed, props.ratio);
   const fx = [
     a.damage !== 1 && `daño ×${a.damage}`,
@@ -312,10 +328,15 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
           <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT}</div>
           <div className="qty">
             <input type="number" min={1} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Lotes" />
-            <button className={`btn ${check.ok ? "pri" : ""}`} onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now))}>
-              Fabricar
+            <button
+              className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
+              disabled={!check.ok}
+              onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now, { wait: true }))}
+            >
+              {queueLabel(short != null, "Fabricar")}
             </button>
           </div>
+          {check.ok && short && <ShortageNote s={short} />}
         </>
       )}
       {!lock && !check.ok && <div className="small why">{check.reason}</div>}
@@ -371,7 +392,7 @@ export function DockView({ game, planet, act }: { game: GameState; planet: Plane
               <div key={id} className="repair">
                 <span>{unitName(id)} × {n}</span>
                 <CostLine cost={q.cost} have={planet.resources} />
-                <button className="btn small" disabled={!can} title={can ? "" : "El dique no puede repararla todavía"} onClick={() => act((g, now) => enqueueRepair(g, planet.id, id, now))}>
+                <button className="btn small" disabled={!can} title={can ? "" : "El dique no puede repararla todavía"} onClick={() => act((g, now) => enqueueRepair(g, planet.id, id, now, { wait: true }))}>
                   {can ? "Reparar" : "No se puede aquí"}
                 </button>
               </div>
