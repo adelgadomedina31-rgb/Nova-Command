@@ -48,12 +48,12 @@ describe("fabricación", () => {
     expect(i.ok).toBe(false); // hangar 3
   });
 
-  it("las unidades salen una a una con el tiempo de OGame y se pagan al encargar", () => {
+  it("las unidades salen una a una con el tiempo de OGame y cada una se paga al empezarla", () => {
     const g = armed();
     const p = g.planets[0]!;
     const before = p.resources.ferrita;
     expect(enqueueProduction(g, "p1", "caza_ligero", 3, T0).ok).toBe(true);
-    expect(p.resources.ferrita).toBe(before - 9000);
+    expect(p.resources.ferrita).toBe(before - 3000);
     const step = unitTimeMs("caza_ligero", 2, 1, energyBalance(p, g.research).ratio);
     // (3000 + 1000) / (2500 · 3) h = 0,533 h
     expect(unitTimeMs("caza_ligero", 2, 1)).toBe(Math.round((4000 / 7500) * HOUR));
@@ -267,10 +267,13 @@ describe("reparación", () => {
     const r = enqueueRepair(g, "p1", "fragata", T0);
     expect(r.ok).toBe(true);
     // 30 % del coste por cada 100 % de casco perdido: 12000 · 0,3 · (0,5 + 0,75)
-    expect(before - p.resources.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5) + Math.ceil(12000 * 0.3 * 0.75));
+    expect(r.ok && r.value.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5) + Math.ceil(12000 * 0.3 * 0.75));
+    // Cada reparación se paga al empezarla: primero la menos dañada.
+    expect(before - p.resources.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5));
     expect(p.damaged).toHaveLength(0);
     advance(g, T0 + 2 * DAY);
     expect(p.ships.fragata).toBe(2);
+    expect(before - p.resources.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5) + Math.ceil(12000 * 0.3 * 0.75));
   });
 });
 

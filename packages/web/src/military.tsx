@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import {
-  AMMO_TYPES, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet, cancelLastProduction,
+  AMMO_TYPES, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
+  cancelProduction, energyBalance, fundedUnits, maxAffordable, moveProduction, nextUnitCost, shortageOf, unitTimeMs,
   deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, minedSoFar, missionAllows,
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FacilityId, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
 } from "@nova/engine";
-import { CostLine, QueueRow, type Act } from "./common";
+import { CostLine, QueuePanel, type Act, type QueueEntry } from "./common";
 import { clock, duration, num } from "./format";
-import { Amt, Amts } from "./res";
+import { Amt, Amts, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
 
@@ -27,7 +28,7 @@ function ShipList({ ships, empty, planet }: { ships: Record<string, number>; emp
     <ul className="shiplist">
       {rows.map(([id, n]) => (
         <li key={id}>
-          <span>{shipName(id)} {planet && <CrewBadge planet={planet} id={id} />}</span>
+          <span className="uname"><UnitIcon id={id} />{shipName(id)} {planet && <CrewBadge planet={planet} id={id} />}</span>
           <span className="mono">{num(n)}</span>
         </li>
       ))}
@@ -38,26 +39,41 @@ function ShipList({ ships, empty, planet }: { ships: Record<string, number>; emp
 export function ProductionQueues({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const facs = (Object.keys(FACILITY_NAMES) as FacilityId[]).filter((f) => planet.production[f].length > 0);
   if (facs.length === 0) return null;
+  const ratio = energyBalance(planet, game.research).ratio;
   return (
     <>
-      {facs.map((f) => (
-        <div key={f} className="panel">
-          <div className="lbl">{FACILITY_NAMES[f]}</div>
-          {planet.production[f].map((q, i) => (
-            <QueueRow
-              key={i}
-              label={`${q.kind === "reparacion" ? "Reparar " : ""}${shipName(q.unitId)} ${q.done}/${q.count}`}
-              start={q.nextAt !== null && q.unitMs !== null ? q.nextAt - q.unitMs : null}
-              end={q.nextAt}
-              now={game.now}
-              index={i}
-            />
-          ))}
-          <button className="btn ghost small" onClick={() => act((g, now) => cancelLastProduction(g, planet.id, f, now))}>
-            Cancelar la última (devuelve lo que falta)
-          </button>
-        </div>
-      ))}
+      {facs.map((f) => {
+        const items: QueueEntry[] = planet.production[f].map((q, i) => {
+          const running = q.nextAt !== null && q.unitMs !== null;
+          const needsPay = !running && fundedUnits(q) <= q.done;
+          const unpaid = q.count - fundedUnits(q);
+          const afford = q.kind === "unidad" ? maxAffordable(planet, q.unitId) : 0;
+          return {
+            key: `${i}-${q.kind}-${q.unitId}-${q.count}`,
+            title: `${q.kind === "reparacion" ? "Reparar " : ""}${shipName(q.unitId)}`,
+            detail: `${num(q.done)}/${num(q.count)}`,
+            thumb: unitIcon(q.unitId) ?? unitArt(q.unitId),
+            glyph: <span aria-hidden>{q.kind === "reparacion" ? "🔧" : "▲"}</span>,
+            start: running ? q.nextAt! - q.unitMs! : null,
+            end: running ? q.nextAt : null,
+            duration: q.kind === "unidad" ? unitTimeMs(q.unitId, Math.max(1, planet.buildings[f] ?? 1), game.speed, ratio) * (q.count - q.done) : undefined,
+            shortage: needsPay ? shortageOf(game, planet, nextUnitCost(q)) : null,
+            note: q.kind === "unidad" && unpaid > 1 && afford < unpaid ? `Hay recursos para ${num(afford)} de ${num(unpaid)}; el resto, al llegar` : undefined,
+          };
+        });
+        return (
+          <QueuePanel
+            key={f}
+            title={FACILITY_NAMES[f]}
+            items={items}
+            now={game.now}
+            max={MAX_PRODUCTION_QUEUE}
+            onMove={(from, to) => act((g, now) => moveProduction(g, planet.id, f, from, to, now))}
+            onRemove={(i) => act((g, now) => cancelProduction(g, planet.id, f, i, now))}
+            refundText="¿Cancelar la orden? Se devuelve lo pagado de lo que falta."
+          />
+        );
+      })}
     </>
   );
 }
@@ -107,7 +123,7 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
                     {shipName(id)} × {n} <span className="muted small">(casco medio {Math.round(avg * 100)} %{f ? ` · ${FACILITY_NAMES[f]}` : ""})</span>
                   </span>
                   <CostLine cost={q.cost} have={planet.resources} />
-                  <button className="btn small" disabled={!f} onClick={() => act((g, now) => enqueueRepair(g, planet.id, id, now))}>Reparar</button>
+                  <button className="btn small" disabled={!f} onClick={() => act((g, now) => enqueueRepair(g, planet.id, id, now, { wait: true }))}>Reparar</button>
                 </div>
               );
             })}
@@ -687,7 +703,7 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
           <tbody>
             {Object.entries(side.byClass).map(([id, c]) => (
               <tr key={id}>
-                <td>{shipName(id)}</td>
+                <td><span className="uname"><UnitIcon id={id} />{shipName(id)}</span></td>
                 <td>{c.destroyed + c.disabled + c.lostInRetreat + c.survived}</td>
                 <td className={c.destroyed + c.lostInRetreat > 0 ? "bad" : ""}>{c.destroyed + c.lostInRetreat}</td>
                 <td>{c.survived + c.disabled}</td>

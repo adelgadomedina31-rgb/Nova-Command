@@ -1,11 +1,11 @@
 import { useState } from "react";
 import {
-  AMMO_BY_LOT, AMMO_TYPES, OFFICERS, PILOT_RANKS, SHIP_CLASSES, academyLabel, cancelLastAcademy, courseCheck, courseQuote, crewOf,
+  AMMO_BY_LOT, AMMO_TYPES, OFFICERS, PILOT_RANKS, SHIP_CLASSES, academyLabel, cancelAcademy, moveAcademy, shortageOf, courseCheck, courseQuote, crewOf,
   crewRank, crewTrainingCheck, enqueueCourse, enqueueCrewTraining, moveOfficer, officerBusy, officerExp, officerLimit, officerTitle,
   recruitCheck, recruitOfficer, xpForStar, advance, dismissOfficer,
   type Experience, type GameState, type Officer, type Planet,
 } from "@nova/engine";
-import { CostLine, QueueRow, type Act } from "./common";
+import { CostLine, QueuePanel, ShortageNote, type Act, type QueueEntry } from "./common";
 import { duration, num } from "./format";
 
 /** Nombre de cualquier unidad de las colas (nave, defensa o lote de munición). */
@@ -110,7 +110,8 @@ function OfficerCard({ o, game, planet, act }: { o: Officer; game: GameState; pl
   const busy = officerBusy(game, o);
   const mission = o.missionId != null ? game.missions.find((m) => m.id === o.missionId) : undefined;
   const inCourse = game.planets.some((p) => p.academy.some((a) => a.kind === "oficial" && a.officerId === o.id));
-  const course = courseCheck(game, planet.id, o.id);
+  const course = courseCheck(game, planet.id, o.id, { wait: true });
+  const strictCourse = courseCheck(game, planet.id, o.id);
   const next = courseQuote(e.level + 1);
   const base = game.planets.find((p) => p.id === o.planetId);
   return (
@@ -144,8 +145,13 @@ function OfficerCard({ o, game, planet, act }: { o: Officer; game: GameState; pl
         <>
           {course.ok && <CostLine cost={next.cost} have={planet.resources} />}
           {course.ok && <div className="small muted">{num(next.credits)} créditos · ⏱ {duration(hoursMs(game, planet, next.hours))}</div>}
-          <button className={`btn ${course.ok ? "pri" : ""}`} disabled={!course.ok} onClick={() => act((g, now) => enqueueCourse(g, planet.id, o.id, now, advance))}>
-            Curso → nivel {e.level + 1}
+          {course.ok && <ShortageNote s={shortageOf(game, planet, next.cost)} credits={Math.max(0, Math.ceil(next.credits - game.credits))} />}
+          <button
+            className={`btn ${course.ok ? (strictCourse.ok ? "pri" : "queue") : ""}`}
+            disabled={!course.ok}
+            onClick={() => act((g, now) => enqueueCourse(g, planet.id, o.id, now, advance, { wait: true }))}
+          >
+            {course.ok && !strictCourse.ok ? "Encolar curso" : "Curso"} → nivel {e.level + 1}
           </button>
           {!course.ok && <div className="small why">{course.reason}</div>}
         </>
@@ -166,7 +172,8 @@ function OfficerCard({ o, game, planet, act }: { o: Officer; game: GameState; pl
 function CrewCard({ id, game, planet, act }: { id: string; game: GameState; planet: Planet; act: Act }) {
   const e = crewOf(planet, id);
   const ships = (planet.ships[id] ?? 0) + planet.damaged.filter((d) => d.id === id).length;
-  const check = crewTrainingCheck(game, planet.id, id);
+  const check = crewTrainingCheck(game, planet.id, id, { wait: true });
+  const strict = crewTrainingCheck(game, planet.id, id);
   return (
     <div className="card">
       <div className="card-head">
@@ -182,8 +189,9 @@ function CrewCard({ id, game, planet, act }: { id: string; game: GameState; plan
         <>
           <CostLine cost={check.value.cost} have={planet.resources} />
           <div className="small muted">{num(check.value.credits)} créditos · ⏱ {duration(hoursMs(game, planet, check.value.hours))}</div>
-          <button className="btn pri" onClick={() => act((g, now) => enqueueCrewTraining(g, planet.id, id, now, advance))}>
-            Entrenar → {PILOT_RANKS[check.value.target]}
+          <ShortageNote s={shortageOf(game, planet, check.value.cost)} credits={Math.max(0, Math.ceil(check.value.credits - game.credits))} />
+          <button className={`btn ${strict.ok ? "pri" : "queue"}`} onClick={() => act((g, now) => enqueueCrewTraining(g, planet.id, id, now, advance, { wait: true }))}>
+            {strict.ok ? "Entrenar" : "Encolar"} → {PILOT_RANKS[check.value.target]}
           </button>
         </>
       ) : (
@@ -195,15 +203,24 @@ function CrewCard({ id, game, planet, act }: { id: string; game: GameState; plan
 
 export function AcademyQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   if (planet.academy.length === 0) return null;
+  const items: QueueEntry[] = planet.academy.map((it, i) => ({
+    key: `${i}-${it.kind}-${it.kind === "oficial" ? it.officerId : it.classId}`,
+    title: academyLabel(game, it),
+    glyph: <span aria-hidden>{it.kind === "oficial" ? "★" : "⛭"}</span>,
+    start: it.startedAt,
+    end: it.finishAt,
+    shortage: it.startedAt === null ? shortageOf(game, planet, it.cost) : null,
+    creditsShort: it.startedAt === null && game.credits < it.creditCost ? Math.ceil(it.creditCost - game.credits) : undefined,
+  }));
   return (
-    <section className="panel">
-      <div className="lbl">Academia · {planet.name}</div>
-      {planet.academy.map((it, i) => (
-        <QueueRow key={i} index={i} label={academyLabel(game, it)} start={it.startedAt} end={it.finishAt} now={game.now} />
-      ))}
-      <button className="btn ghost small wide" onClick={() => act((g, now) => cancelLastAcademy(g, planet.id, now, advance))}>
-        Cancelar el último (se devuelve todo)
-      </button>
-    </section>
+    <QueuePanel
+      title={`Academia · ${planet.name}`}
+      items={items}
+      now={game.now}
+      max={OFFICERS.maxQueue}
+      onMove={(from, to) => act((g, now) => moveAcademy(g, planet.id, from, to, now, advance))}
+      onRemove={(i) => act((g, now) => cancelAcademy(g, planet.id, i, now, advance))}
+      refundText="¿Cancelar el curso? Se devuelve todo lo cobrado."
+    />
   );
 }

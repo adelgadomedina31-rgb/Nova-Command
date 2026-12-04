@@ -22,7 +22,7 @@ import { SHIP_CLASSES } from "../data/ships";
 import { COMBAT, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput } from "../combat/types";
 import { createRng } from "../rng";
-import { advance, energyBalance } from "./economy";
+import { advance, canAfford, energyBalance, moveInQueue, payCost, type QueueOptions, type QueueResult } from "./economy";
 import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
   payTerraformTick, systemAt, terraformCheck, terraformTickMs,
@@ -104,8 +104,8 @@ export function unitCost(unitId: string, n = 1): Resources {
   return { ferrita: c.ferrita * n, silicio: c.silicio * n, helio3: c.helio3 * n };
 }
 
-/** ¿Se pueden encargar `n` unidades? Devuelve el coste total. */
-export function canProduce(state: GameState, planetId: string, unitId: string, n: number): FleetCheck<Resources> {
+/** ¿Se pueden encargar `n` unidades? Devuelve el coste total. Con `wait`, aunque ahora falten recursos. */
+export function canProduce(state: GameState, planetId: string, unitId: string, n: number, opts: QueueOptions = {}): FleetCheck<Resources> {
   const p = getPlanet(state, planetId);
   if (!Number.isInteger(n) || n < 1) return { ok: false, reason: "Cantidad no válida" };
   const lock = productionLock(p, unitId, state.research);
@@ -121,7 +121,7 @@ export function canProduce(state: GameState, planetId: string, unitId: string, n
     if (n * AMMO_LOT > room) return { ok: false, reason: `El polvorín está lleno: caben ${Math.max(0, Math.floor(room / AMMO_LOT))} lotes más` };
   }
   const cost = unitCost(unitId, n);
-  const m = missing(p, cost);
+  const m = opts.wait ? null : missing(p, cost);
   if (m) return { ok: false, reason: m };
   return { ok: true, value: cost };
 }
@@ -140,23 +140,65 @@ function stepMs(state: GameState, p: Planet, f: FacilityId, item: ProductionItem
   return unitTimeMs(item.unitId, p.buildings[f], state.speed, ratio);
 }
 
+/** Lo que cuesta la próxima unidad de una orden (una nave nueva o una reparación). */
+export function nextUnitCost(item: ProductionItem): Resources {
+  if (item.kind === "reparacion") return repairCost(item.unitId, item.hulls?.[item.done] ?? 0);
+  return unitCost(item.unitId, 1);
+}
+
+/** Unidades ya pagadas de una orden (las partidas antiguas pagaban todo al encargar). */
+export const fundedUnits = (item: ProductionItem) => item.funded ?? item.count;
+
+/** Lo que queda por pagar de una orden. */
+export function unpaidCost(item: ProductionItem): Resources {
+  const out = ZERO();
+  if (item.kind === "reparacion") {
+    for (const hull of item.hulls?.slice(fundedUnits(item)) ?? []) {
+      const c = repairCost(item.unitId, hull);
+      for (const r of RESOURCES) out[r] += c[r];
+    }
+    return out;
+  }
+  return unitCost(item.unitId, Math.max(0, item.count - fundedUnits(item)));
+}
+
+/**
+ * La orden que encabeza la cola fabrica la siguiente unidad. Cada unidad se
+ * paga al empezarla: si no hay recursos, la orden espera y sigue sola cuando los haya.
+ */
 function startProductionHead(state: GameState, p: Planet, f: FacilityId, at: number) {
   const head = p.production[f][0];
-  if (!head || head.startedAt !== null) return;
-  head.startedAt = at;
+  if (!head || head.nextAt !== null || head.done >= head.count) return;
+  if (fundedUnits(head) <= head.done) {
+    const cost = nextUnitCost(head);
+    if (!canAfford(p, cost)) return;
+    payCost(p, cost);
+    for (const r of RESOURCES) head.paid[r] += cost[r];
+    head.funded = head.done + 1;
+  }
+  head.startedAt ??= at;
   head.unitMs = stepMs(state, p, f, head);
   head.nextAt = at + head.unitMs;
 }
 
-/** Encarga `n` naves o defensas (se paga al encargar). */
-export function enqueueProduction(state: GameState, planetId: string, unitId: string, n: number, nowMs: number): FleetCheck<Resources> {
+/** Cabezas de cola de las instalaciones que esperan recursos para su próxima unidad. */
+export function productionWaiting(p: Planet): { p: Planet; cost: Resources }[] {
+  const out: { p: Planet; cost: Resources }[] = [];
+  for (const f of FACILITIES) {
+    const h = p.production?.[f]?.[0];
+    if (h && h.nextAt === null && fundedUnits(h) <= h.done && h.done < h.count) out.push({ p, cost: nextUnitCost(h) });
+  }
+  return out;
+}
+
+/** Encarga `n` naves o defensas. Cada unidad se paga al empezar a fabricarla. */
+export function enqueueProduction(state: GameState, planetId: string, unitId: string, n: number, nowMs: number, opts: QueueOptions = {}): FleetCheck<Resources> {
   advance(state, nowMs);
-  const check = canProduce(state, planetId, unitId, n);
+  const check = canProduce(state, planetId, unitId, n, opts);
   if (!check.ok) return check;
   const p = getPlanet(state, planetId);
-  for (const r of RESOURCES) p.resources[r] -= check.value[r];
   const f = facilityOf(unitId);
-  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, paid: check.value, unitMs: null, startedAt: null, nextAt: null });
+  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, funded: 0, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null });
   startProductionHead(state, p, f, state.now);
   return check;
 }
@@ -180,8 +222,11 @@ export function repairFacility(p: Planet, unitId: string): FacilityId | undefine
   return PRODUCTION_BY_ID[unitId]?.facility;
 }
 
-/** Manda al astillero todas las naves dañadas de una clase (no pueden volar mientras se reparan). */
-export function enqueueRepair(state: GameState, planetId: string, unitId: string, nowMs: number): FleetCheck<Resources> {
+/**
+ * Manda al astillero todas las naves dañadas de una clase (no pueden volar
+ * mientras esperan o se reparan). Cada reparación se paga al empezarla.
+ */
+export function enqueueRepair(state: GameState, planetId: string, unitId: string, nowMs: number, opts: QueueOptions = {}): FleetCheck<Resources> {
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
   const f = repairFacility(p, unitId);
@@ -192,28 +237,48 @@ export function enqueueRepair(state: GameState, planetId: string, unitId: string
   if (p.production[f].length >= MAX_PRODUCTION_QUEUE) return { ok: false, reason: "La cola de la instalación está llena" };
   const q = repairQuote(p, unitId);
   if (q.count === 0) return { ok: false, reason: "No hay naves dañadas de esa clase" };
-  const m = missing(p, q.cost);
+  const m = opts.wait ? null : missing(p, q.cost);
   if (m) return { ok: false, reason: m };
-  for (const r of RESOURCES) p.resources[r] -= q.cost[r];
   const hulls = p.damaged.filter((d) => d.id === unitId).map((d) => d.hull).sort((a, b) => b - a);
   p.damaged = p.damaged.filter((d) => d.id !== unitId);
-  p.production[f].push({ kind: "reparacion", unitId, count: hulls.length, done: 0, hulls, paid: q.cost, unitMs: null, startedAt: null, nextAt: null });
+  p.production[f].push({ kind: "reparacion", unitId, count: hulls.length, done: 0, funded: 0, hulls, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null });
   startProductionHead(state, p, f, state.now);
   return { ok: true, value: q.cost };
 }
 
-/** Cancela la última orden de una instalación: devuelve lo que falta por hacer. */
-export function cancelLastProduction(state: GameState, planetId: string, f: FacilityId, nowMs: number): boolean {
+/** Cambia la prioridad de una orden en la cola de una instalación. */
+export function moveProduction(state: GameState, planetId: string, f: FacilityId, from: number, to: number, nowMs: number): QueueResult {
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
-  const item = p.production[f].pop();
+  const r = moveInQueue(p.production[f], from, to, (q) => q.nextAt !== null);
+  if (r.ok) startProductionHead(state, p, f, state.now);
+  return r;
+}
+
+/**
+ * Quita cualquier orden de una instalación: devuelve lo pagado de las
+ * unidades que no se llegaron a terminar, y las naves por reparar vuelven dañadas.
+ */
+export function cancelProduction(state: GameState, planetId: string, f: FacilityId, index: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const [item] = p.production[f].splice(index, 1);
   if (!item) return false;
-  const left = (item.count - item.done) / item.count;
-  for (const r of RESOURCES) p.resources[r] += Math.floor(item.paid[r] * left);
+  const funded = fundedUnits(item);
+  if (funded > 0) {
+    const left = Math.max(0, funded - item.done) / funded;
+    for (const r of RESOURCES) p.resources[r] += Math.floor(item.paid[r] * left);
+  }
   if (item.kind === "reparacion") {
     for (const hull of item.hulls?.slice(item.done) ?? []) p.damaged.push({ id: item.unitId, hull });
   }
+  startProductionHead(state, p, f, state.now);
   return true;
+}
+
+/** Cancela la última orden de una instalación: devuelve lo que falta por hacer. */
+export function cancelLastProduction(state: GameState, planetId: string, f: FacilityId, nowMs: number): boolean {
+  return cancelProduction(state, planetId, f, getPlanet(state, planetId).production[f].length - 1, nowMs);
 }
 
 function processProduction(state: GameState, p: Planet, t: number): boolean {
@@ -232,14 +297,12 @@ function processProduction(state: GameState, p: Planet, t: number): boolean {
       add(p.ships, head.unitId, 1);
     }
     changed = true;
+    head.nextAt = null;
     if (head.done >= head.count) {
       pushLog(state, { at, type: "produccion_terminada", planetId: p.id, unitId: head.unitId, count: head.count, repair: head.kind === "reparacion" });
       p.production[f].shift();
-      startProductionHead(state, p, f, at);
-    } else {
-      head.unitMs = stepMs(state, p, f, head);
-      head.nextAt = at + head.unitMs;
     }
+    startProductionHead(state, p, f, at);
   }
   return changed;
 }
