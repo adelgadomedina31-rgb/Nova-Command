@@ -12,9 +12,10 @@ import {
 import { MAX_RESEARCH_QUEUE, RESEARCH_DIVISOR, TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES } from "../data/ships";
 import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from "./state";
-import { fleetNextEvent, processFleetEventsAt, productionWaiting } from "./fleet";
+import { fleetNextEvent, processFleetEventsAt } from "./fleet";
+import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./orders";
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
-import { academyWaiting, refillBasicAmmo } from "./army";
+import { refillBasicAmmo } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
 
 const HOUR = 3_600_000;
@@ -204,7 +205,7 @@ export function shortageOf(state: GameState, p: Planet, cost: Resources): Shorta
 }
 
 /** Recalcula los niveles de destino de la cola de obras tras mover o quitar algo. */
-function renumberBuilds(p: Planet) {
+export function renumberBuilds(p: Planet) {
   const seen: Partial<Record<BuildingId, number>> = {};
   for (const q of p.queue) {
     seen[q.building] = (seen[q.building] ?? 0) + 1;
@@ -212,7 +213,7 @@ function renumberBuilds(p: Planet) {
   }
 }
 
-function renumberResearch(state: GameState) {
+export function renumberResearch(state: GameState) {
   const seen: Partial<Record<TechId, number>> = {};
   for (const q of state.researchQueue) {
     seen[q.tech] = (seen[q.tech] ?? 0) + 1;
@@ -220,67 +221,28 @@ function renumberResearch(state: GameState) {
   }
 }
 
-/** La obra que encabeza la cola empieza si hay con qué pagarla. */
-function startBuildHead(state: GameState, p: Planet, at: number) {
-  const head = p.queue[0];
-  if (!head || head.startedAt !== null) return;
-  const cost = buildCost(head.building, head.targetLevel);
-  if (!canAfford(p, cost)) return;
-  payCost(p, cost);
-  head.paid = cost;
-  head.startedAt = at;
-  head.finishAt = at + buildTimeMs(head.building, head.targetLevel, p.buildings.fabrica_robots, state.speed, state.research.automatizacion);
-}
-
-function startResearchHead(state: GameState, at: number) {
-  const head = state.researchQueue[0];
-  if (!head || head.startedAt !== null) return;
-  const p = getPlanet(state, head.planetId);
-  const cost = researchCost(head.tech, head.targetLevel);
-  if (!canAfford(p, cost)) return;
-  payCost(p, cost);
-  head.paid = cost;
-  const ratio = energyBalance(p, state.research).ratio;
-  head.startedAt = at;
-  head.finishAt = at + researchTimeMs(head.tech, head.targetLevel, p.buildings.laboratorio, state.speed, ratio);
-}
-
-/** Órdenes que encabezan una cola y esperan recursos (para el próximo suceso del reloj). */
-function waitingHeads(state: GameState): { p: Planet; cost: Resources }[] {
-  const out: { p: Planet; cost: Resources }[] = [];
-  for (const p of state.planets) {
-    const h = p.queue[0];
-    if (h && h.startedAt === null) out.push({ p, cost: buildCost(h.building, h.targetLevel) });
-    out.push(...productionWaiting(p), ...academyWaiting(state, p));
-  }
-  const r = state.researchQueue[0];
-  if (r && r.startedAt === null) out.push({ p: getPlanet(state, r.planetId), cost: researchCost(r.tech, r.targetLevel) });
-  return out;
-}
-
 /** Aplica todo lo que termina en el instante `t` y arranca lo siguiente de cada cola. */
 function processEventsAt(state: GameState, t: number) {
   for (let guard = 0; guard < 1000; guard++) {
     let changed = false;
     for (const p of state.planets) {
-      startBuildHead(state, p, t);
+      allocate(state, p, t);
       const head = p.queue[0];
       if (head?.finishAt != null && head.finishAt <= t) {
         p.buildings[head.building] = head.targetLevel;
         refreshFields(p);
         pushLog(state, { at: head.finishAt, type: "edificio_terminado", planetId: p.id, building: head.building, level: head.targetLevel });
         p.queue.shift();
-        startBuildHead(state, p, head.finishAt);
+        allocate(state, p, head.finishAt);
         changed = true;
       }
     }
-    startResearchHead(state, t);
     const r = state.researchQueue[0];
     if (r?.finishAt != null && r.finishAt <= t) {
       state.research[r.tech] = r.targetLevel;
       pushLog(state, { at: r.finishAt, type: "investigacion_terminada", tech: r.tech, level: r.targetLevel });
       state.researchQueue.shift();
-      startResearchHead(state, r.finishAt);
+      allocateAll(state, r.finishAt);
       changed = true;
     }
     if (processFleetEventsAt(state, t)) changed = true;
@@ -331,8 +293,10 @@ export function advance(state: GameState, nowMs: number): GameState {
     const ff = fleetNextEvent(state);
     if (ff < next) next = Math.max(t, ff);
     // Una orden en espera arranca en cuanto se reúnen sus recursos: también es un suceso.
-    for (const w of waitingHeads(state)) {
-      const at = affordableAt(w.p, w.cost, ctx, t);
+    for (const p of state.planets) {
+      const w = blockingNeed(state, p);
+      if (!w) continue;
+      const at = affordableAt(p, w.cost, ctx, t);
       if (at > t && at < next) next = at;
     }
 
@@ -457,8 +421,8 @@ export function enqueueBuild(state: GameState, planetId: string, building: Build
   const p = getPlanet(state, planetId);
   const check = canBuild(p, building, state.research, opts);
   if (!check.ok) return check;
-  p.queue.push({ building, targetLevel: check.level, paid: emptyResources(), startedAt: null, finishAt: null });
-  startBuildHead(state, p, state.now);
+  p.queue.push({ building, targetLevel: check.level, paid: emptyResources(), startedAt: null, finishAt: null, prio: nextPrio(state) });
+  allocate(state, p, state.now);
   return check;
 }
 
@@ -484,8 +448,9 @@ export function moveBuild(state: GameState, planetId: string, from: number, to: 
   const p = getPlanet(state, planetId);
   const r = moveInQueue(p.queue, from, to, (q) => q.startedAt !== null);
   if (!r.ok) return r;
+  reprioritize(p.queue);
   renumberBuilds(p);
-  startBuildHead(state, p, state.now);
+  allocate(state, p, state.now);
   return r;
 }
 
@@ -497,7 +462,7 @@ export function cancelBuild(state: GameState, planetId: string, index: number, n
   if (!item) return false;
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
   renumberBuilds(p);
-  startBuildHead(state, p, state.now);
+  allocate(state, p, state.now);
   return true;
 }
 
@@ -544,8 +509,8 @@ export function enqueueResearch(state: GameState, planetId: string, tech: TechId
   advance(state, nowMs);
   const check = canResearch(state, planetId, tech, opts);
   if (!check.ok) return check;
-  state.researchQueue.push({ tech, targetLevel: check.level, planetId, paid: emptyResources(), startedAt: null, finishAt: null });
-  startResearchHead(state, state.now);
+  state.researchQueue.push({ tech, targetLevel: check.level, planetId, paid: emptyResources(), startedAt: null, finishAt: null, prio: nextPrio(state) });
+  allocateAll(state, state.now);
   return check;
 }
 
@@ -554,8 +519,9 @@ export function moveResearch(state: GameState, from: number, to: number, nowMs: 
   advance(state, nowMs);
   const r = moveInQueue(state.researchQueue, from, to, (q) => q.startedAt !== null);
   if (!r.ok) return r;
+  reprioritize(state.researchQueue);
   renumberResearch(state);
-  startResearchHead(state, state.now);
+  allocateAll(state, state.now);
   return r;
 }
 
@@ -567,7 +533,7 @@ export function cancelResearch(state: GameState, index: number, nowMs: number): 
   const p = getPlanet(state, item.planetId);
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
   renumberResearch(state);
-  startResearchHead(state, state.now);
+  allocateAll(state, state.now);
   return true;
 }
 

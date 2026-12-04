@@ -8,7 +8,7 @@ import { TECH_IDS, type TechId } from "../data/research";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -33,6 +33,10 @@ export interface QueueItem {
   /** Tiempos en ms de reloj real; null mientras espera turno en la cola. */
   startedAt: number | null;
   finishAt: number | null;
+  /** Prioridad de pago en el planeta (menor = antes). */
+  prio?: number;
+  /** En pausa: fracción ya hecha (0..1), para seguir donde iba. */
+  progress?: number;
 }
 
 export interface ResearchItem {
@@ -43,6 +47,8 @@ export interface ResearchItem {
   paid: Resources;
   startedAt: number | null;
   finishAt: number | null;
+  prio?: number;
+  progress?: number;
 }
 
 /** Una orden de fabricación (naves o defensas) o de reparación en una instalación. */
@@ -57,6 +63,9 @@ export interface ProductionItem {
   paid: Resources;
   /** Unidades ya pagadas (done ≤ funded ≤ count). */
   funded?: number;
+  prio?: number;
+  /** En pausa: fracción hecha de la unidad en curso. */
+  progress?: number;
   unitMs: number | null;
   startedAt: number | null;
   /** Cuándo termina la próxima unidad. */
@@ -134,6 +143,8 @@ interface AcademyBase {
   credits: number;
   startedAt: number | null;
   finishAt: number | null;
+  prio?: number;
+  progress?: number;
 }
 export type AcademyItem =
   | (AcademyBase & { kind: "oficial"; officerId: number })
@@ -318,6 +329,8 @@ export interface GameState {
   reports: BattleReport[];
   /** Contador para ids de misiones, incursiones e informes. */
   nextId: number;
+  /** Último número de prioridad repartido a una orden (ver game/orders.ts). */
+  prioSeq?: number;
   /** Últimos sucesos (para el registro y las notificaciones). */
   log: GameEvent[];
   /** Sistemas explorados por una sonda ("galaxia:sistema"): se ve su habitabilidad y sus recursos. */

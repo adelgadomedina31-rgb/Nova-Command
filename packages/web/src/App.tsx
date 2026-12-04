@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, MAX_QUEUE, MAX_RESEARCH_QUEUE, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
-  canResearch, cancelBuild, cancelResearch, moveBuild, moveResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
+  BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
@@ -10,13 +10,14 @@ import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
-import { CostLine, QueuePanel, ReqList, ShortageNote, queueLabel, type Act, type QueueEntry } from "./common";
-import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView } from "./military";
+import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { FleetView, Movements, RaidBanner, ReportsView } from "./military";
+import { OrdersPanel } from "./orders";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
-import { buildingArt, BUILDING_RES, EnergyIcon, RES_ICON, ResIcon } from "./res";
-import { AcademyQueue, AcademyView, unitName } from "./army";
+import { buildingArt, BUILDING_RES, EnergyIcon, ResIcon } from "./res";
+import { AcademyView, unitName } from "./army";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
@@ -359,10 +360,7 @@ function Game(props: {
         </div>
         <aside className="side">
           {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
-          <BuildQueue game={g} planet={planet} act={act} />
-          {planet.kind === "planeta" && <ResearchQueue game={g} act={act} />}
-          <ProductionQueues game={g} planet={planet} act={act} />
-          <AcademyQueue game={g} planet={planet} act={act} />
+          <OrdersPanel game={g} planet={planet} act={act} />
         </aside>
       </main>
 
@@ -680,69 +678,6 @@ function QueueFab({ game, planet }: { game: GameState; planet: Planet }) {
       {lacking && <span className="warn" aria-hidden />}
       Colas <span className="n">{n}</span>
     </button>
-  );
-}
-
-/** Miniatura de un edificio para las colas: su ilustración o el icono de su recurso. */
-function buildingThumb(id: BuildingId, kind: string): string | undefined {
-  const r = BUILDING_RES[id];
-  return buildingArt(id, kind) ?? (r ? RES_ICON[r] : undefined);
-}
-
-function BuildQueue({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  const items: QueueEntry[] = planet.queue.map((q, i) => {
-    const cost = buildCost(q.building, q.targetLevel);
-    return {
-      key: `${i}-${q.building}-${q.targetLevel}`,
-      title: BUILDINGS[q.building].name,
-      detail: `Nv ${q.targetLevel}`,
-      thumb: buildingThumb(q.building, planet.kind),
-      start: q.startedAt,
-      end: q.finishAt,
-      duration: buildTimeMs(q.building, q.targetLevel, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion),
-      shortage: q.startedAt === null ? shortageOf(game, planet, cost) : null,
-    };
-  });
-  return (
-    <QueuePanel
-      title={`Construcción · ${planet.name}`}
-      items={items}
-      now={game.now}
-      max={MAX_QUEUE}
-      empty="Vacía. Tus constructores esperan órdenes."
-      onMove={(from, to) => act((g, now) => moveBuild(g, planet.id, from, to, now))}
-      onRemove={(i) => act((g, now) => cancelBuild(g, planet.id, i, now))}
-      refundText="¿Cancelar la obra? Se devuelve todo lo pagado."
-    />
-  );
-}
-
-function ResearchQueue({ game, act }: { game: GameState; act: Act }) {
-  const items: QueueEntry[] = game.researchQueue.map((q, i) => {
-    const p = game.planets.find((x) => x.id === q.planetId) ?? game.planets[0]!;
-    const cost = researchCost(q.tech, q.targetLevel);
-    return {
-      key: `${i}-${q.tech}-${q.targetLevel}`,
-      title: TECHS[q.tech].name,
-      detail: `Nv ${q.targetLevel}`,
-      glyph: <span className="qatom" aria-hidden>⚛</span>,
-      start: q.startedAt,
-      end: q.finishAt,
-      duration: researchTimeMs(q.tech, q.targetLevel, p.buildings.laboratorio, game.speed, energyBalance(p, game.research).ratio),
-      shortage: q.startedAt === null ? shortageOf(game, p, cost) : null,
-    };
-  });
-  return (
-    <QueuePanel
-      title="Investigación (global)"
-      items={items}
-      now={game.now}
-      max={MAX_RESEARCH_QUEUE}
-      empty="Sin investigación en curso."
-      onMove={(from, to) => act((g, now) => moveResearch(g, from, to, now))}
-      onRemove={(i) => act((g, now) => cancelResearch(g, i, now))}
-      refundText="¿Cancelar la investigación? Se devuelve todo lo pagado."
-    />
   );
 }
 

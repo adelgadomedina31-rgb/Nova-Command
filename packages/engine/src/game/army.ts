@@ -20,6 +20,7 @@ import { TECHS, type TechId } from "../data/research";
 import { OFFICER_MAX_LEVEL, PILOT_MAX_LEVEL, PILOT_RANKS, academyCap, addXp, effectiveLevel, officerRank, xpForLevel, type Experience } from "../experience";
 import { createRng } from "../rng";
 import { getPlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
+import { allocate, nextPrio, reprioritize } from "./orders";
 
 const HOUR = 3_600_000;
 
@@ -272,14 +273,7 @@ export function crewTrainingCheck(state: GameState, planetId: string, classId: s
   return { ok: true, value: { target, ships, ...q } };
 }
 
-function pay(state: GameState, p: Planet, cost: Resources, credits: number) {
-  for (const r of RESOURCES) p.resources[r] = Math.max(0, p.resources[r] - cost[r]);
-  state.credits -= credits;
-}
-
 const ZERO_RES = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
-const affordable = (state: GameState, p: Planet, it: AcademyItem) =>
-  state.credits + 1e-6 >= it.creditCost && RESOURCES.every((r) => p.resources[r] + 1e-6 >= it.cost[r]);
 
 type QueueOpts = { wait?: boolean };
 
@@ -291,9 +285,9 @@ export function enqueueCourse(state: GameState, planetId: string, officerId: num
   const p = getPlanet(state, planetId);
   p.academy.push({
     kind: "oficial", officerId, targetLevel: c.value.target, cost: c.value.cost, creditCost: c.value.credits,
-    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null,
+    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null, prio: nextPrio(state),
   });
-  startAcademyHead(state, p, state.now);
+  allocate(state, p, state.now);
   return { ok: true };
 }
 
@@ -304,9 +298,9 @@ export function enqueueCrewTraining(state: GameState, planetId: string, classId:
   const p = getPlanet(state, planetId);
   p.academy.push({
     kind: "tripulacion", classId, targetLevel: c.value.target, cost: c.value.cost, creditCost: c.value.credits,
-    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null,
+    paid: ZERO_RES(), credits: 0, startedAt: null, finishAt: null, prio: nextPrio(state),
   });
-  startAcademyHead(state, p, state.now);
+  allocate(state, p, state.now);
   return { ok: true };
 }
 
@@ -318,7 +312,7 @@ export function cancelAcademy(state: GameState, planetId: string, index: number,
   if (!it) return false;
   for (const r of RESOURCES) p.resources[r] += it.paid[r];
   state.credits += it.credits;
-  startAcademyHead(state, p, state.now);
+  allocate(state, p, state.now);
   return true;
 }
 
@@ -334,7 +328,8 @@ export function moveAcademy(
   if (to === 0 && list[0]!.startedAt !== null) return { ok: false, reason: "No puede adelantar a lo que ya está en marcha" };
   const [it] = list.splice(from, 1);
   list.splice(to, 0, it!);
-  startAcademyHead(state, p, state.now);
+  reprioritize(list);
+  allocate(state, p, state.now);
   return { ok: true };
 }
 
@@ -343,25 +338,13 @@ export function cancelLastAcademy(state: GameState, planetId: string, nowMs: num
   return cancelAcademy(state, planetId, getPlanet(state, planetId).academy.length - 1, nowMs, advanceFn);
 }
 
-/** Curso que encabeza la cola y espera recursos (los créditos no se producen: se espera a tenerlos). */
-export function academyWaiting(state: GameState, p: Planet): { p: Planet; cost: Resources }[] {
-  const h = p.academy?.[0];
-  if (!h || h.startedAt !== null || state.credits + 1e-6 < h.creditCost) return [];
-  return [{ p, cost: h.cost }];
-}
-
 function itemHours(it: AcademyItem): number {
   return it.kind === "oficial" ? courseQuote(it.targetLevel).hours : OFFICERS.crewHoursPerLevel * it.targetLevel;
 }
 
-function startAcademyHead(state: GameState, p: Planet, at: number) {
-  const head = p.academy?.[0];
-  if (!head || head.startedAt !== null || !affordable(state, p, head)) return;
-  pay(state, p, head.cost, head.creditCost);
-  head.paid = { ...head.cost };
-  head.credits = head.creditCost;
-  head.startedAt = at;
-  head.finishAt = at + academyMs(state, p, itemHours(head));
+/** Lo que dura un curso en esa academia. */
+export function academyDurationMs(state: GameState, p: Planet, it: AcademyItem): number {
+  return academyMs(state, p, itemHours(it));
 }
 
 export function academyLabel(state: GameState, it: AcademyItem): string {
@@ -386,7 +369,7 @@ export function processArmyAt(state: GameState, t: number): boolean {
   let changed = false;
   for (const p of state.planets) {
     if (!p.academy) continue;
-    startAcademyHead(state, p, t);
+    allocate(state, p, t);
     const head = p.academy[0];
     if (!head || head.finishAt == null || head.finishAt > t) continue;
     const at = head.finishAt;
@@ -402,7 +385,7 @@ export function processArmyAt(state: GameState, t: number): boolean {
     }
     pushLog(state, { at, type: "academia_terminada", planetId: p.id, what: academyLabel(state, head) });
     p.academy.shift();
-    startAcademyHead(state, p, at);
+    allocate(state, p, at);
     changed = true;
   }
   return changed;

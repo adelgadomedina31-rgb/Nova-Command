@@ -7,6 +7,7 @@
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { systemKey } from "../data/universe";
+import { FACILITIES } from "../data/production";
 import { basicStockCapacity, fleetAmmoCapacity } from "./army";
 import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
@@ -170,6 +171,20 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       }
     }
     return { ...raw, schemaVersion: 8 };
+  },
+  // v8 → v9 (prioridad de pago por planeta): cada orden recibe su número de
+  // prioridad, en el orden en que se pagaban antes (obras, investigación, astilleros, academia).
+  8: (raw) => {
+    let seq = 0;
+    const planets = raw.planets as Raw[];
+    for (const p of planets) for (const q of (p.queue as Raw[]) ?? []) q.prio = ++seq;
+    for (const q of (raw.researchQueue as Raw[]) ?? []) q.prio = ++seq;
+    for (const p of planets) {
+      const prod = (p.production as Record<string, Raw[]>) ?? {};
+      for (const f of FACILITIES) for (const it of prod[f] ?? []) it.prio = ++seq;
+      for (const a of (p.academy as Raw[]) ?? []) a.prio = ++seq;
+    }
+    return { ...raw, schemaVersion: 9, prioSeq: seq };
   },
 };
 

@@ -71,9 +71,21 @@ export interface QueueEntry {
   creditsShort?: number;
   /** Nota neutra (por ejemplo, "Hay recursos para 3 de 10"). */
   note?: string;
+  /** Dónde se hace (Construcción, Hangar de cazas…), en la lista única del planeta. */
+  where?: string;
+  /** Estado explícito; si falta se deduce. */
+  status?: QueueStatus;
+  /** Avance guardado de una orden en pausa (0..1). */
+  paused?: number;
+  canUp?: boolean;
+  canDown?: boolean;
+  /** Texto al cancelar algo en marcha. */
+  refundText?: string;
 }
 
-const STATE_TEXT = { run: "En marcha", wait: "Esperando", next: "En cola" } as const;
+export type QueueStatus = "run" | "wait" | "pause" | "turn" | "next";
+
+const STATE_TEXT: Record<QueueStatus, string> = { run: "En marcha", wait: "Esperando", pause: "En pausa", turn: "Espera su turno", next: "En cola" };
 
 /** Aviso en rojo de lo que falta para empezar, discreto pero claro. */
 export function ShortageNote({ s, credits }: { s?: Shortage | null; credits?: number }) {
@@ -106,7 +118,7 @@ export function ShortageNote({ s, credits }: { s?: Shortage | null; credits?: nu
  * dice en rojo y arranca sola cuando los haya.
  */
 export function QueuePanel(props: {
-  title: string;
+  title: ReactNode;
   items: QueueEntry[];
   now: number;
   empty?: string;
@@ -116,6 +128,8 @@ export function QueuePanel(props: {
   onRemove: (index: number) => void;
   /** Texto del botón quitar cuando está en marcha. */
   refundText?: string;
+  /** Texto de ayuda bajo la lista. */
+  hint?: string;
 }) {
   const { items, now } = props;
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -132,10 +146,10 @@ export function QueuePanel(props: {
           {items.map((it, i) => {
             const running = it.start !== null && it.end !== null;
             const lacking = !running && !!(it.shortage || it.creditsShort);
-            const state = running ? "run" : lacking && i === 0 ? "wait" : "next";
+            const state: QueueStatus = it.status ?? (running ? "run" : lacking && i === 0 ? "wait" : "next");
             const pct = running ? Math.min(100, (100 * (now - it.start!)) / Math.max(1, it.end! - it.start!)) : 0;
-            const canUp = !running && i > 0 && !(i === 1 && items[0]!.start !== null && items[0]!.end !== null);
-            const canDown = !running && i < items.length - 1;
+            const canUp = it.canUp ?? (!running && i > 0 && !(i === 1 && items[0]!.start !== null && items[0]!.end !== null));
+            const canDown = it.canDown ?? (!running && i < items.length - 1);
             const asking = confirm === it.key;
             return (
               <li key={it.key} className={`qitem ${state} ${lacking ? "lacking" : ""}`}>
@@ -148,6 +162,7 @@ export function QueuePanel(props: {
                     <span className="qname">{it.title}</span>
                     {it.detail && <span className="qdetail">{it.detail}</span>}
                   </div>
+                  {it.where && <div className="qwhere">{it.where}</div>}
                   {running ? (
                     <div className="qprog">
                       <div className="bar"><span style={{ width: `${pct}%` }} /></div>
@@ -155,7 +170,7 @@ export function QueuePanel(props: {
                     </div>
                   ) : (
                     <div className="qstate small">
-                      <span className={`qchip ${state}`}>{STATE_TEXT[state]}</span>
+                      <span className={`qchip ${state}`}>{STATE_TEXT[state]}{it.paused ? ` · ${Math.round(it.paused * 100)} %` : ""}</span>
                       {it.duration != null && <span className="muted">⏱ {duration(it.duration)}</span>}
                     </div>
                   )}
@@ -184,7 +199,7 @@ export function QueuePanel(props: {
                 )}
                 {asking && (
                   <div className="qwide qconfirm small">
-                    <span>{running ? (props.refundText ?? "¿Cancelar? Se devuelve lo pagado.") : "¿Quitar de la cola?"}</span>
+                    <span>{running ? (it.refundText ?? props.refundText ?? "¿Cancelar? Se devuelve lo pagado.") : "¿Quitar de la cola?"}</span>
                     <button className="btn danger small" onClick={() => { setConfirm(null); props.onRemove(i); }}>Sí, quitar</button>
                     <button className="btn ghost small" onClick={() => setConfirm(null)}>No</button>
                   </div>
@@ -194,8 +209,8 @@ export function QueuePanel(props: {
           })}
         </ol>
       )}
-      {waiting && (
-        <div className="qfoot small muted">Lo que no tiene recursos espera su turno y empieza solo en cuanto los reúnas.</div>
+      {(props.hint || waiting) && items.length > 0 && (
+        <div className="qfoot small muted">{props.hint ?? "Lo que no tiene recursos espera su turno y empieza solo en cuanto los reúnas."}</div>
       )}
     </section>
   );
