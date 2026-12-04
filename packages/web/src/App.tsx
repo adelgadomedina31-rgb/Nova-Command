@@ -7,6 +7,8 @@ import {
   systemAt, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
+import { GameSync, openCloudDoc, stamp } from "./sync";
+import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, duration, num, signed } from "./format";
 import { CostLine, QueueRow, type Act } from "./common";
 import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
@@ -19,46 +21,146 @@ const storage = new BrowserStorage();
 
 type Tab = "planeta" | "investigacion" | "astillero" | "flotas" | "galaxia" | "movimientos" | "informes" | "registro";
 
-export function App() {
-  const [boot, setBoot] = useState<{ game: GameState | null; offline: GameEvent[]; away: number } | null>(null);
+const sync = new GameSync();
+let bootSeq = 0;
 
-  useEffect(() => {
-    (async () => {
-      const json = await storage.load(SLOT_KEY);
-      if (!json) return setBoot({ game: null, offline: [], away: 0 });
-      try {
-        const g = deserialize(json);
-        const before = g.now;
-        const now = Date.now();
-        advance(g, now);
-        setBoot({ game: g, offline: g.log.filter((e) => e.at > before), away: now - before });
-      } catch {
-        setBoot({ game: null, offline: [], away: 0 });
-      }
-    })();
+type Boot = { game: GameState | null; offline: GameEvent[]; away: number; from?: "nube" | "codigo"; seq?: number };
+
+/** Pone al día una partida cargada y cuenta lo que pasó mientras no estabas. */
+function wake(g: GameState, from?: Boot["from"]): Boot {
+  const before = g.now;
+  const now = Date.now();
+  advance(g, now);
+  return { game: g, offline: g.log.filter((e) => e.at > before), away: now - before, from, seq: ++bootSeq };
+}
+
+function readLocal(json: string | null): GameState | null {
+  if (!json) return null;
+  try {
+    return deserialize(json);
+  } catch {
+    return null;
+  }
+}
+
+export function App() {
+  const [boot, setBoot] = useState<Boot | null>(null);
+  const [incoming, setIncoming] = useState<string | null>(() => codeFromHash());
+  const adopt = useCallback((g: GameState) => {
+    void storage.save(SLOT_KEY, serialize(g));
+    setBoot(wake(g, "nube"));
   }, []);
 
-  if (!boot) return <div className="loading">Cargando…</div>;
+  useEffect(() => {
+    if (incoming) return; // primero se decide qué hacer con el código del enlace
+    (async () => {
+      const local = readLocal(await storage.load(SLOT_KEY));
+      const doc = await sync.connect();
+      if (doc && (!local || doc.actedAt > stamp(local))) {
+        const g = await openCloudDoc(doc);
+        if (g) {
+          void storage.save(SLOT_KEY, serialize(g));
+          return setBoot(wake(g, "nube"));
+        }
+      }
+      if (!local) return setBoot({ game: null, offline: [], away: 0 });
+      setBoot(wake(local));
+      sync.schedule(local, 500); // si la nube no tiene esta partida (o la tiene más vieja), se sube
+    })();
+  }, [incoming]);
+
+  if (incoming)
+    return (
+      <ImportScreen
+        code={incoming}
+        onDone={(g) => {
+          clearHash();
+          setIncoming(null);
+          if (g) {
+            g.actedAt = Date.now();
+            void saveGame(storage, SLOT, g);
+          }
+        }}
+      />
+    );
+  if (!boot)
+    return <div className="loading">{sync.status === "conectando" ? "Buscando tu partida en la nube…" : "Cargando…"}</div>;
   if (!boot.game)
     return (
       <NewGame
         onStart={(g) => {
+          g.actedAt = Date.now();
           void saveGame(storage, SLOT, g);
+          sync.schedule(g, 0);
           setBoot({ game: g, offline: [], away: 0 });
         }}
       />
     );
   return (
     <Game
-      key={boot.game.createdAt}
+      key={`${boot.game.createdAt}-${boot.seq ?? 0}`}
       initial={boot.game}
       offline={boot.offline}
       away={boot.away}
+      from={boot.from}
+      onAdopt={adopt}
+      onLoad={(g) => {
+        g.actedAt = Date.now();
+        void saveGame(storage, SLOT, g);
+        sync.schedule(g, 0);
+        setBoot(wake(g, "codigo"));
+      }}
       onReset={async () => {
         await storage.remove(SLOT_KEY);
         setBoot({ game: null, offline: [], away: 0 });
       }}
     />
+  );
+}
+
+/* ───────────── Partida que llega por enlace ───────────── */
+
+function settlements(g: GameState): string {
+  const n = (k: string) => g.planets.filter((p) => p.kind === k).length;
+  const parts = [`${n("planeta")} ${n("planeta") === 1 ? "planeta" : "planetas"}`];
+  if (n("puesto") > 0) parts.push(`${n("puesto")} ${n("puesto") === 1 ? "puesto avanzado" : "puestos avanzados"}`);
+  if (n("luna") > 0) parts.push(`${n("luna")} ${n("luna") === 1 ? "luna" : "lunas"}`);
+  return parts.join(", ");
+}
+
+function ImportScreen({ code, onDone }: { code: string; onDone: (g: GameState | null) => void }) {
+  const [game, setGame] = useState<GameState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    unpackGame(code)
+      .then((json) => setGame(deserialize(json)))
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : "No se pudo leer la partida"));
+  }, [code]);
+  return (
+    <div className="newgame">
+      <div className="newgame-card">
+        <div className="brand big">NOVA COMMAND</div>
+        <h2>Partida de otro dispositivo</h2>
+        {error && <p className="warn">{error}. Pide un enlace nuevo en el otro dispositivo.</p>}
+        {!error && !game && <p className="muted">Leyendo la partida…</p>}
+        {game && (
+          <>
+            <p>
+              <b>{game.player.name}</b> · {settlements(game)} · empezó el{" "}
+              {clock(game.createdAt)}
+            </p>
+            <p className="small muted">
+              Se guardará en este dispositivo y sustituirá a la partida que tengas aquí. Lo que pasó desde que se creó el enlace
+              (producción, obras, viajes) se calcula solo.
+            </p>
+          </>
+        )}
+        <div className="row">
+          {game && <button className="btn pri" onClick={() => onDone(game)}>Jugar esta partida aquí</button>}
+          <button className="btn ghost" onClick={() => onDone(null)}>{game ? "No, seguir con la mía" : "Volver"}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -107,16 +209,37 @@ function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
 
 /* ───────────── Partida ───────────── */
 
-function Game(props: { initial: GameState; offline: GameEvent[]; away: number; onReset: () => void }) {
+function Game(props: {
+  initial: GameState;
+  offline: GameEvent[];
+  away: number;
+  from?: Boot["from"];
+  onReset: () => void;
+  /** Cargar una partida pegando un código. */
+  onLoad: (g: GameState) => void;
+  /** Llega de la nube una partida jugada después en otro dispositivo. */
+  onAdopt: (g: GameState) => void;
+}) {
   const gameRef = useRef(props.initial);
   const [, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>("planeta");
   const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
   const [offline, setOffline] = useState(props.offline.length > 0 || props.away > 60_000 ? props.offline : null);
   const [toast, setToast] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    props.from === "nube" ? "Partida traída de la nube: la jugaste después en otro dispositivo" : props.from === "codigo" ? "Partida cargada desde el código" : null,
+  );
+  useEffect(() => {
+    if (!notice) return;
+    const id = window.setTimeout(() => setNotice(null), 5000);
+    return () => window.clearTimeout(id);
+  }, [notice]);
   const rerender = useCallback(() => setTick((t) => t + 1), []);
 
   const save = useCallback(() => void saveGame(storage, SLOT, gameRef.current), []);
+
+  const { onAdopt } = props;
+  useEffect(() => sync.watch(() => gameRef.current, onAdopt), [onAdopt]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -124,14 +247,18 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
       rerender();
     }, 1000);
     const autosave = window.setInterval(save, 15_000);
-    const onHide = () => document.visibilityState === "hidden" && save();
+    const leave = () => {
+      save();
+      sync.flush(gameRef.current);
+    };
+    const onHide = () => document.visibilityState === "hidden" && leave();
     document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", save);
+    window.addEventListener("pagehide", leave);
     return () => {
       window.clearInterval(id);
       window.clearInterval(autosave);
       document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", save);
+      window.removeEventListener("pagehide", leave);
     };
   }, [rerender, save]);
 
@@ -144,6 +271,10 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
   const act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => {
     const r = fn(gameRef.current, Date.now());
     if (typeof r === "object" && !r.ok && r.reason) setToast(r.reason);
+    if (r === true || (typeof r === "object" && r.ok)) {
+      gameRef.current.actedAt = Date.now();
+      sync.schedule(gameRef.current);
+    }
     save();
     rerender();
   };
@@ -214,7 +345,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
           {tab === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
           {tab === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
           {tab === "informes" && <ReportsView game={g} rerender={() => { save(); rerender(); }} />}
-          {tab === "registro" && <LogView game={g} onReset={props.onReset} />}
+          {tab === "registro" && <LogView game={g} onReset={props.onReset} onLoad={props.onLoad} />}
         </div>
         <aside className="side">
           {tab !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
@@ -225,6 +356,7 @@ function Game(props: { initial: GameState; offline: GameEvent[]; away: number; o
       </main>
 
       {toast && <div className="toast">{toast}</div>}
+      {!toast && notice && <div className="toast info">{notice}</div>}
     </div>
   );
 }
@@ -655,8 +787,7 @@ function describe(e: GameEvent): string {
   }
 }
 
-function LogView({ game, onReset }: { game: GameState; onReset: () => void }) {
-  const [confirm, setConfirm] = useState(false);
+function LogView({ game, onReset, onLoad }: { game: GameState; onReset: () => void; onLoad: (g: GameState) => void }) {
   const events = [...game.log].reverse().slice(0, 60);
   return (
     <>
@@ -671,26 +802,116 @@ function LogView({ game, onReset }: { game: GameState; onReset: () => void }) {
           ))}
         </ul>
       </section>
-      <section className="panel">
-        <div className="lbl">Partida</div>
-        <div className="small muted">
-          Empezó el {clock(game.createdAt)} · universo x{game.speed} · se guarda sola en este navegador
-          {storage.persistent ? "" : " (este navegador no deja guardar: se perderá al cerrar)"}.
-        </div>
-        {!confirm ? (
-          <button className="btn ghost" onClick={() => setConfirm(true)}>Empezar una partida nueva…</button>
-        ) : (
-          <div className="row">
-            <span className="bad small">Se borrará esta partida.</span>
-            <button className="btn danger" onClick={onReset}>Sí, borrar y empezar</button>
-            <button className="btn ghost" onClick={() => setConfirm(false)}>No</button>
-          </div>
-        )}
-        <details className="small muted">
-          <summary>Exportar partida (copia de seguridad)</summary>
-          <textarea readOnly className="export" value={serialize(game)} />
-        </details>
-      </section>
+      <GamePanel game={game} onReset={onReset} onLoad={onLoad} />
     </>
+  );
+}
+
+function useSyncStatus() {
+  const [, set] = useState(0);
+  useEffect(() => sync.onChange(() => set((n) => n + 1)), []);
+  return sync;
+}
+
+function GamePanel({ game, onReset, onLoad }: { game: GameState; onReset: () => void; onLoad: (g: GameState) => void }) {
+  const s = useSyncStatus();
+  const [confirm, setConfirm] = useState(false);
+  const [code, setCode] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [paste, setPaste] = useState("");
+  const [pasteErr, setPasteErr] = useState<string | null>(null);
+
+  const makeCode = async () => {
+    game.actedAt = game.actedAt ?? game.now;
+    setCode(await packGame(serialize(game)));
+    setCopied(null);
+  };
+  const copy = async (text: string, what: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(what);
+    } catch {
+      setCopied("error");
+    }
+  };
+  const load = async () => {
+    setPasteErr(null);
+    try {
+      const raw = paste.includes("#partida=") ? paste.slice(paste.indexOf("#partida=") + 9) : paste;
+      onLoad(deserialize(await unpackGame(raw)));
+    } catch (e) {
+      setPasteErr(e instanceof Error ? e.message : "Código no válido");
+    }
+  };
+
+  return (
+    <section className="panel">
+      <div className="lbl">Partida</div>
+      <div className="small muted">
+        Empezó el {clock(game.createdAt)} · universo x{game.speed} · se guarda sola en este dispositivo
+        {storage.persistent ? "" : " (este navegador no deja guardar: se perderá al cerrar)"}.
+      </div>
+
+      <div className={`sync-box ${s.status}`}>
+        {s.status === "nube" && (
+          <>
+            <b>Guardada en la nube.</b> Abre este mismo enlace con tu cuenta de Claude en el móvil u otro ordenador y seguirás
+            aquí mismo. {s.lastSync ? <span className="muted">Última sincronización: {clock(s.lastSync)}.</span> : null}
+          </>
+        )}
+        {s.status === "conectando" && <>Conectando con la nube…</>}
+        {s.status === "sin-cuenta" && (
+          <>Sin nube: entra con tu cuenta de Claude para guardar la partida en la nube. Mientras, usa el código de partida.</>
+        )}
+        {s.status === "local" && (
+          <>
+            Esta versión guarda en el navegador. Para seguir en otro dispositivo, pásale la partida con un enlace (abajo), o juega
+            desde el enlace de Claude, que la guarda en la nube.
+          </>
+        )}
+      </div>
+
+      <div className="transfer">
+        <div className="lbl">Pasar la partida a otro dispositivo</div>
+        {!code ? (
+          <button className="btn" onClick={() => void makeCode()}>Crear enlace de partida</button>
+        ) : (
+          <>
+            <div className="row">
+              <button className="btn pri" onClick={() => void copy(transferLink(code), "enlace")}>Copiar enlace</button>
+              <button className="btn ghost" onClick={() => void copy(code, "codigo")}>Copiar código</button>
+              <button className="btn ghost" onClick={() => void makeCode()}>Actualizar</button>
+              {copied === "enlace" && <span className="good small">Enlace copiado</span>}
+              {copied === "codigo" && <span className="good small">Código copiado</span>}
+              {copied === "error" && <span className="bad small">No se pudo copiar: selecciona el código a mano</span>}
+            </div>
+            <textarea readOnly className="export" value={code} onFocus={(e) => e.currentTarget.select()} />
+            <div className="small muted">
+              Ábrelo en el otro dispositivo (mándatelo por WhatsApp o correo). El enlace guarda la partida tal como está ahora: si
+              sigues jugando aquí, crea uno nuevo.
+            </div>
+          </>
+        )}
+      </div>
+
+      <details className="transfer">
+        <summary>Cargar una partida con un código</summary>
+        <textarea className="export" placeholder="Pega aquí el código o el enlace de partida" value={paste} onChange={(e) => setPaste(e.target.value)} />
+        <div className="row">
+          <button className="btn" disabled={!paste.trim()} onClick={() => void load()}>Cargar y sustituir esta partida</button>
+          {pasteErr && <span className="bad small">{pasteErr}</span>}
+        </div>
+      </details>
+
+      {!confirm ? (
+        <button className="btn ghost" onClick={() => setConfirm(true)}>Empezar una partida nueva…</button>
+      ) : (
+        <div className="row">
+          <span className="bad small">Se borrará esta partida{s.status === "nube" ? " (también de la nube)" : ""}.</span>
+          <button className="btn danger" onClick={onReset}>Sí, borrar y empezar</button>
+          <button className="btn ghost" onClick={() => setConfirm(false)}>No</button>
+        </div>
+      )}
+    </section>
   );
 }

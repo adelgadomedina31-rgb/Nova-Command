@@ -78,6 +78,8 @@ React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus
 
 `serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
+**Partida en varios dispositivos.** Dentro de claude.ai (el artefacto), la web guarda además la partida en un documento privado de cada jugador (`data/users/<id>/partida`, capacidades `db` y `user` del artefacto): nadie más puede leerlo. Se sube unos segundos después de cada orden del jugador y al salir, y cada dispositivo escucha el documento: si en otro se dio una orden más reciente (`actedAt`), carga esa copia y el motor la pone al día con el reloj. Fuera de claude.ai (GitHub Pages) no hay servidor, así que la partida se pasa con un enlace `#partida=<código>` (la partida comprimida con gzip en base64url, `web/src/transfer.ts`). Cuando haya servidor (fase 10), la nube pasará a ser un `StorageAdapter` más.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.
