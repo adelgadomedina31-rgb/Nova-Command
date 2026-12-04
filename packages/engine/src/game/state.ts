@@ -221,6 +221,11 @@ export interface GameState {
   explored: string[];
   /** Habitabilidad actual de los cuerpos terraformados ("galaxia:sistema:cuerpo"). */
   terraform: Record<string, number>;
+  /**
+   * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
+   * partida entre dispositivos: gana la copia con la orden más reciente.
+   */
+  actedAt?: number;
 }
 
 export const MAX_REPORTS = 40;
