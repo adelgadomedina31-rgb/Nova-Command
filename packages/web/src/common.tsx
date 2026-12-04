@@ -31,3 +31,28 @@ export function QueueRow(props: { label: string; start: number | null; end: numb
     </div>
   );
 }
+
+/**
+ * Lista de requisitos de algo bloqueado: todos a la vez, con lo que ya
+ * cumples marcado, en vez de solo el primero que falta.
+ */
+export function ReqList({ reqs }: { reqs: { label: string; ok: boolean; have?: number; need?: number }[] }) {
+  const missing = reqs.filter((r) => !r.ok).length;
+  if (reqs.length === 0) return null;
+  return (
+    <div className="reqs">
+      <div className="reqs-head small">
+        🔒 {missing === 1 ? "Falta 1 requisito" : `Faltan ${missing} requisitos`}
+      </div>
+      <ul>
+        {reqs.map((r) => (
+          <li key={r.label} className={r.ok ? "ok" : "no"}>
+            <span className="mark" aria-hidden>{r.ok ? "✓" : "✗"}</span>
+            <span>{r.label}</span>
+            {!r.ok && r.have !== undefined && <span className="have">tienes {r.have}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

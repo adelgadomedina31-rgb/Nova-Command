@@ -15,7 +15,8 @@
  *   un punto cada cierto tiempo y gasta recursos del planeta de origen.
  */
 import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
-import { PLANET_TYPES, bodyKey, findBody, generateSystem, systemKey, type Body, type PlanetType, type StarSystem } from "../data/universe";
+import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
+import { SHIP_CLASSES } from "../data/ships";
 import { emptyBuildings, emptyMilitary, getPlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
 
 const HOUR = 3_600_000;
@@ -147,6 +148,38 @@ export function placementLock(p: Planet, b: BuildingId): string | null {
   return "Solo en lunas";
 }
 
+const SIZE_INDEX: Record<MoonSize, number> = { pequena: 0, mediana: 1, grande: 2 };
+
+/** Tamaño de una luna al ocuparla (la del planeta natal es al menos mediana). */
+export function rollMoonSize(seed: number, p: Pick<Planet, "id" | "coords" | "body">): MoonSize {
+  const s = moonSize(seed, p.coords.galaxy, p.coords.system, p.body);
+  return p.id === "l1" && s === "pequena" ? "mediana" : s;
+}
+
+export const moonSizeOf = (p: Planet): MoonSize => p.size ?? "pequena";
+
+/** Nivel máximo de un edificio en ese asentamiento (Infinity si no tiene tope). */
+export function maxLevelOn(p: Planet, b: BuildingId): number {
+  const caps = BUILDINGS[b].moonMax;
+  if (!caps || p.kind !== "luna") return Infinity;
+  return caps[SIZE_INDEX[moonSizeOf(p)]]!;
+}
+
+/** El dique lunar puede reparar esa nave (nivel 2: cazas y fragatas; nivel 4 en lunas medianas o grandes: destructores y cruceros). */
+export function dockCanRepair(p: Planet, classId: string): boolean {
+  const lvl = p.buildings.dique_lunar ?? 0;
+  const c = SHIP_CLASSES[classId];
+  if (p.kind !== "luna" || !c || c.immobile || lvl < 2) return false;
+  if (c.tags.includes("grande") || c.tags.includes("capital")) return false;
+  if (c.tags.includes("media")) return lvl >= 4 && moonSizeOf(p) !== "pequena";
+  return true; // cazas, fragatas y naves de apoyo
+}
+
+/** Puede recibir flotas: planetas siempre; lunas con dique lunar. */
+export function canHostFleet(p: Planet): boolean {
+  return p.kind === "planeta" || (p.kind === "luna" && (p.buildings.dique_lunar ?? 0) >= 1);
+}
+
 /** Crea el asentamiento al llegar la colonizadora. */
 export function foundSettlement(state: GameState, c: Coords, body: Body, kind: BodyOwnership, at: number): Planet {
   const name = kind === "planeta" ? body.name : kind === "luna" ? body.name : `Puesto ${body.name}`;
@@ -169,6 +202,7 @@ export function foundSettlement(state: GameState, c: Coords, body: Body, kind: B
     queue: [],
     ...emptyMilitary(),
   };
+  if (kind === "luna") p.size = rollMoonSize(state.seed, p);
   refreshFields(p);
   state.planets.push(p);
   pushLog(state, { at, type: "colonia_fundada", planetId: p.id, name: p.name, kind });

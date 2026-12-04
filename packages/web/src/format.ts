@@ -1,6 +1,9 @@
 const nf = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 });
 
 export const num = (x: number) => nf.format(Math.floor(x));
+/** 140.000 → 140 k · 2.500.000 → 2,5 M */
+export const compact = (x: number) =>
+  x >= 1e6 ? `${(x / 1e6).toLocaleString("es-ES", { maximumFractionDigits: 1 })} M` : x >= 1e4 ? `${Math.floor(x / 1000)} k` : nf.format(Math.floor(x));
 export const signed = (x: number) => (x >= 0 ? "+" : "−") + nf.format(Math.abs(Math.round(x)));
 
 /** 3 h 05 min · 42 s · 2 d 4 h */

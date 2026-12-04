@@ -12,7 +12,7 @@
  *   Experimentado; lo demás solo se gana combatiendo.
  */
 import { RESOURCES, type Resources } from "../data/buildings";
-import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, MAGAZINE_PER_LEVEL } from "../data/ammo";
+import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, BASIC_AMMO, MAGAZINE_PER_LEVEL } from "../data/ammo";
 import { AMMO_TYPES } from "../data/damage";
 import { SHIP_CLASSES } from "../data/ships";
 import { PRODUCTION_BY_ID, isAmmoLot } from "../data/production";
@@ -363,8 +363,74 @@ export function processArmyAt(state: GameState, t: number): boolean {
 
 // ───────────────────────────── Munición ─────────────────────────────
 
-/** Capacidad del polvorín del planeta. */
-export const magazineCapacity = (p: Planet) => MAGAZINE_PER_LEVEL * (p.buildings.fabrica_municion ?? 0);
+const siteFactor = (p: Planet) => (p.kind === "luna" ? BASIC_AMMO.moonFactor : 1);
+
+/** Capacidad del polvorín de munición especial (en una luna, la mitad). */
+export const magazineCapacity = (p: Planet) => Math.floor(MAGAZINE_PER_LEVEL * (p.buildings.fabrica_municion ?? 0) * siteFactor(p));
+
+/** Capacidad del depósito de munición básica: la armería de un planeta y lo que añade la fábrica. */
+export function basicStockCapacity(p: Planet): number {
+  const armory = p.kind === "planeta" ? BASIC_AMMO.armory : 0;
+  return Math.floor(armory + BASIC_AMMO.stockPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p));
+}
+
+/** Cargas básicas que se reponen por hora de reloj real (si hay recursos). */
+export function basicRefillPerHour(p: Planet, speed: number): number {
+  const armory = p.kind === "planeta" ? BASIC_AMMO.refillArmory : 0;
+  return (armory + BASIC_AMMO.refillPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p)) * speed;
+}
+
+/**
+ * La armería y la fábrica reponen el depósito básico, pagando cada carga.
+ * Con el depósito lleno (o sin recursos) no hacen nada.
+ */
+export function refillBasicAmmo(p: Planet, hours: number, speed: number) {
+  if (p.ammoAuto === false || hours <= 0) return;
+  const cap = basicStockCapacity(p);
+  const stock = p.ammoStock ?? 0;
+  if (stock >= cap) return;
+  let n = Math.min(cap - stock, basicRefillPerHour(p, speed) * hours);
+  for (const r of RESOURCES) if (BASIC_AMMO.cost[r] > 0) n = Math.min(n, p.resources[r] / BASIC_AMMO.cost[r]);
+  if (n <= 0) return;
+  for (const r of RESOURCES) p.resources[r] -= BASIC_AMMO.cost[r] * n;
+  p.ammoStock = stock + n;
+}
+
+export function setAmmoAuto(state: GameState, planetId: string, on: boolean): boolean {
+  getPlanet(state, planetId).ammoAuto = on;
+  return true;
+}
+
+/** Disparos de cañón por ronda de una nave (cuánta munición mueve). */
+export const kineticShotsPerRound = (classId: string) =>
+  SHIP_CLASSES[classId]?.weapons.filter((w) => w.type === "cinetico" && !w.round1Only).reduce((a, w) => a + w.shots, 0) ?? 0;
+
+/** Cargas que caben en las naves (dos batallas completas de cañón). */
+export function fleetAmmoCapacity(ships: Record<string, number>, damaged: { id: string }[] = []): number {
+  let n = 0;
+  for (const [id, k] of Object.entries(ships)) n += k * kineticShotsPerRound(id) * BASIC_AMMO.perShotSlot;
+  for (const d of damaged) n += kineticShotsPerRound(d.id) * BASIC_AMMO.perShotSlot;
+  return n;
+}
+
+/**
+ * Qué munición usan los cañones de una flota en una batalla: la especial si
+ * lleva, la básica si no, y a ráfagas cortas (menos daño) si va casi vacía.
+ */
+export function battleAmmoType(capacity: number, basic: number, special: number, specialType?: string): string {
+  if (capacity <= 0) return "estandar";
+  if (special > 0 && specialType) return specialType;
+  const half = capacity / 2; // una batalla completa
+  if (basic >= half * 0.4) return "estandar";
+  return basic > 0 ? "escasa" : "agotada";
+}
+
+/** Gasta la munición de una batalla: primero la especial, luego la básica. */
+export function spendAmmo(shots: number, basic: number, special: number): { basic: number; special: number; usedBasic: number; usedSpecial: number } {
+  const usedSpecial = Math.min(special, shots);
+  const usedBasic = Math.min(basic, shots - usedSpecial);
+  return { basic: basic - usedBasic, special: special - usedSpecial, usedBasic, usedSpecial };
+}
 
 /** Cargas guardadas más las que están en cola. */
 export function ammoStored(p: Planet, withQueue = false): number {

@@ -69,6 +69,11 @@ export interface ShipClass {
   variant?: { name: string; emphasis: string; changes: string };
   /** Defensas: dónde se instala. */
   section?: "planetaria" | "orbital" | "espacial";
+  /**
+   * Nave minera: mena que extrae por hora (a x1) y bodega de mena. Lleva
+   * torretas contra cazas, pero cuenta como nave de apoyo en la flota.
+   */
+  mining?: { rate: number; hold: number };
 }
 
 const ship = (s: ShipClass) => s;
@@ -169,6 +174,21 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     id: "terraformadora", name: "Nave terraformadora", tags: ["apoyo"], sizePoints: 0, signature: 7,
     hull: 4000, shield: 150, shieldType: "deflector", speed: 2000,
     weapons: [], cost: { ferrita: 20000, silicio: 30000, helio3: 15000 }, supplyDays: 60, combatant: false, cargo: 0, fuel: 150,
+  }),
+  // Minería espacial: extraen mena de cuerpos sin colonizarlos.
+  nave_minera: ship({
+    id: "nave_minera", name: "Nave minera", tags: ["apoyo", "ligera"], sizePoints: 0.5, signature: 4,
+    hull: 900, shield: 40, shieldType: "deflector", speed: 6000,
+    weapons: [{ name: "Torreta defensiva", damage: 14, shots: 3, type: "cinetico", prefers: ["caza"] }],
+    cost: { ferrita: 6000, silicio: 3000, helio3: 500 }, supplyDays: 10, combatant: true, cargo: 0, fuel: 30,
+    mining: { rate: 1500, hold: 5000 },
+  }),
+  barcaza_minera: ship({
+    id: "barcaza_minera", name: "Barcaza minera", tags: ["apoyo", "media"], sizePoints: 1.5, signature: 9,
+    hull: 4000, shield: 150, shieldType: "reactivo", speed: 4000,
+    weapons: [{ name: "Torretas defensivas", damage: 18, shots: 6, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } }],
+    cost: { ferrita: 30000, silicio: 15000, helio3: 4000 }, supplyDays: 20, combatant: true, cargo: 0, fuel: 110, drive: "fusion",
+    mining: { rate: 6000, hold: 25000 },
   }),
   // Satélite solar (astillero pequeño): da energía, no sale del planeta y no combate.
   // Está expuesto en órbita: cada ataque al planeta destruye una parte, aunque ganes.

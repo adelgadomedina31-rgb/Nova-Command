@@ -30,7 +30,9 @@ export type BuildingId =
   // Fase 4.
   | "academia"
   | "fabrica_municion"
-  | "astillero_orbital";
+  | "astillero_orbital"
+  // Lunas: atraque, reabastecimiento y reparación.
+  | "dique_lunar";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -62,6 +64,8 @@ export interface BuildingDef {
   fields?: number;
   /** Dónde se puede construir (por defecto, solo en planetas). */
   onlyOn?: BodyOwnership[];
+  /** Nivel máximo en una luna según su tamaño (pequeña, mediana, grande). */
+  moonMax?: [number, number, number];
   /** Texto corto para la interfaz. */
   description: string;
 }
@@ -186,13 +190,20 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     baseCost: { ferrita: 1500, silicio: 800, helio3: 400 }, costGrowth: 2, energyUse: 12,
     requires: { centro_defensa: 1 }, requiresTech: { quimica_municion: 1 },
     onlyOn: EVERYWHERE,
-    description: "Fabrica munición especial para cañones y la guarda en su polvorín (2.000 cargas por nivel). La estándar es gratis e ilimitada.",
+    moonMax: [2, 4, 6],
+    description: "Repone sola el depósito de munición básica (las flotas cargan de ahí al salir) y fabrica munición especial en su propia cola. En una luna es más pequeña: la mitad de depósito.",
   }),
   astillero_orbital: def({
     id: "astillero_orbital", name: "Astillero orbital", kind: "industria",
     baseCost: { ferrita: 40000, silicio: 25000, helio3: 10000 }, costGrowth: 2, energyUse: 40,
     requires: { astillero_mediano: 8 }, requiresTech: { materiales_compuestos: 4 },
     description: "Dique en órbita para naves grandes: cruceros de batalla, acorazados y bombarderos de línea.",
+  }),
+  dique_lunar: def({
+    id: "dique_lunar", name: "Dique lunar", kind: "industria",
+    baseCost: { ferrita: 5000, silicio: 3000, helio3: 1000 }, costGrowth: 2, energyUse: 8,
+    requires: { base_lunar: 1 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
+    description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar helio-3 y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. No fabrica naves.",
   }),
 };
 
