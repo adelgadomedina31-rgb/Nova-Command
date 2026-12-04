@@ -4,7 +4,7 @@ import {
   cancelLastResearch, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, officerRank, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
@@ -14,12 +14,13 @@ import { CostLine, QueueRow, type Act } from "./common";
 import { FleetView, Movements, ProductionQueues, RaidBanner, ReportsView, ShipyardView } from "./military";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { BUILDING_ART, BUILDING_RES, ResIcon } from "./res";
+import { AcademyQueue, AcademyView, unitName } from "./army";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
 const storage = new BrowserStorage();
 
-type Tab = "planeta" | "investigacion" | "astillero" | "flotas" | "galaxia" | "movimientos" | "informes" | "registro";
+type Tab = "planeta" | "investigacion" | "astillero" | "academia" | "flotas" | "galaxia" | "movimientos" | "informes" | "registro";
 
 const sync = new GameSync();
 let bootSeq = 0;
@@ -295,6 +296,9 @@ function Game(props: {
           <button className={tab === "astillero" ? "on" : ""} onClick={() => setTab("astillero")}>
             Astillero{Object.values(planet.production).some((q) => q.length > 0) && <span className="dot" />}
           </button>
+          <button className={tab === "academia" ? "on" : ""} onClick={() => setTab("academia")}>
+            Academia{planet.academy.length > 0 && <span className="dot" />}
+          </button>
           <button className={tab === "flotas" ? "on" : ""} onClick={() => setTab("flotas")}>
             Flotas{g.raids.length > 0 ? <span className="dot bad-dot" /> : g.missions.length > 0 && <span className="dot" />}
           </button>
@@ -341,6 +345,7 @@ function Game(props: {
           {tab === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
           {tab === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
           {tab === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
+          {tab === "academia" && <AcademyView game={g} planet={planet} act={act} />}
           {tab === "flotas" && <FleetView game={g} planet={planet} act={act} />}
           {tab === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
           {tab === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
@@ -350,6 +355,7 @@ function Game(props: {
         <aside className="side">
           {tab !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
           <ProductionQueues game={g} planet={planet} act={act} />
+          <AcademyQueue game={g} planet={planet} act={act} />
           <BuildQueue game={g} planet={planet} act={act} />
           <ResearchQueue game={g} act={act} />
         </aside>
@@ -469,17 +475,17 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
   {
-    id: "industria", label: "Industria", buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "base_lunar"],
-    soon: [{ name: "Destructores y cruceros", phase: 4, text: "Saldrán del Astillero mediano" }],
+    id: "industria", label: "Industria",
+    buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar"],
+    soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
   { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3"] },
   {
-    id: "ciencia", label: "Ciencia", buildings: ["laboratorio"],
-    soon: [{ name: "Academia espacial", phase: 4, text: "Pilotos y oficiales" }],
+    id: "ciencia", label: "Ciencia", buildings: ["laboratorio", "academia"],
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa"],
-    soon: [{ name: "Defensas pesadas", phase: 4, text: "Cañones de riel y escudo planetario" }],
+    soon: [{ name: "Interferencia y minas inteligentes", phase: 7, text: "Niebla, Espejismo y Telaraña, con la guerra electrónica" }],
   },
 ];
 
@@ -579,7 +585,10 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
   if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
   if (id === "astillero_pequeno") return `Naves más rápidas · más puestos de flota · ${en()} energía`;
-  if (id === "astillero_mediano") return `Terraformadoras (y en la fase 4, destructores y cruceros) · ${en()} energía`;
+  if (id === "astillero_mediano") return `Cruceros y terraformadoras · más puestos de flota · ${en()} energía`;
+  if (id === "astillero_orbital") return `Cruceros de batalla, acorazados y bombarderos · ${en()} energía`;
+  if (id === "academia") return `${lvl + 1} oficiales · cursos hasta nivel ${Math.min(4, Math.floor((lvl + 1) / 2))} · ${en()} energía`;
+  if (id === "fabrica_municion") return `Polvorín de ${num(2000 * (lvl + 1))} cargas · más tipos · ${en()} energía`;
   if (id === "base_lunar") return `+3 casillas en la luna (${1 + 3 * (lvl + 1)} en total)`;
   if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
@@ -686,6 +695,7 @@ function ResearchQueue({ game, act }: { game: GameState; act: Act }) {
 
 const BRANCHES: TechBranch[] = [
   "Química y energía", "Industria", "Estructura y materiales", "Armas", "Escudos", "Sensores y guerra electrónica", "Propulsión",
+  "Doctrina y mando",
 ];
 
 function ResearchView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
@@ -768,8 +778,8 @@ function describe(e: GameEvent): string {
       return `Investigación completada: ${TECHS[e.tech].name} ${e.level}`;
     case "produccion_terminada":
       return e.repair
-        ? `Reparadas: ${e.count} × ${SHIP_CLASSES[e.unitId]?.name ?? e.unitId}`
-        : `Fabricadas: ${e.count} × ${SHIP_CLASSES[e.unitId]?.name ?? e.unitId}`;
+        ? `Reparadas: ${e.count} × ${unitName(e.unitId)}`
+        : `Fabricadas: ${e.count} × ${unitName(e.unitId)}`;
     case "batalla":
       return `${e.title}: ${{ victoria: "victoria", derrota: "derrota", empate: "empate", informe: "informe" }[e.outcome]}`;
     case "informe":
@@ -784,6 +794,14 @@ function describe(e: GameEvent): string {
       return e.kind === "luna" ? `Luna ocupada: ${e.name}` : `${SETTLEMENT_NAMES[e.kind]} fundado${e.kind === "puesto" ? "" : "a"}: ${e.name}`;
     case "yacimiento_agotado":
       return "Un puesto avanzado agotó su yacimiento: sus minas ya no producen";
+    case "oficial_asciende":
+      return `${e.name} sube a nivel ${e.level} (${officerRank(e.level)})`;
+    case "oficial_caido":
+      return `${e.name} ${e.captured ? "fue capturado" : "cayó en combate"} con toda su flota`;
+    case "academia_terminada":
+      return `Academia: ${e.what} terminado`;
+    case "tripulacion_sube":
+      return `La tripulación de ${unitName(e.classId)} ya es ${PILOT_RANKS[e.level] ?? e.level}`;
   }
 }
 

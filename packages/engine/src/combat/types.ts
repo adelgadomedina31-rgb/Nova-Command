@@ -29,8 +29,11 @@ export interface FleetInput {
 export interface SideInput {
   name: string;
   fleets: FleetInput[];
-  /** Bonos de investigación: daño extra por tipo (0.06 = +6 %) y escudo extra. */
-  bonus?: { damage?: Partial<Record<DamageType, number>>; shield?: number };
+  /**
+   * Bonos de investigación: daño extra por tipo (0.06 = +6 %), escudo extra,
+   * casco extra y daño extra contra defensas (bombardeo orbital).
+   */
+  bonus?: { damage?: Partial<Record<DamageType, number>>; shield?: number; hull?: number; vsDefense?: number };
 }
 
 export interface BattleInput {

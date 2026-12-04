@@ -7,7 +7,7 @@
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { systemKey } from "../data/universe";
-import { SCHEMA_VERSION, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -92,6 +92,19 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     planets.push(homeMoon(raw.seed as number, home, raw.now as number) as unknown as (typeof planets)[number]);
     const explored = [systemKey(home.coords.galaxy, home.coords.system)];
     return { ...raw, schemaVersion: 5, planets, research: { ...emptyResearch(), ...(raw.research as Raw) }, explored, terraform: {} };
+  },
+  // v5 → v6 (fase 4): tripulaciones, munición, academia, astillero orbital, oficiales y tecnologías nuevas.
+  5: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => ({
+      crews: {},
+      ammo: {},
+      defenseAmmo: "estandar",
+      academy: [],
+      ...p,
+      buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+      production: { ...emptyProduction(), ...(p.production as Raw) },
+    }));
+    return { ...raw, schemaVersion: 6, planets, research: { ...emptyResearch(), ...(raw.research as Raw) }, officers: [] };
   },
 };
 

@@ -3,17 +3,21 @@
  * (documento: "Requisitos de las naves de combate", "Naves civiles" y
  * "Defensa planetaria y lunas"). Las naves mayores llegan en la fase 4.
  */
-import type { BuildingId } from "./buildings";
+import type { BuildingId, Resources } from "./buildings";
 import type { TechId } from "./research";
+import { AMMO_RECIPES } from "./ammo";
+import { SHIP_CLASSES, VARIANTS } from "./ships";
 
-export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "centro_defensa";
-export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "centro_defensa"];
+export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "astillero_orbital" | "centro_defensa" | "fabrica_municion";
+export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "centro_defensa", "fabrica_municion"];
 
 export const FACILITY_NAMES: Record<FacilityId, string> = {
   hangar: "Hangar de cazas",
   astillero_pequeno: "Astillero pequeño",
   astillero_mediano: "Astillero mediano",
+  astillero_orbital: "Astillero orbital",
   centro_defensa: "Centro de defensa",
+  fabrica_municion: "Fábrica de munición",
 };
 
 export interface ProductionDef {
@@ -25,6 +29,8 @@ export interface ProductionDef {
   tech: Partial<Record<TechId, number>>;
   /** Papel en una frase, para la interfaz. */
   role: string;
+  /** Como mucho estas unidades por planeta (escudos planetarios, Supernova). */
+  maxPerPlanet?: number;
 }
 
 export const PRODUCTION: ProductionDef[] = [
@@ -42,12 +48,73 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "centinela", facility: "centro_defensa", level: 1, tech: { balistica: 1 }, role: "Cañón barato; absorbe disparos." },
   { id: "enjambre", facility: "centro_defensa", level: 2, tech: { balistica: 3 }, role: "Antiaérea con disparo encadenado contra cazas." },
   { id: "avispa", facility: "centro_defensa", level: 3, tech: { coheteria: 2 }, role: "Salvas de misiles contra fragatas." },
+
+  // ── Fase 4: naves de línea (documento: "Requisitos de las naves de combate") ──
+  { id: "destructor", facility: "astillero_pequeno", level: 5, tech: { ingenieria_estructural: 4, materiales_compuestos: 1, laseres: 2, escudos: 3, motor_fusion: 1 }, role: "Láseres contra fragatas y antiaérea. El primer barco de verdad." },
+  { id: "crucero", facility: "astillero_mediano", level: 1, tech: { ingenieria_estructural: 5, materiales_compuestos: 3, laseres: 4, escudos: 4, motor_fusion: 3 }, role: "Centurión: equilibrado, el más barato de su clase. Láser pesado y misiles." },
+  { id: "crucero_pesado", facility: "astillero_mediano", level: 4, tech: { materiales_compuestos: 5, canones_riel: 3, escudos: 5, motor_fusion: 4 }, role: "Cañones de riel de largo alcance contra cruceros y naves grandes." },
+  { id: "crucero_batalla", facility: "astillero_orbital", level: 1, tech: { aleaciones_avanzadas: 3, materiales_compuestos: 6, canones_riel: 5, escudos: 7, impulso_plasma: 2 }, role: "Gladiador: riel pesado con disparo encadenado contra naves medianas. El más fiable." },
+  { id: "bombardero_linea", facility: "astillero_orbital", level: 2, tech: { bombardeo_orbital: 3, aleaciones_avanzadas: 2, escudos: 6 }, role: "Bombas orbitales: destroza defensas, apenas daña naves. Necesita escolta." },
+  { id: "acorazado", facility: "astillero_orbital", level: 4, tech: { aleaciones_avanzadas: 5, materiales_compuestos: 8, plasma: 4, coheteria: 6, escudos: 8, impulso_plasma: 4, energia_fusion: 6 }, role: "Plasma pesado y antiaérea. La columna de una flota." },
+
+  // ── Fase 4: todas las defensas (documento: "Defensa planetaria y lunas") ──
+  { id: "bastion", facility: "centro_defensa", level: 4, tech: { balistica: 4 }, role: "Cañón de uso general." },
+  { id: "abrojo", facility: "centro_defensa", level: 4, tech: { coheteria: 3 }, role: "Minas de contacto: dañan a la llegada (solo en la ronda 1)." },
+  { id: "egida", facility: "centro_defensa", level: 4, tech: { escudos: 3 }, role: "Escudo planetario pequeño: un blanco enorme que aguanta muchos disparos. Uno por planeta.", maxPerPlanet: 1 },
+  { id: "lanza", facility: "centro_defensa", level: 3, tech: { laseres: 2 }, role: "Láser básico, barato en energía." },
+  { id: "granizo", facility: "centro_defensa", level: 5, tech: { coheteria: 4, electronica: 3 }, role: "Muchos micromisiles contra enjambres de cazas." },
+  { id: "aurora", facility: "centro_defensa", level: 6, tech: { laseres: 5 }, role: "Láser de pulso: muchos disparos contra naves ligeras y medianas." },
+  { id: "halcon", facility: "centro_defensa", level: 7, tech: { coheteria: 5 }, role: "Misiles contra fragatas, destructores y cruceros." },
+  { id: "tormenta_acero", facility: "centro_defensa", level: 8, tech: { balistica: 6, electronica: 4 }, role: "Antiaérea pesada: barre escuadrones y cazas-bombarderos." },
+  { id: "ballesta", facility: "centro_defensa", level: 8, tech: { canones_riel: 3 }, role: "Riel de largo alcance: apunta mejor que nadie." },
+  { id: "relampago", facility: "centro_defensa", level: 8, tech: { ionica: 3 }, role: "Iónico: derriba escudos." },
+  { id: "martillo", facility: "centro_defensa", level: 9, tech: { balistica: 7, materiales_compuestos: 4 }, role: "Cañón pesado contra cruceros y acorazados." },
+  { id: "alabarda", facility: "centro_defensa", level: 10, tech: { laseres: 8, energia_fusion: 4 }, role: "Láser pesado contra naves medianas y grandes." },
+  { id: "condor", facility: "centro_defensa", level: 11, tech: { coheteria: 8, quimica_municion: 5 }, role: "Misiles pesados contra cruceros de batalla y acorazados." },
+  { id: "tridente", facility: "centro_defensa", level: 13, tech: { canones_riel: 7 }, role: "Riel pesado de largo alcance contra naves grandes." },
+  { id: "fragua", facility: "centro_defensa", level: 13, tech: { plasma: 3 }, role: "Plasma: daño muy alto." },
+  { id: "baluarte", facility: "centro_defensa", level: 13, tech: { escudos: 8 }, role: "Gran escudo planetario: mucho más resistente que la Égida. Uno por planeta.", maxPerPlanet: 1 },
+  { id: "leviatan", facility: "centro_defensa", level: 14, tech: { torpedos: 5 }, role: "Torpedos contra acorazados." },
+  { id: "tempestad", facility: "centro_defensa", level: 14, tech: { ionica: 6 }, role: "Iónico pesado: derriba escudos de naves grandes." },
+  { id: "volcan", facility: "centro_defensa", level: 17, tech: { plasma: 6 }, role: "La defensa más fuerte de un planeta normal." },
+  { id: "kraken", facility: "centro_defensa", level: 19, tech: { torpedos: 8 }, role: "Torpedos capitales contra naves capitales; muy lenta." },
+  { id: "supernova", facility: "centro_defensa", level: 21, tech: { plasma: 10, energia_fusion: 10 }, role: "Plasma capital. Una por planeta o luna.", maxPerPlanet: 1 },
 ];
+
+/**
+ * Tecnología de énfasis de cada variante: pide un nivel más que la base
+ * (documento: "Variantes de las naves de línea").
+ */
+const VARIANT_TECH: Record<string, TechId> = {
+  fragata_lince: "balistica", fragata_muralla: "ingenieria_estructural", fragata_zorro: "sensores",
+  destructor_lebrel: "laseres", destructor_daga: "laseres", destructor_broquel: "escudos",
+  crucero_vigia: "electronica", crucero_paladin: "materiales_compuestos",
+  crucero_pesado_pretor: "canones_riel", crucero_pesado_templario: "materiales_compuestos", crucero_pesado_hostigador: "coheteria",
+  crucero_batalla_corsario: "canones_riel", crucero_batalla_vendaval: "coheteria",
+  acorazado_ciudadela: "aleaciones_avanzadas", acorazado_atronador: "plasma", acorazado_heraldo: "plasma",
+  bombardero_linea_ariete: "bombardeo_orbital", bombardero_linea_yunque: "aleaciones_avanzadas",
+  bombardero_linea_guardian: "balistica", bombardero_linea_saeta: "impulso_plasma",
+};
+
+for (const [baseId, specs] of Object.entries(VARIANTS)) {
+  const base = PRODUCTION.find((p) => p.id === baseId)!;
+  for (const v of specs) {
+    const t = VARIANT_TECH[v.id]!;
+    const tech = { ...base.tech, [t]: (base.tech[t] ?? 0) + 1 };
+    PRODUCTION.push({ id: v.id, facility: base.facility, level: base.level, tech, role: `${v.emphasis}: ${v.changes}.` });
+  }
+}
+
+// Munición: lotes de la Fábrica de munición.
+for (const r of AMMO_RECIPES) PRODUCTION.push({ id: r.lotId, facility: "fabrica_municion", level: r.factory, tech: r.tech, role: r.role });
+
+/** Es un lote de munición (no una nave ni una defensa). */
+export const isAmmoLot = (id: string) => PRODUCTION_BY_ID[id]?.facility === "fabrica_municion";
 
 export const PRODUCTION_BY_ID: Record<string, ProductionDef> = Object.fromEntries(PRODUCTION.map((p) => [p.id, p]));
 
-/** Naves que se pueden tener en un planeta (todas menos las defensas). */
-export const SHIP_IDS = PRODUCTION.filter((p) => p.facility !== "centro_defensa").map((p) => p.id);
+/** Naves que se pueden tener en un planeta (todas menos las defensas y la munición). */
+export const SHIP_IDS = PRODUCTION.filter((p) => p.facility !== "centro_defensa" && p.facility !== "fabrica_municion").map((p) => p.id);
 export const DEFENSE_IDS = PRODUCTION.filter((p) => p.facility === "centro_defensa").map((p) => p.id);
 
 /** Horas por unidad: (Fe + Si) / (2500 · (1 + nivel de la instalación)), como en OGame. */
@@ -67,6 +134,15 @@ export const SATELLITE_LOSSES = {
   empate: { min: 0.2, max: 0.35 },
   derrota: { min: 0.3, max: 0.5 },
 } as const;
+
+/** Coste de una unidad de la cola (nave, defensa o lote de munición). */
+export function unitBaseCost(id: string): Resources {
+  const c = SHIP_CLASSES[id]?.cost;
+  if (c) return c;
+  const r = AMMO_RECIPES.find((x) => x.lotId === id);
+  if (!r) throw new Error(`Unidad desconocida: ${id}`);
+  return r.cost;
+}
 
 /** Edificio de cada instalación (son el mismo id). */
 export const facilityBuilding = (f: FacilityId): BuildingId => f;

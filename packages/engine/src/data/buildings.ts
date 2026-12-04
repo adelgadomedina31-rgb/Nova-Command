@@ -1,7 +1,7 @@
 import type { TechId } from "./research";
 /**
- * Edificios de las fases 0 a 2. El resto de edificios del documento
- * (astilleros mayores, academia, centrales avanzadas…) se añaden en sus fases. Fórmulas de OGame; se ajustan con
+ * Edificios de las fases 0 a 4. El resto de edificios del documento
+ * (astillero capital, refinerías, centrales avanzadas…) se añaden en sus fases. Fórmulas de OGame; se ajustan con
  * `npm run sim:economia`.
  */
 export type ResourceId = "ferrita" | "silicio" | "helio3";
@@ -26,7 +26,11 @@ export type BuildingId =
   | "astillero_pequeno"
   | "centro_defensa"
   | "astillero_mediano"
-  | "base_lunar";
+  | "base_lunar"
+  // Fase 4.
+  | "academia"
+  | "fabrica_municion"
+  | "astillero_orbital";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -162,13 +166,33 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     id: "astillero_mediano", name: "Astillero mediano", kind: "industria",
     baseCost: { ferrita: 6000, silicio: 4000, helio3: 1500 }, costGrowth: 2, energyUse: 25,
     requires: { astillero_pequeno: 4 }, requiresTech: { ingenieria_estructural: 3 },
-    description: "En la fase 3 fabrica la nave terraformadora. Destructores y cruceros llegan en la fase 4.",
+    description: "Cruceros, cruceros pesados y sus variantes, y la nave terraformadora.",
   }),
   base_lunar: def({
     id: "base_lunar", name: "Base lunar", kind: "industria",
     baseCost: { ferrita: 4000, silicio: 8000, helio3: 4000 }, costGrowth: 2,
     onlyOn: ["luna"],
     description: "Da a la luna 3 casillas por nivel (ocupa 1). Sin ella la luna solo tiene 1 casilla.",
+  }),
+  // Fase 4: ejército con calidad.
+  academia: def({
+    id: "academia", name: "Academia espacial", kind: "ciencia",
+    baseCost: { ferrita: 1000, silicio: 2000, helio3: 500 }, costGrowth: 2, energyUse: 15,
+    requires: { laboratorio: 2, hangar: 1 },
+    description: "Forma oficiales que mandan las flotas y entrena tripulaciones. Cada nivel: un oficial más; entrena oficiales hasta el nivel de academia ÷ 2 (máx. 4) y pilotos hasta Experimentado.",
+  }),
+  fabrica_municion: def({
+    id: "fabrica_municion", name: "Fábrica de munición", kind: "industria",
+    baseCost: { ferrita: 1500, silicio: 800, helio3: 400 }, costGrowth: 2, energyUse: 12,
+    requires: { centro_defensa: 1 }, requiresTech: { quimica_municion: 1 },
+    onlyOn: EVERYWHERE,
+    description: "Fabrica munición especial para cañones y la guarda en su polvorín (2.000 cargas por nivel). La estándar es gratis e ilimitada.",
+  }),
+  astillero_orbital: def({
+    id: "astillero_orbital", name: "Astillero orbital", kind: "industria",
+    baseCost: { ferrita: 40000, silicio: 25000, helio3: 10000 }, costGrowth: 2, energyUse: 40,
+    requires: { astillero_mediano: 8 }, requiresTech: { materiales_compuestos: 4 },
+    description: "Dique en órbita para naves grandes: cruceros de batalla, acorazados y bombarderos de línea.",
   }),
 };
 

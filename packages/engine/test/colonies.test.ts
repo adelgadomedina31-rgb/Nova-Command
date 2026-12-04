@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  SCHEMA_VERSION,
   COLONIES, GALAXIES, SYSTEMS_PER_GALAXY, advance, colonyCheck, colonyLimit, createGame, deserialize, fieldsFor, generateSystem,
   getPlanet, habitability, isExplored, outpostCheck, placementLock, planMission, productionRates, regionSystems, runCampaignBot,
   sendMission, systemAt, terraformCheck, type GameState,
@@ -217,7 +218,7 @@ describe("guardado y campaña", () => {
     delete raw.explored;
     delete raw.terraform;
     const v5 = deserialize(JSON.stringify(raw));
-    expect(v5.schemaVersion).toBe(5);
+    expect(v5.schemaVersion).toBe(SCHEMA_VERSION);
     expect(v5.planets).toHaveLength(2);
     expect(v5.planets[1]!.kind).toBe("luna");
     expect(v5.planets[0]!.production.astillero_mediano).toEqual([]);

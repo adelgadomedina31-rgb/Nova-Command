@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  SCHEMA_VERSION,
   PIRATES, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
@@ -282,7 +283,7 @@ describe("guardado y campaña", () => {
     for (const p of raw.planets) for (const k of ["ships", "damaged", "defenses", "production", "debris"]) delete p[k];
     delete raw.planets[0].buildings.hangar;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.schemaVersion).toBe(5);
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION);
     expect(back.nests).toHaveLength(3);
     expect(back.planets[0]!.buildings.hangar).toBe(0);
     expect(back.planets[0]!.production.hangar).toEqual([]);

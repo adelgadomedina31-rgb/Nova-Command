@@ -25,6 +25,8 @@
 | `game/state.ts` | Estado de la partida e inicio igual para todos. |
 | `game/economy.ts` | Producción, energía, almacenes, casillas, colas de construcción e investigación, y `advance`. |
 | `game/fleet.ts` | Fabricación y reparación, límites de flota, misiones con viaje y combustible, nidos piratas, incursiones e informes. |
+| `game/army.ts` | Fase 4: oficiales y academia, tripulaciones con experiencia, entrenamiento y munición especial. |
+| `data/ammo.ts` | Lotes de munición especial: requisitos, coste y capacidad del polvorín. |
 | `game/colonies.ts` | Colonias, puestos avanzados, lunas y terraformación: comprobaciones, casillas y fundación. |
 | `game/save.ts` | Guardado con versión de formato, migraciones y adaptadores de almacenamiento. |
 | `ai/economyBot.ts` | Bot que juega la economía sin pantallas. |
@@ -76,9 +78,19 @@ React + Vite, sin lógica de juego propia: lee el estado del motor y llama a sus
 
 ## Guardado
 
-`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
+`serialize` / `deserialize` convierten la partida a JSON con `schemaVersion`. Cada cambio de formato sube la versión y añade una migración. Dónde se guarda lo decide un `StorageAdapter`: `MemoryStorage` en las pruebas y `BrowserStorage` (localStorage) en el navegador; el almacenamiento nativo de la app llegará con Capacitor. La versión 2 del formato (fase 1) añade créditos, investigación y casillas; la 3 (fase 2) añade naves, defensas, misiones, nidos, incursiones e informes; la 4 quita el yacimiento fósil y pasa la partida a la velocidad del universo; la 5 (fase 3) añade el tipo de asentamiento, la luna natal, los sistemas explorados y la terraformación; la 6 (fase 4), tripulaciones, munición, cola de la academia, astillero orbital y oficiales. Las partidas antiguas se migran solas. `loadGame` pone la partida al día con la hora actual.
 
 **Partida en varios dispositivos.** Dentro de claude.ai (el artefacto), la web guarda además la partida en un documento privado de cada jugador (`data/users/<id>/partida`, capacidades `db` y `user` del artefacto): nadie más puede leerlo. Se sube unos segundos después de cada orden del jugador y al salir, y cada dispositivo escucha el documento: si en otro se dio una orden más reciente (`actedAt`), carga esa copia y el motor la pone al día con el reloj. Fuera de claude.ai (GitHub Pages) no hay servidor, así que la partida se pasa con un enlace `#partida=<código>` (la partida comprimida con gzip en base64url, `web/src/transfer.ts`). Cuando haya servidor (fase 10), la nube pasará a ser un `StorageAdapter` más.
+
+## Ejército con calidad (fase 4)
+
+- **Oficiales.** Se forman en la Academia espacial (uno por nivel de la mejor academia). Nivel 1 a 10 con 6 estrellas; su nivel con fracción es Nc en el combate. Los cursos llegan hasta academia ÷ 2 (máx. 4); más arriba, solo combatiendo. El mejor oficial libre de un planeta manda su guarnición. Si cae toda su flota, hay un 50 % de que se pierda.
+- **Tripulaciones.** XP total por clase de nave y planeta (`Planet.crews`). Cada batalla da `1500 · clamp(puntos enemigos / propios, 0,25, 4)` por 1 (victoria), 0,6 (empate) o 0,35 (derrota) a las clases que sobreviven y al oficial. Cada nave nueva diluye la XP del grupo; sin naves vuelve a 0. La academia entrena hasta Experimentado.
+- **Munición.** Lotes de 50 cargas en la Fábrica de munición; el polvorín guarda 2.000 por nivel. Una flota gasta 1 carga por punto de tamaño de las naves con cañones (los cazas, 1 por cada 10); se carga al salir y vuelve si no combate. Sin bastante, se usa la estándar.
+- **Naves y defensas.** Destructor, crucero, crucero pesado, crucero de batalla, acorazado y bombardero de línea, con 20 variantes (un nivel más en su tecnología de énfasis, +10 % de coste). 21 defensas nuevas; Égida, Baluarte y Supernova, una por planeta. Las armas pueden tener multiplicadores por etiqueta del objetivo (`vsTags`) y las minas solo disparan en la ronda 1.
+- **Límites de flota** por hitos de astillero; los grandes piden Logística de flota.
+
+Queda para más adelante: intercepción y defensa por capas (zonas del sistema), interferencia y minas inteligentes (con la guerra electrónica), suministros de campaña.
 
 ## Próximas fases
 

@@ -1,0 +1,412 @@
+/**
+ * Ejército con calidad (fase 4): oficiales de la Academia espacial,
+ * tripulaciones con estrellas, entrenamiento y munición especial.
+ *
+ * - Los oficiales tienen nivel 1 a 10 con 6 estrellas por nivel (misma curva
+ *   que los pilotos). Mandan la flota en la que van: su nivel es Nc en las
+ *   fórmulas de combate (bono de daño, límite de mando, moral, retirada).
+ * - Cada clase de nave de un planeta tiene una tripulación con experiencia
+ *   (nivel 0 Recluta a 5 As). Sube con batallas y, hasta Experimentado, con la
+ *   academia. Las naves nuevas la diluyen y, si se pierden todas, vuelve a 0.
+ * - La academia entrena oficiales hasta su nivel ÷ 2 (máx. 4) y pilotos hasta
+ *   Experimentado; lo demás solo se gana combatiendo.
+ */
+import { RESOURCES, type Resources } from "../data/buildings";
+import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, MAGAZINE_PER_LEVEL } from "../data/ammo";
+import { AMMO_TYPES } from "../data/damage";
+import { SHIP_CLASSES } from "../data/ships";
+import { PRODUCTION_BY_ID, isAmmoLot } from "../data/production";
+import { TECHS, type TechId } from "../data/research";
+import { OFFICER_MAX_LEVEL, PILOT_MAX_LEVEL, PILOT_RANKS, academyCap, addXp, effectiveLevel, officerRank, xpForLevel, type Experience } from "../experience";
+import { createRng } from "../rng";
+import { getPlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
+
+const HOUR = 3_600_000;
+
+export type ArmyCheck<T = undefined> = ({ ok: true } & (T extends undefined ? object : { value: T })) | { ok: false; reason: string };
+
+// ───────────────────────────── Experiencia ─────────────────────────────
+
+/** XP total para llegar al nivel `level` (0 estrellas). */
+export function xpToReach(level: number): number {
+  let t = 0;
+  for (let l = 0; l < level; l++) t += xpForLevel(l);
+  return t;
+}
+
+/** Nivel y estrellas a partir de la XP total. */
+export function experienceOf(totalXp: number, maxLevel: number): Experience {
+  return addXp({ level: 0, stars: 0, xp: 0 }, Math.max(0, totalXp), maxLevel);
+}
+
+/** Tripulación de una clase en un planeta. */
+export function crewOf(p: Planet, classId: string): Experience {
+  return experienceOf(p.crews?.[classId] ?? 0, PILOT_MAX_LEVEL);
+}
+
+export const crewRank = (e: Experience) => PILOT_RANKS[Math.min(PILOT_RANKS.length - 1, e.level)]!;
+
+export function officerExp(o: Officer): Experience {
+  return experienceOf(o.xp, OFFICER_MAX_LEVEL);
+}
+
+export const officerTitle = (o: Officer) => officerRank(officerExp(o).level);
+
+/** Nc en las fórmulas: nivel + estrellas ÷ 6. */
+export const officerNc = (o: Officer | undefined) => (o ? effectiveLevel(officerExp(o)) : 0);
+
+/** XP que da una batalla a las tripulaciones y al oficial del jugador. */
+export const BATTLE_XP = { base: 1500, minRatio: 0.25, maxRatio: 4, victoria: 1, empate: 0.6, derrota: 0.35 };
+
+export function battleXp(ownPoints: number, enemyPoints: number, outcome: "victoria" | "empate" | "derrota"): number {
+  if (ownPoints <= 0 || enemyPoints <= 0) return 0;
+  const ratio = Math.min(BATTLE_XP.maxRatio, Math.max(BATTLE_XP.minRatio, enemyPoints / ownPoints));
+  return Math.round(BATTLE_XP.base * ratio * BATTLE_XP[outcome]);
+}
+
+/** Naves de una clase de un planeta (atracadas, dañadas, reparándose y en misión). */
+export function classCount(state: GameState, p: Planet, classId: string): number {
+  let n = (p.ships[classId] ?? 0) + p.damaged.filter((d) => d.id === classId).length;
+  for (const q of Object.values(p.production)) for (const it of q) if (it.kind === "reparacion" && it.unitId === classId) n += it.count - it.done;
+  for (const m of state.missions) if (m.planetId === p.id) n += (m.ships[classId] ?? 0) + m.damaged.filter((d) => d.id === classId).length;
+  return n;
+}
+
+/** Una nave nueva entra en el grupo: la experiencia se reparte entre todos. */
+export function diluteCrew(state: GameState, p: Planet, classId: string, added: number) {
+  if (!p.crews) p.crews = {};
+  const have = classCount(state, p, classId);
+  const xp = p.crews[classId] ?? 0;
+  if (xp <= 0) return;
+  const next = have <= 0 ? 0 : (xp * have) / (have + added);
+  if (next <= 0) delete p.crews[classId];
+  else p.crews[classId] = next;
+}
+
+/** Suma experiencia a una tripulación y avisa si sube de nivel. */
+export function giveCrewXp(state: GameState, p: Planet, classId: string, xp: number, at: number) {
+  if (xp <= 0 || !SHIP_CLASSES[classId] || SHIP_CLASSES[classId]!.immobile) return;
+  const before = crewOf(p, classId).level;
+  p.crews[classId] = (p.crews[classId] ?? 0) + xp;
+  const after = crewOf(p, classId).level;
+  if (after > before) pushLog(state, { at, type: "tripulacion_sube", planetId: p.id, classId, level: after });
+}
+
+export function giveOfficerXp(state: GameState, o: Officer, xp: number, at: number) {
+  const before = officerExp(o).level;
+  o.xp += xp;
+  const after = officerExp(o).level;
+  if (after > before) pushLog(state, { at, type: "oficial_asciende", officerId: o.id, name: o.name, level: after });
+}
+
+// ───────────────────────────── Oficiales ─────────────────────────────
+
+export const OFFICERS = {
+  recruitCost: { ferrita: 2000, silicio: 2000, helio3: 1000 } as Resources,
+  recruitCredits: 300,
+  /** Probabilidad de que el oficial se pierda (muerto o capturado) si cae toda su flota. */
+  lossChance: 0.5,
+  /** Horas de un curso por nivel de destino, antes de la velocidad del universo. */
+  courseHoursPerLevel: 6,
+  /** Horas de entrenamiento de tripulación por nivel de destino. */
+  crewHoursPerLevel: 4,
+  maxQueue: 3,
+};
+
+const FIRST = ["Ada", "Bruno", "Celia", "Darío", "Elena", "Fabio", "Gala", "Hugo", "Iris", "Jaime", "Lara", "Marco", "Nora", "Óscar", "Paula", "Rafael", "Sara", "Tomás", "Úrsula", "Víctor", "Yara", "Zoe"];
+const LAST = ["Vega", "Orión", "Castro", "Navarro", "Rigel", "Solís", "Ibarra", "Altair", "Montes", "Quiroga", "Serrano", "Deneb", "Lobo", "Rivas", "Cárdenas", "Moreno"];
+export const OFFICER_TRAITS = ["Maestro de emboscadas", "Logista", "Inquebrantable", "Tirador", "Prudente", "Audaz", "Veterano de frontera", "Táctico"];
+
+/** Oficiales que se pueden tener a la vez: uno por nivel de la mejor academia. */
+export function officerLimit(state: GameState): number {
+  return Math.max(0, ...state.planets.map((p) => p.buildings.academia ?? 0));
+}
+
+export const officerBusy = (state: GameState, o: Officer) =>
+  o.missionId !== null || state.planets.some((p) => p.academy?.some((a) => a.kind === "oficial" && a.officerId === o.id));
+
+export function recruitCheck(state: GameState, planetId: string): ArmyCheck {
+  const p = getPlanet(state, planetId);
+  if ((p.buildings.academia ?? 0) < 1) return { ok: false, reason: "Requiere Academia espacial" };
+  if (state.officers.length >= officerLimit(state)) return { ok: false, reason: `Límite de oficiales: ${officerLimit(state)} (sube la academia)` };
+  if (state.credits < OFFICERS.recruitCredits) return { ok: false, reason: `Faltan ${OFFICERS.recruitCredits - Math.floor(state.credits)} créditos` };
+  const miss = missing(p, OFFICERS.recruitCost);
+  if (miss) return { ok: false, reason: miss };
+  return { ok: true };
+}
+
+/** Forma un oficial nuevo (nivel 1, Líder de escuadrón). */
+export function recruitOfficer(state: GameState, planetId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void): ArmyCheck<Officer> {
+  advanceFn?.(state, nowMs);
+  const check = recruitCheck(state, planetId);
+  if (!check.ok) return check;
+  const p = getPlanet(state, planetId);
+  for (const r of RESOURCES) p.resources[r] -= OFFICERS.recruitCost[r];
+  state.credits -= OFFICERS.recruitCredits;
+  const id = state.nextId++;
+  const rng = createRng((state.seed ^ Math.imul(id + 7, 0x85ebca6b)) >>> 0);
+  const taken = new Set(state.officers.map((o) => o.name));
+  let name = "";
+  for (let i = 0; i < 20 && (!name || taken.has(name)); i++) name = `${FIRST[rng.int(FIRST.length)]} ${LAST[rng.int(LAST.length)]}`;
+  const o: Officer = {
+    id, name, xp: xpToReach(1), planetId, missionId: null, trait: OFFICER_TRAITS[rng.int(OFFICER_TRAITS.length)]!,
+    battles: 0, victories: 0, hiredAt: state.now,
+  };
+  state.officers.push(o);
+  return { ok: true, value: o };
+}
+
+/** Cambia la base de un oficial libre. */
+export function moveOfficer(state: GameState, officerId: number, planetId: string): boolean {
+  const o = state.officers.find((x) => x.id === officerId);
+  if (!o || officerBusy(state, o)) return false;
+  getPlanet(state, planetId);
+  o.planetId = planetId;
+  return true;
+}
+
+/** Da de baja a un oficial libre (deja hueco para otro). */
+export function dismissOfficer(state: GameState, officerId: number): boolean {
+  const o = state.officers.find((x) => x.id === officerId);
+  if (!o || officerBusy(state, o)) return false;
+  state.officers.splice(state.officers.indexOf(o), 1);
+  return true;
+}
+
+/** El mejor oficial libre de un planeta (manda la guarnición si atacan). */
+export function garrisonOfficer(state: GameState, planetId: string): Officer | undefined {
+  return state.officers
+    .filter((o) => o.planetId === planetId && !officerBusy(state, o))
+    .sort((a, b) => b.xp - a.xp)[0];
+}
+
+/** Quita al oficial de la misión. Si su flota cayó entera, puede perderse. */
+export function releaseOfficer(state: GameState, officerId: number | null | undefined, fleetLost: boolean, at: number, salt: number) {
+  if (officerId == null) return;
+  const o = state.officers.find((x) => x.id === officerId);
+  if (!o) return;
+  o.missionId = null;
+  if (!fleetLost) return;
+  const rng = createRng((state.seed ^ Math.imul(salt + 13, 0x27d4eb2d)) >>> 0);
+  if (rng.chance(OFFICERS.lossChance)) {
+    state.officers.splice(state.officers.indexOf(o), 1);
+    pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured: rng.chance(0.4) });
+  }
+}
+
+// ───────────────────────────── Academia ─────────────────────────────
+
+function missing(p: Planet, cost: Resources): string | null {
+  const names = { ferrita: "ferrita", silicio: "silicio", helio3: "helio-3" } as const;
+  for (const r of RESOURCES) {
+    if (p.resources[r] + 1e-9 < cost[r]) return `Faltan ${Math.ceil(cost[r] - p.resources[r]).toLocaleString("es")} de ${names[r]}`;
+  }
+  return null;
+}
+
+/** Curso de oficial hasta `target`: coste y horas (antes de la velocidad). */
+export function courseQuote(target: number): { cost: Resources; credits: number; hours: number } {
+  const k = 2 ** (target - 1);
+  return {
+    cost: { ferrita: 4000 * k, silicio: 4000 * k, helio3: 2000 * k },
+    credits: 200 * target,
+    hours: OFFICERS.courseHoursPerLevel * target,
+  };
+}
+
+/** Entrenamiento de tripulación hasta `target` para `ships` naves de la clase. */
+export function crewTrainingQuote(classId: string, ships: number, target: number): { cost: Resources; credits: number; hours: number } {
+  const c = SHIP_CLASSES[classId]!.cost;
+  const k = 0.08 * target * ships;
+  return {
+    cost: { ferrita: Math.ceil(c.ferrita * k), silicio: Math.ceil(c.silicio * k), helio3: Math.ceil(c.helio3 * k) },
+    credits: Math.ceil(20 * ships * target),
+    hours: OFFICERS.crewHoursPerLevel * target,
+  };
+}
+
+const academyMs = (state: GameState, p: Planet, hours: number) =>
+  Math.max(1000, Math.round((hours * HOUR) / state.speed / (1 + 0.1 * (p.buildings.academia ?? 0))));
+
+/** Comprueba un curso para un oficial (subir un nivel, hasta lo que permite la academia). */
+export function courseCheck(state: GameState, planetId: string, officerId: number): ArmyCheck<{ target: number; cost: Resources; credits: number; hours: number }> {
+  const p = getPlanet(state, planetId);
+  const lvl = p.buildings.academia ?? 0;
+  if (lvl < 1) return { ok: false, reason: "Requiere Academia espacial" };
+  const o = state.officers.find((x) => x.id === officerId);
+  if (!o) return { ok: false, reason: "Ese oficial no existe" };
+  if (o.planetId !== planetId) return { ok: false, reason: "El oficial tiene su base en otro planeta" };
+  if (officerBusy(state, o)) return { ok: false, reason: "El oficial está ocupado" };
+  const target = officerExp(o).level + 1;
+  const cap = academyCap("oficial", lvl);
+  if (target > cap) return { ok: false, reason: cap < 2 ? "La academia enseña cursos desde el nivel 4" : `La academia ${lvl} solo forma hasta nivel ${cap}; más arriba, solo combatiendo` };
+  if (p.academy.length >= OFFICERS.maxQueue) return { ok: false, reason: "La cola de la academia está llena" };
+  const q = courseQuote(target);
+  if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
+  const miss = missing(p, q.cost);
+  if (miss) return { ok: false, reason: miss };
+  return { ok: true, value: { target, ...q } };
+}
+
+export function crewTrainingCheck(state: GameState, planetId: string, classId: string): ArmyCheck<{ target: number; ships: number; cost: Resources; credits: number; hours: number }> {
+  const p = getPlanet(state, planetId);
+  const lvl = p.buildings.academia ?? 0;
+  if (lvl < 1) return { ok: false, reason: "Requiere Academia espacial" };
+  const cls = SHIP_CLASSES[classId];
+  if (!cls || cls.immobile || !cls.combatant) return { ok: false, reason: "Solo se entrenan tripulaciones de naves de combate" };
+  const ships = (p.ships[classId] ?? 0) + p.damaged.filter((d) => d.id === classId).length;
+  if (ships === 0) return { ok: false, reason: "No hay naves de esa clase en el planeta" };
+  if (p.academy.some((a) => a.kind === "tripulacion" && a.classId === classId)) return { ok: false, reason: "Esa tripulación ya está entrenando" };
+  const target = crewOf(p, classId).level + 1;
+  const cap = academyCap("piloto", lvl);
+  if (target > cap) return { ok: false, reason: cap >= 2 ? "La academia solo entrena hasta Experimentado; más arriba, solo combatiendo" : "Sube la academia a 2 para entrenar hasta Experimentado" };
+  if (p.academy.length >= OFFICERS.maxQueue) return { ok: false, reason: "La cola de la academia está llena" };
+  const q = crewTrainingQuote(classId, ships, target);
+  if (state.credits < q.credits) return { ok: false, reason: `Faltan ${q.credits - Math.floor(state.credits)} créditos` };
+  const miss = missing(p, q.cost);
+  if (miss) return { ok: false, reason: miss };
+  return { ok: true, value: { target, ships, ...q } };
+}
+
+function pay(state: GameState, p: Planet, cost: Resources, credits: number) {
+  for (const r of RESOURCES) p.resources[r] -= cost[r];
+  state.credits -= credits;
+}
+
+export function enqueueCourse(state: GameState, planetId: string, officerId: number, nowMs: number, advanceFn?: (s: GameState, t: number) => void): ArmyCheck {
+  advanceFn?.(state, nowMs);
+  const c = courseCheck(state, planetId, officerId);
+  if (!c.ok) return c;
+  const p = getPlanet(state, planetId);
+  pay(state, p, c.value.cost, c.value.credits);
+  p.academy.push({ kind: "oficial", officerId, targetLevel: c.value.target, paid: c.value.cost, credits: c.value.credits, startedAt: null, finishAt: null });
+  startAcademyHead(state, p, state.now);
+  return { ok: true };
+}
+
+export function enqueueCrewTraining(state: GameState, planetId: string, classId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void): ArmyCheck {
+  advanceFn?.(state, nowMs);
+  const c = crewTrainingCheck(state, planetId, classId);
+  if (!c.ok) return c;
+  const p = getPlanet(state, planetId);
+  pay(state, p, c.value.cost, c.value.credits);
+  p.academy.push({ kind: "tripulacion", classId, targetLevel: c.value.target, paid: c.value.cost, credits: c.value.credits, startedAt: null, finishAt: null });
+  startAcademyHead(state, p, state.now);
+  return { ok: true };
+}
+
+/** Cancela el último curso de la cola (se devuelve todo). */
+export function cancelLastAcademy(state: GameState, planetId: string, nowMs: number, advanceFn?: (s: GameState, t: number) => void): boolean {
+  advanceFn?.(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const it = p.academy.pop();
+  if (!it) return false;
+  for (const r of RESOURCES) p.resources[r] += it.paid[r];
+  state.credits += it.credits;
+  return true;
+}
+
+function itemHours(it: AcademyItem): number {
+  return it.kind === "oficial" ? courseQuote(it.targetLevel).hours : OFFICERS.crewHoursPerLevel * it.targetLevel;
+}
+
+function startAcademyHead(state: GameState, p: Planet, at: number) {
+  const head = p.academy?.[0];
+  if (!head || head.startedAt !== null) return;
+  head.startedAt = at;
+  head.finishAt = at + academyMs(state, p, itemHours(head));
+}
+
+export function academyLabel(state: GameState, it: AcademyItem): string {
+  if (it.kind === "oficial") {
+    const o = state.officers.find((x) => x.id === it.officerId);
+    return `Curso de ${o?.name ?? "oficial"} → nivel ${it.targetLevel}`;
+  }
+  return `Tripulación de ${SHIP_CLASSES[it.classId]?.name ?? it.classId} → ${PILOT_RANKS[it.targetLevel]}`;
+}
+
+/** Próximo suceso de las academias. */
+export function armyNextEvent(state: GameState): number {
+  let next = Infinity;
+  for (const p of state.planets) {
+    const f = p.academy?.[0]?.finishAt;
+    if (f != null && f < next) next = f;
+  }
+  return next;
+}
+
+export function processArmyAt(state: GameState, t: number): boolean {
+  let changed = false;
+  for (const p of state.planets) {
+    if (!p.academy) continue;
+    startAcademyHead(state, p, t);
+    const head = p.academy[0];
+    if (!head || head.finishAt == null || head.finishAt > t) continue;
+    const at = head.finishAt;
+    if (head.kind === "oficial") {
+      const o = state.officers.find((x) => x.id === head.officerId);
+      if (o) {
+        o.xp = Math.max(o.xp, xpToReach(head.targetLevel));
+        pushLog(state, { at, type: "oficial_asciende", officerId: o.id, name: o.name, level: officerExp(o).level });
+      }
+    } else {
+      p.crews[head.classId] = Math.max(p.crews[head.classId] ?? 0, xpToReach(head.targetLevel));
+      pushLog(state, { at, type: "tripulacion_sube", planetId: p.id, classId: head.classId, level: head.targetLevel });
+    }
+    pushLog(state, { at, type: "academia_terminada", planetId: p.id, what: academyLabel(state, head) });
+    p.academy.shift();
+    startAcademyHead(state, p, at);
+    changed = true;
+  }
+  return changed;
+}
+
+// ───────────────────────────── Munición ─────────────────────────────
+
+/** Capacidad del polvorín del planeta. */
+export const magazineCapacity = (p: Planet) => MAGAZINE_PER_LEVEL * (p.buildings.fabrica_municion ?? 0);
+
+/** Cargas guardadas más las que están en cola. */
+export function ammoStored(p: Planet, withQueue = false): number {
+  let n = Object.values(p.ammo ?? {}).reduce((a, x) => a + x, 0);
+  if (withQueue) for (const it of p.production.fabrica_municion ?? []) n += (it.count - it.done) * AMMO_LOT;
+  return n;
+}
+
+/** ¿Lleva la clase algún arma que use munición (cinética)? */
+export const usesAmmo = (classId: string) => SHIP_CLASSES[classId]?.weapons.some((w) => w.type === "cinetico") ?? false;
+
+/** Cargas que gasta un grupo de naves en una batalla (1 por punto de tamaño; los cazas, 1 por cada 10). */
+export function ammoNeed(ships: Record<string, number>): number {
+  let n = 0;
+  for (const [id, k] of Object.entries(ships)) if (k > 0 && usesAmmo(id)) n += k * Math.max(0.1, SHIP_CLASSES[id]!.sizePoints);
+  return Math.ceil(n);
+}
+
+/** Tipos de munición que el jugador puede elegir (estándar siempre). */
+export function ammoChoices(): { type: string; name: string }[] {
+  return [{ type: "estandar", name: AMMO_TYPES.estandar!.name }, ...Object.keys(AMMO_BY_TYPE).map((t) => ({ type: t, name: AMMO_TYPES[t]!.name }))];
+}
+
+export function setDefenseAmmo(state: GameState, planetId: string, type: string): boolean {
+  if (type !== "estandar" && !AMMO_BY_TYPE[type]) return false;
+  getPlanet(state, planetId).defenseAmmo = type;
+  return true;
+}
+
+/** Munición que usarán las defensas en la próxima batalla (la estándar si no hay bastante). */
+export function defenseAmmoFor(p: Planet, ships: Record<string, number>): { type: string; charges: number } {
+  const type = p.defenseAmmo ?? "estandar";
+  if (type === "estandar") return { type, charges: 0 };
+  const need = ammoNeed(ships);
+  return (p.ammo?.[type] ?? 0) >= need ? { type, charges: need } : { type: "estandar", charges: 0 };
+}
+
+/** Requisito de un lote para la interfaz. */
+export function ammoLock(p: Planet, lotId: string, research: Record<TechId, number>): string | null {
+  const d = PRODUCTION_BY_ID[lotId];
+  if (!d || !isAmmoLot(lotId)) return "Munición desconocida";
+  if ((p.buildings.fabrica_municion ?? 0) < d.level) return `Requiere Fábrica de munición ${d.level}`;
+  for (const [t, n] of Object.entries(d.tech) as [TechId, number][]) if ((research[t] ?? 0) < n) return `Requiere ${TECHS[t].name} ${n}`;
+  return null;
+}

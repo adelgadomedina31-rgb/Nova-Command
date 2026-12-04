@@ -1,6 +1,6 @@
 /**
- * Investigación de las fases 1 y 2. El resto del árbol del documento
- * (armas, escudos, propulsión avanzada, doctrina…) llega con sus fases.
+ * Investigación de las fases 1 a 4. El resto del árbol del documento
+ * (energías avanzadas, salto estelar, guerra electrónica…) llega con sus fases.
  * Cada tecnología pide nivel de laboratorio y tecnologías previas.
  */
 import type { Resources } from "./buildings";
@@ -19,7 +19,20 @@ export type TechId =
   | "escudos"
   | "sensores"
   | "terraformacion"
-  | "administracion_imperial";
+  | "administracion_imperial"
+  // Fase 4: ejército con calidad.
+  | "materiales_compuestos"
+  | "aleaciones_avanzadas"
+  | "laseres"
+  | "canones_riel"
+  | "torpedos"
+  | "plasma"
+  | "ionica"
+  | "motor_fusion"
+  | "impulso_plasma"
+  | "energia_fusion"
+  | "logistica_flota"
+  | "bombardeo_orbital";
 
 export type TechBranch =
   | "Industria"
@@ -28,7 +41,8 @@ export type TechBranch =
   | "Sensores y guerra electrónica"
   | "Propulsión"
   | "Armas"
-  | "Escudos";
+  | "Escudos"
+  | "Doctrina y mando";
 
 export interface TechDef {
   id: TechId;
@@ -46,7 +60,7 @@ export interface TechDef {
 
 const t = (d: TechDef) => d;
 
-export const TECHS: Record<TechId, TechDef> = {
+export const TECHS = {
   ingenieria_energetica: t({
     id: "ingenieria_energetica", name: "Ingeniería energética", branch: "Química y energía",
     baseCost: { ferrita: 0, silicio: 800, helio3: 400 }, costGrowth: 2, lab: 1,
@@ -126,7 +140,83 @@ export const TECHS: Record<TechId, TechDef> = {
     requires: { terraformacion: 1 },
     effect: "Gobernar más colonias: una más cada 2 niveles (empiezas con 10).",
   }),
-};
+} as Record<TechId, TechDef>;
+
+// Fase 4. Los valores de coste siguen la curva de OGame (×2 por nivel) y se ajustan con el simulador.
+Object.assign(TECHS, {
+  materiales_compuestos: t({
+    id: "materiales_compuestos", name: "Materiales compuestos", branch: "Estructura y materiales",
+    baseCost: { ferrita: 1200, silicio: 600, helio3: 0 }, costGrowth: 2, lab: 4,
+    requires: { ingenieria_estructural: 3, quimica: 2 },
+    effect: "Blindaje de destructores y cruceros. +2 % de casco por nivel en todas las naves y defensas.",
+  }),
+  aleaciones_avanzadas: t({
+    id: "aleaciones_avanzadas", name: "Aleaciones avanzadas", branch: "Estructura y materiales",
+    baseCost: { ferrita: 8000, silicio: 4000, helio3: 2000 }, costGrowth: 2, lab: 7,
+    requires: { materiales_compuestos: 6, quimica: 5 },
+    effect: "Cascos de cruceros de batalla, acorazados y bombarderos de línea. +3 % de casco por nivel.",
+  }),
+  laseres: t({
+    id: "laseres", name: "Láseres", branch: "Armas",
+    baseCost: { ferrita: 400, silicio: 800, helio3: 0 }, costGrowth: 2, lab: 3,
+    requires: { ingenieria_energetica: 2 },
+    effect: "Armas térmicas: destructores, cruceros y defensas láser. +3 % de daño térmico por nivel.",
+  }),
+  canones_riel: t({
+    id: "canones_riel", name: "Cañones de riel", branch: "Armas",
+    baseCost: { ferrita: 4000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 5,
+    requires: { balistica: 4, ingenieria_energetica: 4 },
+    effect: "Proyectiles acelerados de largo alcance: crucero pesado, crucero de batalla, Ballesta y Tridente. +3 % de daño cinético por nivel.",
+  }),
+  torpedos: t({
+    id: "torpedos", name: "Torpedos", branch: "Armas",
+    baseCost: { ferrita: 6000, silicio: 4000, helio3: 2000 }, costGrowth: 2, lab: 6,
+    requires: { coheteria: 5, quimica_municion: 3 },
+    effect: "Torpedos pesados contra naves grandes: Leviatán y Kraken. +3 % de daño explosivo por nivel.",
+  }),
+  plasma: t({
+    id: "plasma", name: "Plasma", branch: "Armas",
+    baseCost: { ferrita: 8000, silicio: 8000, helio3: 4000 }, costGrowth: 2, lab: 7,
+    requires: { laseres: 6, energia_fusion: 4 },
+    effect: "Cañones de plasma: acorazados, Fragua, Volcán y Supernova. +3 % de daño térmico por nivel.",
+  }),
+  ionica: t({
+    id: "ionica", name: "Iónica", branch: "Armas",
+    baseCost: { ferrita: 2000, silicio: 4000, helio3: 1000 }, costGrowth: 2, lab: 5,
+    requires: { laseres: 3, electronica: 4 },
+    effect: "Armas EM que derriban escudos: Relámpago y Tempestad. +3 % de daño EM por nivel.",
+  }),
+  motor_fusion: t({
+    id: "motor_fusion", name: "Motor de fusión", branch: "Propulsión",
+    baseCost: { ferrita: 2000, silicio: 4000, helio3: 1000 }, costGrowth: 2, lab: 4,
+    requires: { propulsion_combustion: 4, ingenieria_energetica: 3 },
+    effect: "Motor de destructores y cruceros. +5 % de velocidad por nivel a las naves que lo usan.",
+  }),
+  impulso_plasma: t({
+    id: "impulso_plasma", name: "Impulso de plasma", branch: "Propulsión",
+    baseCost: { ferrita: 8000, silicio: 12000, helio3: 4000 }, costGrowth: 2, lab: 7,
+    requires: { motor_fusion: 5, energia_fusion: 3 },
+    effect: "Motor de las naves grandes. +5 % de velocidad por nivel a las naves que lo usan.",
+  }),
+  energia_fusion: t({
+    id: "energia_fusion", name: "Energía de fusión", branch: "Química y energía",
+    baseCost: { ferrita: 4000, silicio: 8000, helio3: 4000 }, costGrowth: 2, lab: 6,
+    requires: { ingenieria_energetica: 6, quimica: 4 },
+    effect: "Energía para armas pesadas y el impulso de plasma. La central de fusión llega en la fase 5.",
+  }),
+  logistica_flota: t({
+    id: "logistica_flota", name: "Logística de flota", branch: "Doctrina y mando",
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
+    requires: { ingenieria_estructural: 2 },
+    effect: "Flotas más grandes. Sin el nivel que pide cada astillero (pequeño 5: 1, mediano: 2, orbital: 3), la flota tiene 2 puestos militares menos por nivel que falte.",
+  }),
+  bombardeo_orbital: t({
+    id: "bombardeo_orbital", name: "Bombardeo orbital", branch: "Doctrina y mando",
+    baseCost: { ferrita: 6000, silicio: 4000, helio3: 2000 }, costGrowth: 2, lab: 6,
+    requires: { coheteria: 5, logistica_flota: 3 },
+    effect: "Bombarderos de línea: bombas orbitales contra defensas. +5 % de daño contra defensas por nivel.",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
 
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
 
@@ -138,6 +228,11 @@ export const TECH_BONUS = {
   energyPerLevel: 0.02,
   miningPerLevel: 0.02,
   automationPerLevel: 0.05,
+  /** Casco extra por nivel de Materiales compuestos y de Aleaciones avanzadas. */
+  compositeHullPerLevel: 0.02,
+  alloyHullPerLevel: 0.03,
+  /** Daño extra contra defensas por nivel de Bombardeo orbital. */
+  bombardPerLevel: 0.05,
 };
 
 /** Horas de investigación: (Fe + Si) / (1000 · (1 + laboratorio)), como en OGame. */

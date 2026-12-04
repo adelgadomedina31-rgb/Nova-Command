@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  AMMO_BY_LOT, AMMO_LOT, AMMO_TYPES, PRODUCTION_BY_ID, VARIANTS, ammoChoices, ammoNeed, ammoStored, magazineCapacity,
+  officerBusy, officerExp, officerTitle, setDefenseAmmo, shipSpeed, usesAmmo, type Doctrine, type FleetOrders,
   FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, PRODUCTION, SHIP_CLASSES, TERRAINS, cancelLastProduction, canProduce,
   distance, energyBalance, enqueueProduction, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, maxAffordable,
   planMission, productionLock, recallMission, repairQuote, sendMission, targetName, unitCost, unitTimeMs,
@@ -9,8 +11,9 @@ import {
 import { CostLine, QueueRow, type Act } from "./common";
 import { clock, duration, num } from "./format";
 import { Amt, Amts } from "./res";
+import { CrewBadge, Stars, unitName } from "./army";
 
-const shipName = (id: string) => SHIP_CLASSES[id]?.name ?? id;
+const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
 const KIND_TEXT: Record<BattleReport["kind"], string> = {
   ataque: "Ataque", defensa: "Defensa", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
@@ -18,14 +21,14 @@ const KIND_TEXT: Record<BattleReport["kind"], string> = {
 };
 const OUTCOME_TEXT: Record<BattleReport["outcome"], string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "Informe" };
 
-function ShipList({ ships, empty }: { ships: Record<string, number>; empty?: string }) {
+function ShipList({ ships, empty, planet }: { ships: Record<string, number>; empty?: string; planet?: Planet }) {
   const rows = Object.entries(ships).filter(([, n]) => n > 0);
   if (rows.length === 0) return <div className="muted small">{empty ?? "Nada."}</div>;
   return (
     <ul className="shiplist">
       {rows.map(([id, n]) => (
         <li key={id}>
-          <span>{shipName(id)}</span>
+          <span>{shipName(id)} {planet && <CrewBadge planet={planet} id={id} />}</span>
           <span className="mono">{num(n)}</span>
         </li>
       ))}
@@ -62,33 +65,47 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
             Fabrica una unidad tras otra; más nivel, más rápido. Se paga al encargar y cancelar devuelve lo que falta.
             {fac === "hangar" && ` Escuadrones de ${fleetLimits(planet).squadron} cazas.`}
             {fac === "centro_defensa" && " Las defensas combaten cuando llegan piratas y el 70 % de las destruidas se reconstruye sola."}
+            {fac === "fabrica_municion" &&
+              ` Lotes de ${AMMO_LOT} cargas. Polvorín: ${num(ammoStored(planet))} de ${num(magazineCapacity(planet))}. La munición estándar es gratis e ilimitada.`}
+            {fac !== "centro_defensa" && fac !== "fabrica_municion" && fac !== "hangar" && " Cada clase de línea tiene variantes: elige una en la tarjeta."}
             {ratio < 1 && <span className="bad"> Falta energía: fabrica al {Math.round(ratio * 100)} %.</span>}
           </div>
         )}
       </section>
       <div className="cards">
-        {PRODUCTION.filter((d) => d.facility === fac).map((d) => (
-          <UnitCard key={d.id} id={d.id} role={d.role} game={game} planet={planet} act={act} ratio={ratio} />
-        ))}
+        {PRODUCTION.filter((d) => d.facility === fac && !SHIP_CLASSES[d.id]?.variantOf).map((d) =>
+          AMMO_BY_LOT[d.id] ? (
+            <AmmoCard key={d.id} id={d.id} game={game} planet={planet} act={act} ratio={ratio} />
+          ) : (
+            <UnitCard key={d.id} id={d.id} role={d.role} game={game} planet={planet} act={act} ratio={ratio} />
+          ),
+        )}
       </div>
     </>
   );
 }
 
-function stats(c: ShipClass): string {
-  const w = c.weapons.map((x) => `${x.damage}×${x.shots}`).join(" + ");
+const SECTION: Record<string, string> = { planetaria: "superficie", orbital: "órbita", espacial: "sistema" };
+
+function stats(c: ShipClass, game?: GameState): string {
+  const w = c.weapons.map((x) => `${x.damage}×${x.shots}${x.round1Only ? " (ronda 1)" : ""}`).join(" + ");
   const parts = [`Casco ${num(c.hull)}`, `escudo ${num(c.shield)}`];
   if (w) parts.push(`armas ${w}`);
-  if (!c.immobile) parts.push(`velocidad ${num(c.speed)}`);
+  if (!c.immobile) parts.push(`velocidad ${num(game ? shipSpeed(c.id, game.research) : c.speed)}`);
   if (c.cargo) parts.push(`bodega ${num(c.cargo)}`);
+  if (c.sizePoints && c.combatant && !c.immobile) parts.push(`tamaño ${c.sizePoints}`);
+  if (c.section) parts.push(SECTION[c.section]!);
   return parts.join(" · ");
 }
 
 function UnitCard(props: { id: string; role: string; game: GameState; planet: Planet; act: Act; ratio: number }) {
-  const { id, game, planet, act } = props;
+  const { game, planet, act } = props;
   const [qty, setQty] = useState("1");
+  const [pick, setPick] = useState(props.id);
+  const id = pick;
+  const variants = VARIANTS[props.id];
   const c = SHIP_CLASSES[id]!;
-  const d = PRODUCTION.find((x) => x.id === id)!;
+  const d = PRODUCTION_BY_ID[id]!;
   const lock = productionLock(planet, id, game.research);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
   const check = canProduce(game, planet.id, id, n);
@@ -100,8 +117,20 @@ function UnitCard(props: { id: string; role: string; game: GameState; planet: Pl
         <div className="card-title">{c.name}</div>
         <div className="level">Tienes {num(have)}</div>
       </div>
-      <div className="muted small">{props.role}</div>
-      <div className="small statline">{stats(c)}</div>
+      {variants && (
+        <div className="variants" role="tablist" aria-label="Variantes">
+          <button className={pick === props.id ? "on" : ""} onClick={() => setPick(props.id)}>Base</button>
+          {variants.map((v) => (
+            <button key={v.id} className={pick === v.id ? "on" : ""} onClick={() => setPick(v.id)} title={v.changes}>
+              {v.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="muted small">{id === props.id ? props.role : d.role}</div>
+      {!c.immobile && c.combatant && have > 0 && <div className="small"><CrewBadge planet={planet} id={id} /></div>}
+      {d.maxPerPlanet && <div className="small muted">Máximo {d.maxPerPlanet} por planeta.</div>}
+      <div className="small statline">{stats(c, game)}</div>
       {lock ? (
         <div className="small lockmsg">🔒 {lock}</div>
       ) : (
@@ -115,6 +144,49 @@ function UnitCard(props: { id: string; role: string; game: GameState; planet: Pl
               className={`btn ${check.ok ? "pri" : ""}`}
               onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now))}
             >
+              Fabricar
+            </button>
+          </div>
+        </>
+      )}
+      {!lock && !check.ok && <div className="small why">{check.reason}</div>}
+    </div>
+  );
+}
+
+function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act; ratio: number }) {
+  const { id, game, planet, act } = props;
+  const [qty, setQty] = useState("1");
+  const r = AMMO_BY_LOT[id]!;
+  const a = AMMO_TYPES[r.type]!;
+  const lock = productionLock(planet, id, game.research);
+  const n = Math.max(1, Math.floor(Number(qty) || 1));
+  const check = canProduce(game, planet.id, id, n);
+  const time = unitTimeMs(id, Math.max(1, planet.buildings.fabrica_municion), game.speed, props.ratio);
+  const fx = [
+    a.damage !== 1 && `daño ×${a.damage}`,
+    a.penetration > 0 && `penetración ${Math.round(a.penetration * 100)} %`,
+    a.accuracy !== 0 && `puntería ${a.accuracy > 0 ? "+" : ""}${Math.round(a.accuracy * 100)} %`,
+    a.vsHull && `×${a.vsHull} contra casco`,
+    a.damageType && "daño explosivo",
+  ].filter(Boolean);
+  return (
+    <div className={`card ${lock ? "locked" : ""}`}>
+      <div className="card-head">
+        <div className="card-title">Munición {a.name.toLowerCase()}</div>
+        <div className="level">{num(planet.ammo[r.type] ?? 0)} cargas</div>
+      </div>
+      <div className="muted small">{r.role}</div>
+      <div className="small statline">{fx.join(" · ")}</div>
+      {lock ? (
+        <div className="small lockmsg">🔒 {lock}</div>
+      ) : (
+        <>
+          <CostLine cost={unitCost(id, n)} have={planet.resources} />
+          <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT}</div>
+          <div className="qty">
+            <input type="number" min={1} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Lotes" />
+            <button className={`btn ${check.ok ? "pri" : ""}`} onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now))}>
               Fabricar
             </button>
           </div>
@@ -158,7 +230,8 @@ export type Plan = { kind: MissionKind; target: MissionTarget };
 
 export function FleetView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const [plan, setPlan] = useState<Plan | null>(null);
-  const lim = fleetLimits(planet);
+  const lim = fleetLimits(planet, game.research);
+  const officers = game.officers.filter((o) => o.planetId === planet.id);
   const damagedBy: Record<string, number> = {};
   for (const d of planet.damaged) damagedBy[d.id] = (damagedBy[d.id] ?? 0) + 1;
   const orbitDebris = planet.debris.ferrita + planet.debris.silicio;
@@ -166,7 +239,19 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
     <>
       <section className="panel">
         <div className="lbl">Flota atracada en {planet.name}</div>
-        <ShipList ships={planet.ships} empty="No hay naves. Fabrícalas en la pestaña Astillero." />
+        <ShipList ships={planet.ships} planet={planet} empty="No hay naves. Fabrícalas en la pestaña Astillero." />
+        {officers.length > 0 && (
+          <div className="small mt">
+            Oficiales con base aquí:{" "}
+            {officers.map((o, i) => (
+              <span key={o.id}>
+                {i > 0 && ", "}
+                {o.name} ({officerTitle(o)} <Stars e={officerExp(o)} />){officerBusy(game, o) ? " · ocupado" : ""}
+              </span>
+            ))}
+            . El mejor libre manda la guarnición si atacan.
+          </div>
+        )}
         {Object.keys(damagedBy).length > 0 && (
           <>
             <div className="lbl mt">Dañadas (vuelan con menos casco)</div>
@@ -187,9 +272,22 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
         )}
         <div className="lbl mt">Defensas</div>
         <ShipList ships={planet.defenses} empty="Sin defensas. Constrúyelas en el Centro de defensa." />
+        {(planet.buildings.fabrica_municion > 0 || Object.keys(planet.ammo).length > 0) && (
+          <label className="small row">
+            Munición de las defensas y la guarnición
+            <select className="sel" value={planet.defenseAmmo} onChange={(e) => act((g) => setDefenseAmmo(g, planet.id, e.target.value))}>
+              {ammoChoices().map((a) => (
+                <option key={a.type} value={a.type}>
+                  {a.name}{a.type !== "estandar" ? ` (${num(planet.ammo[a.type] ?? 0)} cargas)` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="small muted mt">
           Límites: {lim.military} puestos de combate (una fragata o un escuadrón de {lim.squadron} cazas) · {lim.support} de apoyo
-          (cargueros y recicladores; las sondas no cuentan) · {lim.attackMissions} ataque a la vez. Hangar y astillero los amplían.
+          (cargueros y recicladores; las sondas no cuentan) · {lim.attackMissions} {lim.attackMissions === 1 ? "ataque" : "ataques"} a la vez. Los astilleros
+          y la Logística de flota los amplían.
         </div>
       </section>
 
@@ -279,6 +377,13 @@ function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: 
   return Math.min(1, max);
 }
 
+const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
+  asalto: { name: "Asalto", text: "Ataque directo. Gana a flanqueo, pierde contra defensa y emboscada." },
+  defensa: { name: "Defensa", text: "Línea cerrada. Fuerte contra asalto, floja contra flanqueo." },
+  emboscada: { name: "Emboscada", text: "En asteroides o nebulosa, golpe inicial ×1,5 en la ronda 1. Muy fuerte contra asalto." },
+  flanqueo: { name: "Flanqueo", text: "Rodea al enemigo. Fuerte contra defensa, floja contra asalto." },
+};
+
 export function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; act: Act; onClose: () => void }) {
   const { game, planet, plan, act } = props;
   const available: Record<string, number> = {};
@@ -296,9 +401,14 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   });
   const ships: Record<string, number> = {};
   for (const id of ids) ships[id] = Math.max(0, Math.min(available[id]!, Math.floor(Number(sel[id]) || 0)));
-  const check = planMission(game, planet.id, plan.kind, plan.target, ships);
+  const freeOfficers = game.officers.filter((o) => o.planetId === planet.id && !officerBusy(game, o)).sort((a, b) => b.xp - a.xp);
+  const [orders, setOrders] = useState<FleetOrders>(() => ({ officerId: freeOfficers[0]?.id ?? null, doctrine: "asalto", ammo: "estandar" }));
+  const sendOrders: FleetOrders = plan.kind === "ataque" ? orders : {};
+  const check = planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
   const pos = fleetPositions(planet, ships);
-  const lim = fleetLimits(planet);
+  const lim = fleetLimits(planet, game.research);
+  const need = ammoNeed(ships);
+  const terrain = plan.target.type === "nido" ? TERRAINS[game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId)?.terrainId ?? "abierto"] : undefined;
   return (
     <section className="panel composer">
       <div className="card-head">
@@ -320,6 +430,43 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       {plan.kind === "ataque" && (
         <div className="small muted">Puestos de combate {pos.military}/{lim.military} · apoyo {pos.support}/{lim.support}</div>
       )}
+      {plan.kind === "ataque" && (
+        <div className="orders">
+          <label className="field">
+            <span>Oficial al mando</span>
+            <select className="sel" value={orders.officerId ?? ""} onChange={(e) => setOrders({ ...orders, officerId: e.target.value ? Number(e.target.value) : null })}>
+              <option value="">Sin oficial (nivel 0)</option>
+              {freeOfficers.map((o) => (
+                <option key={o.id} value={o.id}>{o.name} · {officerTitle(o)} {officerExp(o).level}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Doctrina</span>
+            <select className="sel" value={orders.doctrine} onChange={(e) => setOrders({ ...orders, doctrine: e.target.value as Doctrine })}>
+              {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((d) => (
+                <option key={d} value={d}>{DOCTRINE_TEXT[d].name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>Munición (cañones)</span>
+            <select className="sel" value={orders.ammo} onChange={(e) => setOrders({ ...orders, ammo: e.target.value })}>
+              {ammoChoices().map((a) => (
+                <option key={a.type} value={a.type} disabled={a.type !== "estandar" && (planet.ammo[a.type] ?? 0) < Math.max(1, need)}>
+                  {a.name}{a.type !== "estandar" ? ` (${num(planet.ammo[a.type] ?? 0)})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="small muted">
+            {DOCTRINE_TEXT[orders.doctrine ?? "asalto"].text}
+            {orders.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
+            {orders.ammo !== "estandar" && need > 0 && ` Gasta ${need} cargas.`}
+            {orders.ammo !== "estandar" && need === 0 && " Ninguna nave elegida usa cañones."}
+          </div>
+        </div>
+      )}
       {check.ok ? (
         <div className="small">
           Llega en {duration(check.value.travelMs)}
@@ -334,7 +481,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         className={`btn ${check.ok ? "pri" : ""}`}
         disabled={!check.ok}
         onClick={() => {
-          act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now));
+          act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now, sendOrders));
           props.onClose();
         }}
       >
