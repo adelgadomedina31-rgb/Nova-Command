@@ -6,7 +6,7 @@
 import { useState } from "react";
 import {
   AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, BASIC_AMMO, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  ammoChoices, ammoStored, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
+  ammoChoices, ammoStored, basicAmmoAway, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   type FacilityId, type GameState, type Planet, type ShipClass,
@@ -38,7 +38,7 @@ const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
   { id: "civil", label: "Civil", text: "Sondas, cargueros y colonizadoras: exploración, transporte y expansión." },
   { id: "industrial", label: "Industrial", text: "Minería, reciclaje, energía y terraformación." },
 ];
-const CIVIL = new Set(["sonda", "carguero_ligero", "colonizadora"]);
+const CIVIL = new Set(["sonda", "carguero_ligero", "colonizadora", "carguero_pesado", "transporte_rapido", "transporte_blindado", "granelero"]);
 const SHIPYARDS: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"];
 
 export function shipCategory(id: string): ShipCat {
@@ -242,7 +242,8 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
   const cap = basicStockCapacity(planet);
   const stock = planet.ammoStock ?? 0;
   const rate = basicRefillPerHour(planet, game.speed);
-  const full = stock >= cap - 0.5;
+  const away = basicAmmoAway(game, planet);
+  const full = stock + away >= cap - 0.5;
   return (
     <>
       <section className="panel intro">
@@ -259,12 +260,16 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
           <div className="lbl">Munición básica (cañones)</div>
           <div className="level">{num(stock)} / {num(cap)} cargas</div>
         </div>
-        <div className="bar ammo"><span style={{ width: `${cap > 0 ? (100 * stock) / cap : 0}%` }} /></div>
+        <div className="bar ammo">
+          <span style={{ width: `${cap > 0 ? (100 * stock) / cap : 0}%` }} />
+          {away > 0 && <i className="away" style={{ left: `${(100 * stock) / cap}%`, width: `${(100 * Math.min(away, cap - stock)) / cap}%` }} />}
+        </div>
+        {away > 0 && <div className="small muted">{num(away)} cargas van a bordo de flotas: su hueco queda reservado para cuando vuelvan.</div>}
         <div className="small">
           {cap === 0
             ? "Aquí no hay depósito: las flotas que salgan de aquí irán sin munición básica."
             : full
-              ? "Depósito lleno: la fábrica espera sin gastar nada."
+              ? away > 0 ? "Depósito lleno contando lo que está fuera: la fábrica espera sin gastar nada." : "Depósito lleno: la fábrica espera sin gastar nada."
               : planet.ammoAuto
                 ? `Reponiendo ${num(rate)} cargas por hora${ratio < 1 ? "" : ""}; cada carga cuesta ${BASIC_AMMO.cost.ferrita} de ferrita y ${BASIC_AMMO.cost.silicio} de silicio.`
                 : "Reposición en pausa."}
@@ -272,7 +277,8 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
         <div className="small muted">
           Las flotas cargan de aquí al salir (dos batallas de cañón por nave) y devuelven lo que no disparan. Cada disparo de cañón gasta una
           carga; si una flota se queda sin munición, sus cañones disparan a ráfagas cortas y hacen mucho menos daño. Láser, plasma y misiles no
-          gastan munición.
+          gastan munición. Lo que vuelve nunca pasa del máximo: el excedente se desmonta y devuelve su ferrita y su silicio. Fabricarla es
+          lento; si te falta, cómprala en el Mercado (o vende la que te sobre).
         </div>
         {cap > 0 && (
           <label className="small row">

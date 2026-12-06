@@ -8,7 +8,7 @@ import type { GameState, Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
-  | "flotas" | "galaxia" | "movimientos" | "informes" | "partida";
+  | "flotas" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida";
 
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 
@@ -74,6 +74,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
     {
       title: "Imperio",
       items: [
+        { id: "mercado", label: "Mercado", icon: "market" },
         { id: "informes", label: "Informes", icon: "report" },
         { id: "partida", label: "Partida", icon: "gear" },
       ],
@@ -105,6 +106,7 @@ export function SideNav(props: {
     if (id === "flotas" && game.raids.length > 0) return { kind: "alert" };
     if (id === "movimientos" && game.missions.length > 0) return { kind: "count", n: game.missions.length };
     if (id === "informes" && unread > 0) return { kind: "count", n: unread };
+    if (id === "mercado" && (game.market?.orders.length || game.contracts?.some((c) => c.status === "activo"))) return { kind: "dot" };
     return null;
   };
   return (
@@ -143,12 +145,6 @@ export function SideNav(props: {
               })}
             </div>
           ))}
-          <div className="nav-group">
-            <button className="nav-item" disabled title="Llega en la fase 5">
-              <Icon name="market" />
-              <span className="nav-label">Mercado <span className="muted small">· fase 5</span></span>
-            </button>
-          </div>
         </nav>
       </aside>
     </>

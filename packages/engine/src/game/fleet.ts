@@ -6,6 +6,10 @@
  * `processFleetEventsAt`, así que todo funciona igual sin conexión.
  */
 import { RESOURCES, type Resources } from "../data/buildings";
+import { GOODS, TRADE, rareYieldOf, type GoodId, type Goods } from "../data/goods";
+import { addGoods, addStock, goodsTotal, stockOf } from "./industry";
+import { storeBasicAmmo } from "./army";
+import { routeLanded, stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
   DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
   type FacilityId, FACILITIES, isAmmoLot, unitBaseCost,
@@ -33,7 +37,7 @@ import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, getPlanet, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
-  type PirateNest, type Planet, type ProductionItem,
+  type PirateNest, type Planet, type ProductionItem, type TradeOrders,
 } from "./state";
 
 const HOUR = 3_600_000;
@@ -412,6 +416,10 @@ export function cargoCapacity(ships: Record<string, number>, damaged: DamagedShi
 }
 
 export function targetCoords(state: GameState, target: MissionTarget): Coords {
+  if (target.type === "estacion") {
+    const st = stationById(state, target.stationId);
+    return st ? stationCoords(st) : { ...state.planets[0]!.coords };
+  }
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)!.coords;
   if (target.type === "orbita") return getPlanet(state, target.planetId).coords;
   if (target.type === "sistema") return { ...target.coords, position: 8 };
@@ -420,6 +428,7 @@ export function targetCoords(state: GameState, target: MissionTarget): Coords {
 }
 
 export function targetName(state: GameState, target: MissionTarget): string {
+  if (target.type === "estacion") return stationById(state, target.stationId)?.name ?? "Mercado";
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)?.name ?? "Nido";
   if (target.type === "orbita") return `Órbita de ${getPlanet(state, target.planetId).name}`;
   const sys = systemAt(state, target.coords);
@@ -430,7 +439,7 @@ export function targetName(state: GameState, target: MissionTarget): string {
 const MISSION_NAMES: Record<MissionKind, string> = {
   ataque: "Ataque", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
   colonizacion: "Colonización", puesto: "Puesto avanzado", terraformacion: "Terraformación",
-  mineria: "Minería", despliegue: "Despliegue", transporte: "Transporte",
+  mineria: "Minería", despliegue: "Despliegue", transporte: "Transporte", comercio: "Comercio",
 };
 
 /** Cuándo ocurre lo próximo de una misión. */
@@ -450,8 +459,12 @@ export interface FleetOrders {
   returnTo?: string;
   /** Minería: qué hacer si aparecen piratas. */
   stance?: MiningStance;
-  /** Transporte y despliegue: recursos que lleva. */
+  /** Transporte, despliegue y comercio: recursos que lleva. */
   cargo?: Resources;
+  /** Transporte, despliegue y comercio: bienes (raros y refinados) que lleva. */
+  goods?: Goods;
+  /** Comercio: qué vender y qué comprar al llegar. */
+  trade?: TradeOrders;
 }
 
 export interface MissionPlan {
@@ -499,6 +512,8 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
       return !c.combatant && (c.cargo ?? 0) > 0 && id !== "colonizadora";
     case "despliegue":
       return true;
+    case "comercio":
+      return !isMiner(id) && id !== "sonda" && id !== "colonizadora" && id !== "terraformadora" && ((c.cargo ?? 0) > 0 || isWarship(id));
   }
 }
 
@@ -604,7 +619,11 @@ export function planMission(
     if (dest.id === p.id) return { ok: false, reason: "La flota ya está ahí" };
     if (kind === "despliegue" && !canHostFleet(dest))
       return { ok: false, reason: dest.kind === "luna" ? "La luna necesita un dique lunar para recibir flotas" : "Un puesto avanzado no puede recibir flotas" };
-  } else if (target.type === "sistema" || target.type === "cuerpo") {
+  } else if (kind === "comercio") {
+    if (target.type !== "estacion") return { ok: false, reason: "Elige un mercado o un centro de Vanguardia" };
+    if (!stationById(state, target.stationId)) return { ok: false, reason: "Ese mercado no existe" };
+    if ((state.research.comercio ?? 0) < 1) return { ok: false, reason: "Investiga Comercio interestelar 1" };
+  } else if (target.type === "sistema" || target.type === "cuerpo" || target.type === "estacion") {
     return { ok: false, reason: "Misión no válida para ese destino" };
   } else if (target.type === "nido") {
     const nest = state.nests.find((n) => n.id === target.nestId);
@@ -638,7 +657,7 @@ export function planMission(
     if (ammoCharges > ammoCapacity) return { ok: false, reason: `En las naves caben ${ammoCapacity} cargas` };
   }
   const wantBasic = Math.max(0, Math.min(ammoCapacity - ammoCharges, Math.floor(orders.basicCharges ?? ammoCapacity - ammoCharges)));
-  const basicCharges = Math.min(wantBasic, Math.floor(p.ammoStock ?? 0));
+  const basicCharges = Math.max(0, Math.min(wantBasic, Math.floor((p.ammoStock ?? 0) - (orders.goods?.municion ?? 0))));
 
   if (kind === "ataque" || kind === "mineria") {
     const lim = fleetLimits(p, state.research);
@@ -675,17 +694,22 @@ export function planMission(
   const cargo = cargoCapacity(healthy, damaged);
 
   const load = orders.cargo ?? ZERO();
-  const loadTotal = load.ferrita + load.silicio + load.helio3;
+  const goodsLoad = orders.goods ?? {};
+  const loadTotal = load.ferrita + load.silicio + load.helio3 + goodsTotal(goodsLoad);
   if (loadTotal > 0) {
-    if (kind !== "transporte" && kind !== "despliegue") return { ok: false, reason: "Esta misión no lleva carga" };
-    if (RESOURCES.some((r) => load[r] < 0)) return { ok: false, reason: "Carga no válida" };
+    if (kind !== "transporte" && kind !== "despliegue" && kind !== "comercio") return { ok: false, reason: "Esta misión no lleva carga" };
+    if (RESOURCES.some((r) => load[r] < 0) || GOODS.some((g) => (goodsLoad[g] ?? 0) < 0)) return { ok: false, reason: "Carga no válida" };
     if (loadTotal > cargo) return { ok: false, reason: `La bodega es de ${cargo.toLocaleString("es")}` };
     for (const r of RESOURCES) {
       const need = load[r] + (r === "helio3" ? fuel : 0);
       if (p.resources[r] + 1e-9 < need) return { ok: false, reason: `No hay tanto ${r === "helio3" ? "helio-3" : r} (con el combustible)` };
     }
+    for (const g of GOODS) {
+      if ((goodsLoad[g] ?? 0) > stockOf(p, g) + 1e-9) return { ok: false, reason: g === "municion" ? "No hay tanta munición en el depósito" : "No hay tantos bienes en el asentamiento" };
+    }
   }
-  if (kind === "transporte" && loadTotal <= 0) return { ok: false, reason: "Elige qué recursos llevar" };
+  if (kind === "transporte" && loadTotal <= 0) return { ok: false, reason: "Elige qué llevar" };
+  if (kind === "comercio" && cargo <= 0) return { ok: false, reason: "Un convoy necesita bodega: lleva cargueros" };
   if (p.resources.helio3 + 1e-9 < fuel) return { ok: false, reason: `Faltan ${Math.ceil(fuel - p.resources.helio3)} de helio-3 para el viaje` };
 
   if (kind === "mineria" && target.type === "cuerpo") {
@@ -713,6 +737,13 @@ export function sendMission(
   orders: FleetOrders = {},
 ): FleetCheck<Mission> {
   advance(state, nowMs);
+  return launchMission(state, planetId, kind, target, ships, orders);
+}
+
+/** Envía una flota en el instante actual de la partida (sin mover el reloj: rutas automáticas). */
+export function launchMission(
+  state: GameState, planetId: string, kind: MissionKind, target: MissionTarget, ships: Record<string, number>, orders: FleetOrders = {},
+): FleetCheck<Mission> {
   const plan = planMission(state, planetId, kind, target, ships, orders);
   if (!plan.ok) return plan;
   const p = getPlanet(state, planetId);
@@ -721,10 +752,21 @@ export function sendMission(
   for (const d of v.damaged) p.damaged.splice(p.damaged.indexOf(d), 1);
   p.resources.helio3 -= v.fuel;
   const cargo = ZERO();
-  if (orders.cargo && (kind === "transporte" || kind === "despliegue")) {
+  const carries = kind === "transporte" || kind === "despliegue" || kind === "comercio";
+  if (orders.cargo && carries) {
     for (const r of RESOURCES) {
       cargo[r] = Math.floor(orders.cargo[r]);
       p.resources[r] -= cargo[r];
+    }
+  }
+  let goods: Goods | undefined;
+  if (orders.goods && carries) {
+    for (const g of GOODS) {
+      const n = Math.floor(orders.goods[g] ?? 0);
+      if (n <= 0) continue;
+      goods ??= {};
+      goods[g] = n;
+      addStock(p, g, -n);
     }
   }
   const m: Mission = {
@@ -732,6 +774,8 @@ export function sendMission(
     departAt: state.now, arriveAt: state.now + v.travelMs, returnAt: state.now + v.travelMs + v.backMs, phase: "ida",
   };
   if (orders.returnTo && orders.returnTo !== planetId && kind !== "despliegue") m.returnTo = orders.returnTo;
+  if (goods) m.goods = goods;
+  if (kind === "comercio") m.trade = { sellAll: orders.trade?.sellAll ?? true, buy: { ...(orders.trade?.buy ?? {}) } };
   if (kind === "ataque") {
     m.doctrine = orders.doctrine ?? "asalto";
     m.officerId = orders.officerId ?? null;
@@ -767,6 +811,14 @@ function bankOre(m: Mission, t: number) {
   const x = m.mining!;
   const total = Math.floor(minedSoFar(m, t));
   for (const r of RESOURCES) m.cargo[r] = Math.floor(total * x.mix[r]);
+  if (x.rare) {
+    const g: Goods = {};
+    for (const [id, f] of Object.entries(x.rare) as [GoodId, number][]) {
+      const n = Math.floor(total * f);
+      if (n > 0) g[id] = n;
+    }
+    m.goods = g;
+  }
   x.banked = total;
   x.since = t;
 }
@@ -784,6 +836,7 @@ export function recallMission(state: GameState, missionId: number, nowMs: number
     m.returnAt = state.now + backLegMs(state, m);
   }
   m.phase = "vuelta";
+  m.legStart = state.now;
   m.tickAt = null;
   return true;
 }
@@ -1075,6 +1128,7 @@ function terraformTick(state: GameState, m: Mission) {
   const key = bodyKey(target.coords.galaxy, target.coords.system, target.body);
   if (ownerOf(state, target.coords, target.body)) {
     m.phase = "vuelta";
+    m.legStart = t;
     m.returnAt = t + (m.arriveAt - m.departAt);
     m.tickAt = null;
     return;
@@ -1090,6 +1144,7 @@ function terraformTick(state: GameState, m: Mission) {
   }
   if (hab >= 100) {
     m.phase = "vuelta";
+    m.legStart = t;
     m.returnAt = t + (m.arriveAt - m.departAt);
     m.tickAt = null;
   } else m.tickAt = t + terraformTickMs(state);
@@ -1107,11 +1162,33 @@ export function miningRaiders(security: Security, rng: ReturnType<typeof createR
   return { ships, pilots: 3 };
 }
 
+/** Raros que sacan los mineros de profundidad: parte de la mena total por bien, según el cuerpo. */
+export function miningRare(state: GameState, m: Pick<Mission, "ships" | "damaged">, c: Coords, bodyId: string): Goods | undefined {
+  const body = findBody(systemAt(state, c), bodyId);
+  if (!body) return undefined;
+  const w = rareYieldOf(body.kind === "asteroide" ? "asteroide" : body.type);
+  let rate = 0;
+  let rare = 0;
+  const one = (id: string, n: number) => {
+    const k = SHIP_CLASSES[id]?.mining;
+    if (!k) return;
+    rate += n * k.rate;
+    rare += n * k.rate * (k.rare ?? 0);
+  };
+  for (const [id, n] of Object.entries(m.ships)) one(id, n);
+  for (const d of m.damaged) one(d.id, 1);
+  if (rate <= 0 || rare <= 0) return undefined;
+  const out: Goods = {};
+  for (const [g, f] of Object.entries(w) as [GoodId, number][]) out[g] = (rare / rate) * f;
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** La flota minera llega: empieza a extraer hasta llenar la bodega (o hasta que aparezcan piratas). */
 function startMining(state: GameState, m: Mission, t: number) {
   const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
   const x = m.mining!;
   x.mix = miningMix(state, target.coords, target.body);
+  x.rare = miningRare(state, m, target.coords, target.body);
   x.since = t;
   x.banked = 0;
   x.fullAt = x.perHour > 0 ? t + Math.round((x.hold / x.perHour) * HOUR) : t;
@@ -1124,6 +1201,7 @@ function startMining(state: GameState, m: Mission, t: number) {
 
 function goHome(state: GameState, m: Mission, t: number) {
   m.phase = "vuelta";
+  m.legStart = t;
   m.tickAt = null;
   m.returnAt = t + backLegMs(state, m);
 }
@@ -1134,7 +1212,7 @@ function miningTick(state: GameState, m: Mission) {
   if (x.pirateAt != null && x.pirateAt <= x.fullAt) return miningPirates(state, m, x.pirateAt);
   bankOre(m, x.fullAt);
   addReport(state, {
-    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: bodega llena`, outcome: "informe", mined: { ...m.cargo },
+    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: bodega llena`, outcome: "informe", mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined,
     note: "La flota vuelve a la base con la mena.",
   });
   goHome(state, m, t);
@@ -1185,6 +1263,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   let k = outcome === "derrota" ? 1 - MINING.lootOnDefeat : 1;
   if (total * k > cap.hold) k = total > 0 ? cap.hold / total : 0;
   for (const r of RESOURCES) m.cargo[r] = Math.floor(m.cargo[r] * k);
+  if (m.goods) for (const g of GOODS) if (m.goods[g]) m.goods[g] = Math.floor(m.goods[g]! * k);
   const lost: Resources = { ferrita: before.ferrita - m.cargo.ferrita, silicio: before.silicio - m.cargo.silicio, helio3: before.helio3 - m.cargo.helio3 };
   x.hold = cap.hold;
   x.perHour = cap.perHour;
@@ -1213,6 +1292,80 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   goHome(state, m, t);
 }
 
+// ───────────────────────────── Comercio ─────────────────────────────
+
+/**
+ * Un convoy llega a un mercado. Fuera de los centros de Vanguardia puede caer
+ * en una emboscada pirata (menos probable con escolta); si la pierde, los
+ * piratas se llevan parte de la carga. Después vende, entrega contratos y
+ * compra.
+ */
+function tradeArrive(state: GameState, m: Mission, t: number) {
+  const st = stationById(state, (m.target as { stationId: string }).stationId);
+  if (!st) return;
+  const name = st.name;
+  const escorts = Object.entries(m.ships).filter(([id]) => isWarship(id)).reduce((a, [id, n]) => a + n * Math.max(0.1, SHIP_CLASSES[id]!.sizePoints), 0);
+  const rng = createRng(battleSeed(state, m.id * 53 + 13));
+  const chance = st.vanguard ? 0 : TRADE.ambushChance[st.security] * (escorts >= 2 ? 0.5 : 1);
+  let battle: BattleResult | undefined;
+  let outcome: BattleReport["outcome"] = "informe";
+  let ammoUsed: BattleReport["ammoUsed"];
+  let lostNote = "";
+  if (rng.chance(chance)) {
+    const p = getPlanet(state, m.planetId);
+    const raiders = miningRaiders(st.security, createRng(battleSeed(state, m.id * 59 + 17)));
+    const officer = m.officerId != null ? state.officers.find((o) => o.id === m.officerId) : undefined;
+    const nc = officerNc(officer);
+    battle = resolveBattle({
+      attacker: { name: "Piratas", fleets: [{ name: "Piratas de ruta", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
+      defender: {
+        name: "Convoy",
+        fleets: [{ name: "Convoy", commander: { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, doctrine: "defensa", groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)) }],
+        bonus: playerBonus(state.research),
+      },
+      terrainId: "abierto",
+      seed: battleSeed(state, m.id * 61 + 19),
+    });
+    ammoUsed = burnAmmo(m, battle.defensor.kineticShots ?? 0);
+    const mine = survivors(battle.defensor);
+    m.ships = mine.ships;
+    m.damaged = mine.damaged;
+    outcome = battle.winner === "defensor" ? "victoria" : battle.winner === "atacante" ? "derrota" : "empate";
+    awardXp(state, p, battle.defensor, battle.atacante, outcome, t, m.officerId);
+    const alive = count(m.ships) + m.damaged.length > 0;
+    if (!alive) {
+      addReport(state, {
+        at: t, kind: "comercio", title: `Emboscada camino de ${name}`, playerSide: "defensor", battle, outcome, ammoUsed,
+        note: "Los piratas destruyeron el convoy con toda su carga.",
+      });
+      m.cargo = ZERO();
+      delete m.goods;
+      return;
+    }
+    // Si pierde (o empata), los piratas se llevan parte; lo que no cabe en las bodegas que quedan, se pierde.
+    let k = outcome === "victoria" ? 1 : 1 - TRADE.ambushLoot;
+    const cap = cargoCapacity(m.ships, m.damaged);
+    const load = missionLoad(m);
+    if (load * k > cap) k = load > 0 ? cap / load : 0;
+    if (k < 1) {
+      for (const r of RESOURCES) m.cargo[r] = Math.floor(m.cargo[r] * k);
+      if (m.goods) for (const g of GOODS) if (m.goods[g]) m.goods[g] = Math.floor(m.goods[g]! * k);
+      lostNote = " Los piratas se llevaron parte de la carga.";
+    }
+  }
+  const done = tradeAtStation(state, m, t);
+  const soldN = Object.keys(done.sold).length;
+  const boughtN = Object.keys(done.bought).length;
+  addReport(state, {
+    at: t, kind: "comercio", title: battle ? `Emboscada en ${name}` : `Comercio en ${name}`, outcome, battle, ammoUsed,
+    playerSide: battle ? "defensor" : undefined,
+    trade: { sold: done.sold, bought: done.bought, credits: Math.round(done.credits), contracts: done.contracts },
+    mined: boughtN ? { ...m.cargo } : undefined,
+    goods: m.goods && goodsTotal(m.goods) > 0 ? { ...m.goods } : undefined,
+    note: `${soldN || boughtN || done.contracts ? "Operaciones hechas." : "No había nada que vender ni comprar."}${lostNote} El convoy vuelve a la base.`,
+  });
+}
+
 // ───────────────────────────── Llegadas y regresos ─────────────────────────────
 
 function arrive(state: GameState, m: Mission) {
@@ -1220,6 +1373,7 @@ function arrive(state: GameState, m: Mission) {
   if (m.kind === "mineria") return startMining(state, m, t);
   if (m.kind === "despliegue") return deploy(state, m, t);
   if (m.kind === "transporte") deliver(state, m, t);
+  else if (m.kind === "comercio") tradeArrive(state, m, t);
   else if (m.kind === "exploracion" && m.target.type === "sistema") explore(state, m, m.target.coords, t);
   else if (m.kind === "colonizacion" || m.kind === "puesto") settle(state, m, t);
   else if (m.kind === "terraformacion") {
@@ -1238,13 +1392,22 @@ function arrive(state: GameState, m: Mission) {
   }
 }
 
+/** Descarga bienes en un asentamiento: la munición básica va a su depósito. */
+function unloadGoods(dest: Planet, goods: Goods | undefined) {
+  const { municion, ...rest } = goods ?? {};
+  addGoods((dest.goods ??= {}), rest);
+  if (municion) storeBasicAmmo(dest, municion);
+}
+
 /** Transporte: descarga en el asentamiento de destino (aunque supere sus almacenes) y vuelve. */
 function deliver(state: GameState, m: Mission, t: number) {
   const dest = state.planets.find((x) => x.id === (m.target as { planetId: string }).planetId);
   if (!dest) return;
   for (const r of RESOURCES) dest.resources[r] += m.cargo[r];
+  unloadGoods(dest, m.goods);
   pushLog(state, { at: t, type: "transporte_entregado", planetId: dest.id, cargo: { ...m.cargo } });
   m.cargo = ZERO();
+  delete m.goods;
 }
 
 /** Despliegue: la flota se queda en el destino (o vuelve si ya no puede recibirla). */
@@ -1252,6 +1415,7 @@ function deploy(state: GameState, m: Mission, t: number) {
   const dest = state.planets.find((x) => x.id === (m.target as { planetId: string }).planetId);
   if (!dest || !canHostFleet(dest)) {
     m.phase = "vuelta";
+    m.legStart = t;
     m.returnAt = t + (t - m.departAt);
     return;
   }
@@ -1278,10 +1442,12 @@ function land(state: GameState, m: Mission, dest: Planet, at: number) {
     }
   }
   if (m.ammo && m.ammoLoaded) add(dest.ammo, m.ammo, m.ammoLoaded); // vuelve la munición que no se usó
-  if (m.basicLoaded) dest.ammoStock = (dest.ammoStock ?? 0) + m.basicLoaded;
+  // La básica vuelve al depósito sin pasar de su capacidad (lo que sobre se desmonta).
+  if (m.basicLoaded) storeBasicAmmo(dest, m.basicLoaded);
   for (const [id, n] of Object.entries(m.ships)) add(dest.ships, id, n);
   dest.damaged.push(...m.damaged);
   for (const r of RESOURCES) dest.resources[r] += m.cargo[r];
+  unloadGoods(dest, m.goods);
 }
 
 function returnHome(state: GameState, m: Mission) {
@@ -1289,6 +1455,7 @@ function returnHome(state: GameState, m: Mission) {
   const p = back && canHostFleet(back) ? back : getPlanet(state, m.planetId);
   land(state, m, p, m.returnAt);
   pushLog(state, { at: m.returnAt, type: "flota_regresa", planetId: p.id, missionId: m.id });
+  routeLanded(state, m, m.returnAt);
 }
 
 // ───────────────────────────── Piratas ─────────────────────────────

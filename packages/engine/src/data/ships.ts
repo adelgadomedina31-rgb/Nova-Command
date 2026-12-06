@@ -73,7 +73,7 @@ export interface ShipClass {
    * Nave minera: mena que extrae por hora (a x1) y bodega de mena. Lleva
    * torretas contra cazas, pero cuenta como nave de apoyo en la flota.
    */
-  mining?: { rate: number; hold: number };
+  mining?: { rate: number; hold: number; rare?: number };
 }
 
 const ship = (s: ShipClass) => s;
@@ -189,6 +189,40 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     weapons: [{ name: "Torretas defensivas", damage: 18, shots: 6, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } }],
     cost: { ferrita: 30000, silicio: 15000, helio3: 4000 }, supplyDays: 20, combatant: true, cargo: 0, fuel: 110, drive: "fusion",
     mining: { rate: 6000, hold: 25000 },
+  }),
+  // Fase 5: naves civiles completas (documento: "Naves civiles").
+  carguero_pesado: ship({
+    id: "carguero_pesado", name: "Carguero pesado", tags: ["apoyo"], sizePoints: 0, signature: 6,
+    hull: 1500, shield: 25, shieldType: "deflector", speed: 7500, drive: "fusion",
+    weapons: [], cost: { ferrita: 6000, silicio: 6000, helio3: 0 }, supplyDays: 10, combatant: false, cargo: 25000, fuel: 50,
+  }),
+  transporte_rapido: ship({
+    id: "transporte_rapido", name: "Transporte rápido", tags: ["apoyo"], sizePoints: 0, signature: 2,
+    hull: 500, shield: 40, shieldType: "deflector", speed: 22000, drive: "plasma",
+    weapons: [], cost: { ferrita: 5000, silicio: 5000, helio3: 1500 }, supplyDays: 5, combatant: false, cargo: 3000, fuel: 30,
+  }),
+  transporte_blindado: ship({
+    id: "transporte_blindado", name: "Transporte blindado", tags: ["apoyo"], sizePoints: 0, signature: 7,
+    hull: 6000, shield: 450, shieldType: "reactivo", speed: 8000, drive: "fusion",
+    weapons: [], cost: { ferrita: 20000, silicio: 12000, helio3: 3000 }, supplyDays: 15, combatant: false, cargo: 12000, fuel: 80,
+  }),
+  granelero: ship({
+    id: "granelero", name: "Granelero", tags: ["apoyo"], sizePoints: 0, signature: 16,
+    hull: 8000, shield: 100, shieldType: "deflector", speed: 4000, drive: "fusion",
+    weapons: [], cost: { ferrita: 40000, silicio: 20000, helio3: 5000 }, supplyDays: 20, combatant: false, cargo: 80000, fuel: 200,
+  }),
+  dron_minero: ship({
+    id: "dron_minero", name: "Dron minero", tags: ["apoyo"], sizePoints: 0, signature: 1,
+    hull: 250, shield: 5, shieldType: "deflector", speed: 5000,
+    weapons: [], cost: { ferrita: 2000, silicio: 1500, helio3: 0 }, supplyDays: 3, combatant: false, cargo: 0, fuel: 8,
+    mining: { rate: 500, hold: 1500 },
+  }),
+  minero_profundidad: ship({
+    id: "minero_profundidad", name: "Minero de profundidad", tags: ["apoyo", "media"], sizePoints: 1, signature: 7,
+    hull: 2200, shield: 90, shieldType: "reactivo", speed: 5000, drive: "fusion",
+    weapons: [{ name: "Torreta defensiva", damage: 16, shots: 3, type: "cinetico", prefers: ["caza"] }],
+    cost: { ferrita: 15000, silicio: 10000, helio3: 3000 }, supplyDays: 15, combatant: true, cargo: 0, fuel: 70,
+    mining: { rate: 1200, hold: 4000, rare: 0.05 },
   }),
   // Satélite solar (astillero pequeño): da energía, no sale del planeta y no combate.
   // Está expuesto en órbita: cada ataque al planeta destruye una parte, aunque ganes.

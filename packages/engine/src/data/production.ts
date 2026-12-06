@@ -48,6 +48,13 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "nave_minera", facility: "astillero_pequeno", level: 2, tech: { mineria_espacial: 1, propulsion_combustion: 2 }, role: "Extrae mena de asteroides, lunas y planetas sin colonizarlos y vuelve con la bodega llena. Torretas solo contra cazas." },
   { id: "barcaza_minera", facility: "astillero_mediano", level: 1, tech: { mineria_espacial: 4, laseres_extraccion: 2, motor_fusion: 2 }, role: "Minera pesada: cinco veces la bodega de una nave minera. Lenta y muy valiosa: llévala con escolta." },
   { id: "terraformadora", facility: "astillero_mediano", level: 2, tech: { terraformacion: 1, quimica: 3 }, role: "Se queda en órbita de un planeta hostil y sube su habitabilidad poco a poco. Gasta recursos cada hora." },
+  // ── Fase 5: naves civiles completas ──
+  { id: "carguero_pesado", facility: "astillero_pequeno", level: 6, tech: { motor_fusion: 1, ingenieria_estructural: 3 }, role: "El caballo de batalla del comercio: 25.000 de carga." },
+  { id: "transporte_rapido", facility: "astillero_mediano", level: 2, tech: { impulso_plasma: 1 }, role: "Muy veloz y poca bodega: para mercancía cara (raros y refinados)." },
+  { id: "transporte_blindado", facility: "astillero_mediano", level: 3, tech: { materiales_compuestos: 3, escudos: 3 }, role: "Escudo y blindaje para rutas peligrosas: aguanta una emboscada mientras la escolta pelea." },
+  { id: "granelero", facility: "astillero_orbital", level: 1, tech: { aleaciones_avanzadas: 2 }, role: "Enorme y lento: 80.000 de carga para mover minerales a granel." },
+  { id: "dron_minero", facility: "astillero_pequeno", level: 1, tech: { electronica: 1, mineria_espacial: 1 }, role: "Minero barato y pequeño, sin armas: para cuerpos cercanos y seguros." },
+  { id: "minero_profundidad", facility: "astillero_mediano", level: 4, tech: { mineria_profunda: 3, materiales_compuestos: 3, mineria_espacial: 2 }, role: "Extrae además recursos raros (iridio, xenón, cristal de plasma) según el cuerpo." },
   { id: "centinela", facility: "centro_defensa", level: 1, tech: { balistica: 1 }, role: "Cañón barato; absorbe disparos." },
   { id: "enjambre", facility: "centro_defensa", level: 2, tech: { balistica: 3 }, role: "Antiaérea con disparo encadenado contra cazas." },
   { id: "avispa", facility: "centro_defensa", level: 3, tech: { coheteria: 2 }, role: "Salvas de misiles contra fragatas." },

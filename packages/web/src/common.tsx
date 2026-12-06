@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import type { GameState, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
 import { Amt, RES_NAME } from "./res";
@@ -113,6 +113,73 @@ export function ShortageNote({ s, credits }: { s?: Shortage | null; credits?: nu
 }
 
 /**
+ * Arrastrar para reordenar una cola: con el ratón, clic y mantener en
+ * cualquier parte de la tarjeta; en pantallas táctiles, desde el asa ⋮⋮
+ * (así el dedo sigue pudiendo desplazar la página). Lo que está en marcha no
+ * se mueve ni se puede adelantar.
+ */
+function useQueueDrag(items: QueueEntry[], onMove: (from: number, to: number) => void, pastRunning = false) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const st = useRef<{ from: number; y0: number; id: number; active: boolean; rects: DOMRect[] } | null>(null);
+  const [view, setView] = useState<{ from: number; dy: number; over: number; active: boolean } | null>(null);
+  const minIndex = pastRunning ? 0 : items.findIndex((it) => !(it.start !== null && it.end !== null));
+
+  const overFor = (y: number, from: number, rects: DOMRect[]) => {
+    let over = from;
+    for (let j = 0; j < rects.length; j++) {
+      const mid = rects[j]!.top + rects[j]!.height / 2;
+      if (j > from && y > mid) over = j;
+      if (j < from && y < mid && over === from) over = j;
+    }
+    return Math.max(minIndex < 0 ? 0 : minIndex, over);
+  };
+
+  const down = (e: RPointerEvent<HTMLLIElement>, i: number) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("button, a, input, select")) return;
+    if (e.pointerType !== "mouse" && !t.closest("[data-grip]")) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const lis = Array.from(listRef.current?.children ?? []) as HTMLElement[];
+    st.current = { from: i, y0: e.clientY, id: e.pointerId, active: false, rects: lis.map((x) => x.getBoundingClientRect()) };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.pointerType !== "mouse") e.preventDefault();
+  };
+  const move = (e: RPointerEvent<HTMLLIElement>) => {
+    const d = st.current;
+    if (!d || e.pointerId !== d.id) return;
+    const dy = e.clientY - d.y0;
+    if (!d.active && Math.abs(dy) < 5) return;
+    d.active = true;
+    e.preventDefault();
+    const r = d.rects[d.from]!;
+    const y = r.top + r.height / 2 + dy;
+    setView({ from: d.from, dy, over: overFor(y, d.from, d.rects), active: true });
+  };
+  const finish = (commit: boolean) => {
+    const d = st.current;
+    st.current = null;
+    if (commit && d?.active && view && view.over !== view.from) onMove(view.from, view.over);
+    setView(null);
+  };
+  const styleFor = (i: number): React.CSSProperties | undefined => {
+    if (!view?.active || !st.current) return undefined;
+    const rects = st.current.rects;
+    if (i === view.from) return { transform: `translateY(${view.dy}px)`, zIndex: 5 };
+    const h = rects[view.from]!.height + 8;
+    if (view.from < view.over && i > view.from && i <= view.over) return { transform: `translateY(${-h}px)` };
+    if (view.from > view.over && i < view.from && i >= view.over) return { transform: `translateY(${h}px)` };
+    return undefined;
+  };
+  return {
+    listRef, styleFor, down, move,
+    up: () => finish(true),
+    cancel: () => finish(false),
+    from: view?.from ?? -1,
+    active: !!view?.active,
+  };
+}
+
+/**
  * Cola dinámica: lo que está en marcha arriba con su barra; el resto se puede
  * subir, bajar o quitar. Cada orden se paga al empezar; si faltan recursos lo
  * dice en rojo y arranca sola cuando los haya.
@@ -126,6 +193,8 @@ export function QueuePanel(props: {
   max?: number;
   onMove: (from: number, to: number) => void;
   onRemove: (index: number) => void;
+  /** Se puede arrastrar por encima de lo que está en marcha (la prioridad de pago única lo pausa). */
+  dragPastRunning?: boolean;
   /** Texto del botón quitar cuando está en marcha. */
   refundText?: string;
   /** Texto de ayuda bajo la lista. */
@@ -133,6 +202,7 @@ export function QueuePanel(props: {
 }) {
   const { items, now } = props;
   const [confirm, setConfirm] = useState<string | null>(null);
+  const drag = useQueueDrag(items, props.onMove, props.dragPastRunning);
   const waiting = items.some((it) => it.start === null && (it.shortage || it.creditsShort));
   return (
     <section className={`panel qpanel ${items.length === 0 ? "empty" : ""}`}>
@@ -142,7 +212,7 @@ export function QueuePanel(props: {
       </div>
       {items.length === 0 && <div className="muted small">{props.empty ?? "Vacía."}</div>}
       {items.length > 0 && (
-        <ol className="qlist">
+        <ol className={`qlist ${drag.active ? "dragging" : ""}`} ref={drag.listRef}>
           {items.map((it, i) => {
             const running = it.start !== null && it.end !== null;
             const lacking = !running && !!(it.shortage || it.creditsShort);
@@ -152,8 +222,22 @@ export function QueuePanel(props: {
             const canDown = it.canDown ?? (!running && i < items.length - 1);
             const asking = confirm === it.key;
             return (
-              <li key={it.key} className={`qitem ${state} ${lacking ? "lacking" : ""}`}>
+              <li
+                key={it.key}
+                className={`qitem ${state} ${lacking ? "lacking" : ""} ${running ? "" : "draggable"} ${drag.from === i && drag.active ? "lifted" : ""}`}
+                style={drag.styleFor(i)}
+                onPointerDown={(e) => !running && drag.down(e, i)}
+                onPointerMove={drag.move}
+                onPointerUp={drag.up}
+                onPointerCancel={drag.cancel}
+                title={running ? undefined : "Arrastra para cambiar la prioridad"}
+              >
                 <div className="qthumb">
+                  {!running && (
+                    <span className="qgrip" data-grip aria-hidden>
+                      <svg viewBox="0 0 10 16"><circle cx="3" cy="3" r="1.4" /><circle cx="7" cy="3" r="1.4" /><circle cx="3" cy="8" r="1.4" /><circle cx="7" cy="8" r="1.4" /><circle cx="3" cy="13" r="1.4" /><circle cx="7" cy="13" r="1.4" /></svg>
+                    </span>
+                  )}
                   {it.thumb ? <img src={it.thumb} alt="" draggable={false} /> : <span className="qglyph">{it.glyph ?? "◆"}</span>}
                   <span className="qpos mono">{i + 1}</span>
                 </div>

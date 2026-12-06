@@ -5,10 +5,11 @@ import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
 import type { Doctrine } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
+import type { Goods, ItemId, RecipeId } from "../data/goods";
 import { createRng } from "../rng";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -129,6 +130,10 @@ export interface Planet {
   ammoStock: number;
   /** La fábrica repone sola el depósito básico (se puede pausar). */
   ammoAuto: boolean;
+  /** Fase 5: bienes almacenados (raros y refinados). */
+  goods: Goods;
+  /** Receta de la refinería (null: parada). */
+  refinery: RecipeId | null;
 }
 
 /**
@@ -197,7 +202,7 @@ export interface PirateNest {
 
 export type MissionKind =
   | "ataque" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "puesto" | "terraformacion"
-  | "mineria" | "despliegue" | "transporte";
+  | "mineria" | "despliegue" | "transporte" | "comercio";
 
 /** Qué hace una flota minera si aparecen piratas. */
 export type MiningStance = "huir" | "combatir";
@@ -218,12 +223,23 @@ export interface MiningState {
   stance: MiningStance;
   /** Bodega llena. */
   fullAt: number;
+  /** Raros que salen con la mena (parte de la mena total por bien), si hay mineros de profundidad. */
+  rare?: Goods;
 }
 export type MissionTarget =
   | { type: "nido"; nestId: string }
   | { type: "orbita"; planetId: string }
   | { type: "sistema"; coords: Coords }
-  | { type: "cuerpo"; coords: Coords; body: string };
+  | { type: "cuerpo"; coords: Coords; body: string }
+  | { type: "estacion"; stationId: string };
+
+/** Órdenes de un convoy de comercio: qué vender y qué comprar al llegar. */
+export interface TradeOrders {
+  /** Vender toda la carga que no sea para un contrato. */
+  sellAll: boolean;
+  /** Qué comprar (unidades) con los créditos del imperio, hasta llenar la bodega. */
+  buy: Partial<Record<ItemId, number>>;
+}
 
 export interface Mission {
   id: number;
@@ -252,6 +268,14 @@ export interface Mission {
   returnTo?: string;
   /** Minería: extracción en curso. */
   mining?: MiningState;
+  /** Fase 5: bienes que lleva (raros y refinados). */
+  goods?: Goods;
+  /** Comercio: órdenes de compra y venta en el mercado de destino. */
+  trade?: TradeOrders;
+  /** Ruta automática a la que pertenece. */
+  routeId?: number;
+  /** Cuándo empezó el tramo de vuelta (si no, al llegar): para dibujar el viaje. */
+  legStart?: number;
 }
 
 export interface Raid {
@@ -266,7 +290,7 @@ export interface Raid {
 export interface BattleReport {
   id: number;
   at: number;
-  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion" | "mineria" | "transporte" | "despliegue";
+  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion" | "mineria" | "transporte" | "despliegue" | "comercio";
   title: string;
   /** Lado del jugador en la batalla. */
   playerSide?: "atacante" | "defensor";
@@ -289,6 +313,10 @@ export interface BattleReport {
   ammoUsed?: { shots: number; basic: number; special: number; type?: string };
   /** Minería: mena traída o perdida. */
   mined?: Resources;
+  /** Raros traídos (minería) o bienes de un convoy. */
+  goods?: Goods;
+  /** Comercio: lo vendido y lo comprado (unidades), los créditos netos y la recompensa de contratos. */
+  trade?: { sold: Partial<Record<ItemId, number>>; bought: Partial<Record<ItemId, number>>; credits: number; contracts: number };
   read: boolean;
 }
 
@@ -308,7 +336,76 @@ export type GameEvent =
   | { at: number; type: "oficial_asciende"; officerId: number; name: string; level: number }
   | { at: number; type: "oficial_caido"; officerId: number; name: string; captured: boolean }
   | { at: number; type: "academia_terminada"; planetId: string; what: string }
-  | { at: number; type: "tripulacion_sube"; planetId: string; classId: string; level: number };
+  | { at: number; type: "tripulacion_sube"; planetId: string; classId: string; level: number }
+  | { at: number; type: "contrato_cumplido"; contractId: string; title: string; reward: number }
+  | { at: number; type: "contrato_fallido"; contractId: string; title: string }
+  | { at: number; type: "orden_completada"; orderId: number; item: ItemId; side: "compra" | "venta"; qty: number }
+  | { at: number; type: "creditos_agotados" };
+
+/** Una orden de compra o de venta a precio fijo en el mercado de la región de un puerto. */
+export interface MarketOrder {
+  id: number;
+  planetId: string;
+  stationId: string;
+  item: ItemId;
+  side: "compra" | "venta";
+  /** Unidades pedidas y ya cruzadas. */
+  qty: number;
+  filled: number;
+  /** Precio por unidad (antes de impuestos). */
+  price: number;
+  /** Venta: impuesto que se cobra al cruzar. Compra: créditos reservados que quedan. */
+  tax: number;
+  reserved: number;
+  createdAt: number;
+}
+
+export interface MarketState {
+  /** Efecto de tus compras y ventas en cada precio ("estacion:bien"): valor y desde cuándo se desvanece. */
+  impact: Record<string, { v: number; at: number }>;
+  orders: MarketOrder[];
+  /** Última hora de mercado procesada (las órdenes se cruzan en cada hora de partida). */
+  lastTick: number;
+}
+
+export type ContractKind = "entrega" | "caza";
+
+/** Un contrato del tablón (se genera cada día de partida) o aceptado. */
+export interface Contract {
+  id: string;
+  kind: ContractKind;
+  title: string;
+  /** Entrega: qué, cuánto y dónde. */
+  item?: ItemId;
+  qty?: number;
+  stationId?: string;
+  /** Caza: nido a destruir. */
+  nestId?: string;
+  reward: number;
+  /** Plazo desde que se acepta (ms de reloj real). */
+  durationMs: number;
+  acceptedAt?: number;
+  deadline?: number;
+  status?: "activo" | "cumplido" | "fallido";
+  doneAt?: number;
+}
+
+/** Ruta automática de cargueros entre dos asentamientos propios. */
+export interface Route {
+  id: number;
+  from: string;
+  to: string;
+  ships: Record<string, number>;
+  /** Lo que se deja siempre en el origen. */
+  keep: Resources;
+  /** Llevar también los bienes (raros y refinados). */
+  goods: boolean;
+  active: boolean;
+  missionId: number | null;
+  /** Si no había nada que llevar, cuándo se vuelve a intentar. */
+  nextTryAt: number | null;
+  trips: number;
+}
 
 export interface GameState {
   schemaVersion: number;
@@ -339,6 +436,10 @@ export interface GameState {
   terraform: Record<string, number>;
   /** Oficiales del imperio (fase 4). */
   officers: Officer[];
+  /** Fase 5: mercado (órdenes e impacto de tus operaciones), contratos y rutas automáticas. */
+  market: MarketState;
+  contracts: Contract[];
+  routes: Route[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.
@@ -415,6 +516,9 @@ export function createGame(opts: NewGameOptions): GameState {
     explored: [systemKey(home.coords.galaxy, home.coords.system)],
     terraform: {},
     officers: [],
+    market: { impact: {}, orders: [], lastTick: opts.nowMs },
+    contracts: [],
+    routes: [],
   };
 }
 
@@ -458,6 +562,8 @@ export const emptyMilitary = () => ({
   academy: [] as AcademyItem[],
   ammoStock: 0,
   ammoAuto: true,
+  goods: {} as Goods,
+  refinery: null as RecipeId | null,
 });
 
 export const emptyProduction = () =>

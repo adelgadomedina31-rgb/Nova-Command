@@ -8,7 +8,7 @@ import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { systemKey } from "../data/universe";
 import { FACILITIES } from "../data/production";
-import { basicStockCapacity, fleetAmmoCapacity } from "./army";
+import { basicStockCapacity, fleetAmmoCapacity, storeBasicAmmo } from "./army";
 import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
@@ -185,6 +185,31 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       for (const a of (p.academy as Raw[]) ?? []) a.prio = ++seq;
     }
     return { ...raw, schemaVersion: 9, prioSeq: seq };
+  },
+  // v9 → v10 (fase 5, economía profunda): bienes y refinería en cada asentamiento,
+  // mercado, contratos y rutas; edificios y tecnologías nuevos a 0.
+  // La munición básica que pasaba del máximo del depósito se desmonta y devuelve sus recursos.
+  9: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => {
+      const q = {
+        ...p,
+        goods: (p.goods as Raw) ?? {},
+        refinery: (p.refinery as string) ?? null,
+        buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+        resources: { ...(p.resources as Raw) },
+      } as unknown as Planet;
+      const stock = q.ammoStock ?? 0;
+      q.ammoStock = 0;
+      storeBasicAmmo(q, stock);
+      return q;
+    });
+    return {
+      ...raw, schemaVersion: 10, planets,
+      research: { ...emptyResearch(), ...(raw.research as Raw) },
+      market: (raw.market as Raw) ?? { impact: {}, orders: [], lastTick: (raw.now as number) ?? 0 },
+      contracts: (raw.contracts as Raw[]) ?? [],
+      routes: (raw.routes as Raw[]) ?? [],
+    };
   },
 };
 

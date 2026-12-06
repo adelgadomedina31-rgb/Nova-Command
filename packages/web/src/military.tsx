@@ -5,10 +5,11 @@ import {
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
+  GOODS, ITEMS, ITEM_NAMES, stockOf, type GoodId, type Goods, type ItemId,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { clock, duration, num } from "./format";
-import { Amt, Amts, UnitIcon } from "./res";
+import { Amt, Amts, GoodIcon, GoodsLine, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
 
@@ -17,6 +18,7 @@ const coords = (c: { galaxy: number; system: number; position: number }) => `[${
 const KIND_TEXT: Record<BattleReport["kind"], string> = {
   ataque: "Ataque", defensa: "Defensa", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
   colonizacion: "Colonización", terraformacion: "Terraformación", mineria: "Minería", transporte: "Transporte", despliegue: "Despliegue",
+  comercio: "Comercio",
 };
 const OUTCOME_TEXT: Record<BattleReport["outcome"], string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "Informe" };
 
@@ -194,6 +196,7 @@ const NO_SHIPS: Record<MissionKind, string> = {
   mineria: "Necesitas una nave minera (Astillero pequeño 2, Minería espacial 1).",
   despliegue: "No hay naves aquí.",
   transporte: "Necesitas cargueros (Astillero pequeño 1, Propulsión de combustión 2).",
+  comercio: "Necesitas cargueros (Astillero pequeño 1, Propulsión de combustión 2). Puedes añadir escolta.",
 };
 
 /** Cuántas naves de cada tipo se proponen al abrir el compositor. */
@@ -202,6 +205,7 @@ function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: 
   if (kind === "espionaje" || kind === "reciclaje" || kind === "despliegue") return max;
   if (kind === "mineria") return SHIP_CLASSES[id]?.mining ? max : 0;
   if (kind === "transporte") return Math.min(1, max);
+  if (kind === "comercio") return (SHIP_CLASSES[id]?.cargo ?? 0) > 0 && !SHIP_CLASSES[id]?.combatant ? max : 0;
   return Math.min(1, max);
 }
 
@@ -237,12 +241,25 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const [basic, setBasic] = useState("");
   const [cargo, setCargo] = useState<Record<keyof Resources, string>>({ ferrita: "0", silicio: "0", helio3: "0" });
   const cargoRes: Resources = { ferrita: Math.max(0, Number(cargo.ferrita) || 0), silicio: Math.max(0, Number(cargo.silicio) || 0), helio3: Math.max(0, Number(cargo.helio3) || 0) };
+  const [goodsSel, setGoodsSel] = useState<Partial<Record<GoodId, string>>>({});
+  const goodsLoad: Goods = {};
+  for (const gid of GOODS) {
+    const n = Math.max(0, Math.min(Math.floor(stockOf(planet, gid)), Math.floor(Number(goodsSel[gid]) || 0)));
+    if (n > 0) goodsLoad[gid] = n;
+  }
+  const [sellAll, setSellAll] = useState(true);
+  const [buy, setBuy] = useState<Partial<Record<ItemId, string>>>({});
+  const buyOrders: Partial<Record<ItemId, number>> = {};
+  for (const [it, n] of Object.entries(buy) as [ItemId, string][]) if (Number(n) > 0) buyOrders[it] = Math.floor(Number(n));
+  const carries = plan.kind === "transporte" || plan.kind === "despliegue" || plan.kind === "comercio";
   const sendOrders: FleetOrders = {
     ...orders,
     officerId: plan.kind === "ataque" || plan.kind === "despliegue" ? orders.officerId : null,
     ammoCharges: special.trim() === "" ? undefined : Math.max(0, Math.floor(Number(special) || 0)),
     basicCharges: basic.trim() === "" ? undefined : Math.max(0, Math.floor(Number(basic) || 0)),
-    cargo: plan.kind === "transporte" || plan.kind === "despliegue" ? cargoRes : undefined,
+    cargo: carries ? cargoRes : undefined,
+    goods: carries ? goodsLoad : undefined,
+    trade: plan.kind === "comercio" ? { sellAll, buy: buyOrders } : undefined,
   };
   const check = planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
   const pos = fleetPositions(planet, ships);
@@ -365,16 +382,47 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         </div>
       )}
 
-      {(plan.kind === "transporte" || plan.kind === "despliegue") && (
+      {carries && (
         <div className="orders">
-          <div className="lbl">Carga{v ? ` · bodega ${num(v.cargo)}` : ""}</div>
+          <div className="lbl">{plan.kind === "comercio" ? "Carga para vender o entregar" : "Carga"}{v ? ` · bodega ${num(v.cargo)}` : ""}</div>
           <div className="picker">
             {(Object.keys(RES_NAMES) as (keyof Resources)[]).map((r) => (
               <label key={r} className="pick">
-                <span>{RES_NAMES[r]} <span className="muted small">(hay {num(planet.resources[r])})</span></span>
+                <span><ResIcon r={r} /> {RES_NAMES[r]} <span className="muted small">(hay {num(planet.resources[r])})</span></span>
                 <input type="number" min={0} inputMode="numeric" value={cargo[r]} onChange={(e) => setCargo({ ...cargo, [r]: e.target.value })} />
               </label>
             ))}
+            {GOODS.filter((gid) => stockOf(planet, gid) >= 1).map((gid) => (
+              <label key={gid} className="pick">
+                <span><GoodIcon g={gid} /> {ITEM_NAMES[gid]} <span className="muted small">(hay {num(stockOf(planet, gid))})</span></span>
+                <input type="number" min={0} inputMode="numeric" value={goodsSel[gid] ?? "0"} onChange={(e) => setGoodsSel({ ...goodsSel, [gid]: e.target.value })} />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {plan.kind === "comercio" && (
+        <div className="orders">
+          <div className="field">
+            <span>Al llegar</span>
+            <div className="seg">
+              <button className={sellAll ? "on" : ""} onClick={() => setSellAll(true)}>Vender la carga</button>
+              <button className={!sellAll ? "on" : ""} onClick={() => setSellAll(false)}>Solo entregar contratos</button>
+            </div>
+          </div>
+          <div className="lbl">Comprar allí y traer (con tus créditos, hasta llenar la bodega)</div>
+          <div className="picker">
+            {ITEMS.map((it) => (
+              <label key={it} className="pick">
+                <span><ItemIcon item={it} /> {ITEM_NAMES[it]}</span>
+                <input type="number" min={0} inputMode="numeric" placeholder="0" value={buy[it] ?? ""} onChange={(e) => setBuy({ ...buy, [it]: e.target.value })} />
+              </label>
+            ))}
+          </div>
+          <div className="small muted">
+            Los contratos de entrega de este mercado se cumplen solos si llevas la mercancía. Fuera de los centros de Vanguardia hay
+            emboscadas piratas{escorts === 0 ? ": una escolta de dos naves de combate o más las reduce a la mitad." : "; tu escolta las reduce a la mitad."}
           </div>
         </div>
       )}
@@ -420,66 +468,6 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         Enviar flota
       </button>
     </section>
-  );
-}
-
-export function Movements({ game, planet, act, all }: { game: GameState; planet: Planet; act: Act; all?: boolean }) {
-  const raids = all ? game.planets.flatMap((p) => incomingRaids(game, p.id)) : incomingRaids(game, planet.id);
-  const missions = all ? game.missions : game.missions.filter((m) => m.planetId === planet.id || m.returnTo === planet.id);
-  const from = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
-  if (raids.length === 0 && missions.length === 0)
-    return all ? (
-      <section className="panel">
-        <div className="lbl">Movimientos</div>
-        <div className="muted small">No hay flotas en vuelo. Envíalas desde Flotas (piratas, despliegues, transportes) o desde Galaxia (explorar, colonizar y minar).</div>
-      </section>
-    ) : null;
-  return (
-    <div className="panel">
-      <div className="lbl">Movimientos{all ? " del imperio" : ""}</div>
-      {raids.map((r) => (
-        <div key={`r${r.id}`} className="move raid">
-          <div className="qline">
-            <span>⚠ Incursión de {game.nests.find((n) => n.id === r.nestId)?.name}{all ? ` → ${from(r.planetId)}` : ""}</span>
-            <span className="mono">{duration(r.arriveAt - game.now)}</span>
-          </div>
-          <div className="small muted">{Object.entries(r.ships).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}</div>
-        </div>
-      ))}
-      {missions.map((m) => {
-        const at = m.phase === "ida" ? m.arriveAt : m.phase === "vuelta" ? m.returnAt : m.tickAt ?? game.now;
-        const n = Object.values(m.ships).reduce((a, x) => a + x, 0) + m.damaged.length;
-        const mined = m.kind === "mineria" && m.phase === "orbita" ? minedSoFar(m, game.now) : 0;
-        const status =
-          m.phase === "ida" ? "De camino" : m.phase === "vuelta" ? `Volviendo${m.returnTo ? ` a ${from(m.returnTo)}` : ""}` : m.kind === "mineria" ? "Minando" : "En órbita: próximo punto de habitabilidad";
-        return (
-          <div key={m.id} className="move">
-            <div className="qline">
-              <span>{MISSION_NAMES[m.kind]} · {targetName(game, m.target)}</span>
-              <span className="mono">{duration(at - game.now)}</span>
-            </div>
-            <div className="small muted">
-              {all ? `Desde ${from(m.planetId)} · ` : ""}
-              {status} · {n} {n === 1 ? "nave" : "naves"}
-              {m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 > 0 && <> · trae <Amts res={m.cargo} /></>}
-            </div>
-            {m.kind === "mineria" && m.phase === "orbita" && m.mining && (
-              <>
-                <div className="bar dep"><span style={{ width: `${(100 * mined) / Math.max(1, m.mining.hold)}%` }} /></div>
-                <div className="small muted">
-                  Mena {num(mined)} / {num(m.mining.hold)} · {m.mining.stance === "huir" ? "huye si hay piratas" : "combate si hay piratas"}
-                </div>
-              </>
-            )}
-            {m.phase !== "vuelta" && (
-              <button className="btn ghost small" onClick={() => act((g, now) => recallMission(g, m.id, now))}>
-                {m.kind === "mineria" && m.phase === "orbita" ? "Cortar la extracción y volver" : "Hacer volver"}
-              </button>
-            )}
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -623,7 +611,9 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
           {r.playerSide === "atacante" && " (lo que cupo en las bodegas)"}
         </div>
       )}
-      {r.mined && <div className="small">Mena en las bodegas: <Amts res={r.mined} /></div>}
+      {r.trade && <TradeSummary t={r.trade} />}
+      {r.mined && <div className="small">{r.kind === "comercio" ? "Recursos comprados" : "Mena en las bodegas"}: <Amts res={r.mined} /></div>}
+      {r.goods && Object.keys(r.goods).length > 0 && <div className="small">{r.kind === "comercio" ? "Bienes a bordo" : "Raros"}: <GoodsLine goods={r.goods} /></div>}
       {r.bounty && <div className="small effect">Recompensa: {num(r.bounty)} créditos</div>}
       {r.satellitesLost && <div className="small">Satélites solares destruidos en órbita: {r.satellitesLost}</div>}
       {r.defensesRebuilt && (

@@ -1,0 +1,138 @@
+/**
+ * Fase 5, economía profunda: bienes que no son los tres recursos básicos.
+ * Los raros se extraen solo en ciertos cuerpos; los refinados salen de la
+ * Refinería a partir de recursos y raros. Todos se compran y venden en los
+ * mercados (documento: "Recursos", "Mercado y comercio").
+ */
+import { RESOURCES, type ResourceId } from "./buildings";
+import type { TechId } from "./research";
+
+export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "combustible_salto" | "municion";
+export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma"];
+export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "combustible_salto"];
+/** La munición básica también se compra y se vende: en el planeta vive en el depósito de munición. */
+export const MUNITION_GOODS: readonly GoodId[] = ["municion"];
+export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...REFINED_GOODS, ...MUNITION_GOODS];
+export type Goods = Partial<Record<GoodId, number>>;
+
+/** Todo lo que se compra y se vende: los tres recursos y los bienes. */
+export type ItemId = ResourceId | GoodId;
+export const ITEMS: readonly ItemId[] = [...RESOURCES, ...GOODS];
+export const isGood = (id: string): id is GoodId => (GOODS as readonly string[]).includes(id);
+
+export const ITEM_NAMES: Record<ItemId, string> = {
+  ferrita: "Ferrita",
+  silicio: "Silicio",
+  helio3: "Helio-3",
+  iridio: "Iridio",
+  xenon: "Xenón",
+  cristal_plasma: "Cristal de plasma",
+  aleaciones: "Aleaciones",
+  componentes: "Componentes electrónicos",
+  combustible_salto: "Combustible de salto",
+  municion: "Munición básica",
+};
+
+/** Precio de referencia en créditos (el de los centros de Vanguardia, sin vaivenes). */
+export const REF_PRICE: Record<ItemId, number> = {
+  ferrita: 1,
+  silicio: 1.5,
+  helio3: 3,
+  iridio: 40,
+  xenon: 50,
+  cristal_plasma: 120,
+  aleaciones: 9,
+  componentes: 26,
+  combustible_salto: 34,
+  municion: 12,
+};
+
+/**
+ * Recursos raros por tipo de cuerpo: peso de cada raro en el Extractor de
+ * recursos raros. Los planetas templados y oceánicos casi no tienen: hay que
+ * expandirse (o comprar) para conseguirlos.
+ */
+export const RARE_YIELD: Record<string, Partial<Record<GoodId, number>>> = {
+  volcanico: { iridio: 1, cristal_plasma: 0.3 },
+  sin_atmosfera: { iridio: 0.7 },
+  arido: { iridio: 0.4 },
+  gaseoso: { xenon: 1.3, cristal_plasma: 0.3 },
+  helado: { xenon: 0.9 },
+  oceanico: { xenon: 0.3 },
+  rocosa: { iridio: 0.4 },
+  helada: { xenon: 1 },
+  volcanica: { iridio: 0.5, cristal_plasma: 0.7 },
+  metalica: { iridio: 1.3 },
+  asteroide: { iridio: 1, cristal_plasma: 0.2 },
+};
+
+export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> => RARE_YIELD[bodyType] ?? {};
+
+/** Extractor de recursos raros: unidades por hora a x1 del nivel 1 (P = factor · N · 1,1^N · peso). */
+export const RARE_FACTOR = 1.5;
+
+export type RecipeId = "aleaciones" | "componentes" | "combustible_salto";
+
+export interface Recipe {
+  id: RecipeId;
+  /** Qué consume por cada unidad que produce. */
+  inputs: Partial<Record<ItemId, number>>;
+  /** Unidades por hora a x1 en el nivel 1 de la refinería. */
+  rate: number;
+  tech: Partial<Record<TechId, number>>;
+  description: string;
+}
+
+export const RECIPES: Record<RecipeId, Recipe> = {
+  aleaciones: {
+    id: "aleaciones", inputs: { ferrita: 4, silicio: 1 }, rate: 20, tech: { refinado: 1 },
+    description: "4 de ferrita y 1 de silicio por aleación. Lo que más vende un imperio minero.",
+  },
+  componentes: {
+    id: "componentes", inputs: { silicio: 4, iridio: 0.25 }, rate: 12, tech: { refinado: 2, electronica: 3 },
+    description: "4 de silicio y un cuarto de iridio por componente.",
+  },
+  combustible_salto: {
+    id: "combustible_salto", inputs: { helio3: 3, xenon: 0.25 }, rate: 12, tech: { refinado: 3, quimica: 4 },
+    description: "3 de helio-3 y un cuarto de xenón por unidad.",
+  },
+};
+export const RECIPE_IDS = Object.keys(RECIPES) as RecipeId[];
+
+/** Parámetros de la economía de la fase 5. */
+export const TRADE = {
+  /** Impuesto de los mercados regionales y cuánto baja por nivel de Comercio interestelar (y el mínimo). */
+  regionalTax: 0.05,
+  taxPerCommerce: 0.005,
+  minTax: 0.01,
+  /** Impuesto de los centros de comercio de Vanguardia. */
+  vanguardTax: 0.01,
+  /** Diferencia entre comprar y vender respecto al precio medio. */
+  spread: 0.03,
+  /** Volumen (en créditos) que mueve el precio un ~50 % en un mercado regional; los centros aguantan el triple. */
+  depthCredits: 120_000,
+  vanguardDepth: 3,
+  /** Horas de partida para que el efecto de tus ventas en el precio se reduzca a la mitad. */
+  impactHalfLifeH: 24,
+  /** Las órdenes se cruzan una vez por hora de partida, cada vez hasta esta parte del volumen. */
+  orderFillShare: 0.12,
+  maxOrders: 6,
+  /** Prima de precio según la seguridad de la región (lo más caro y lo más lucrativo, en zonas sin ley). */
+  securityPremium: { alta: 1, baja: 1.08, sin_ley: 1.2 } as Record<"alta" | "baja" | "sin_ley", number>,
+  /** Probabilidad de emboscada pirata a un convoy al llegar a un mercado, por seguridad (los centros son zona segura). */
+  ambushChance: { alta: 0.04, baja: 0.18, sin_ley: 0.4 } as Record<"alta" | "baja" | "sin_ley", number>,
+  /** Si el convoy pierde, los piratas se llevan esta parte de la carga. */
+  ambushLoot: 0.6,
+  /** Comerciante: cambia un recurso básico por otro al precio de referencia, perdiendo esta parte. */
+  merchantFee: 0.2,
+  /** Reprocesar: parte del coste que se recupera (más por nivel de Reprocesado, con tope). */
+  reprocessBase: 0.5,
+  reprocessPerLevel: 0.05,
+  reprocessMax: 0.8,
+  /** Impuestos: créditos por hora (a x1) por cada habitante de planetas y colonias. */
+  taxPerPop: 0.0001,
+  /** Mantenimiento de cada puesto avanzado, créditos por hora a x1. Sin créditos, rinden la mitad. */
+  outpostUpkeep: 12,
+  /** Contratos aceptados a la vez. */
+  maxContracts: 3,
+};

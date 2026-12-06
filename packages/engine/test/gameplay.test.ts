@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BASIC_AMMO, SCHEMA_VERSION, SHIP_CLASSES, advance, basicStockCapacity, buildingRequirements, canBuild, createGame, deleteReport, deleteReports,
+  BASIC_AMMO, SCHEMA_VERSION, basicAmmoAway, basicRefillPerHour, storeBasicAmmo, SHIP_CLASSES, advance, basicStockCapacity, buildingRequirements, canBuild, createGame, deleteReport, deleteReports,
   deserialize, enqueueRepair, fleetAmmoCapacity, fleetPositions, fuelCost, legOf, maxLevelOn, miningCapacity, planMission, playerBonus,
   productionRequirements, recallMission, sendMission, serialize, shieldBonusFor, systemAt, techRequirements, travelDistance,
   type GameState, type Mission,
@@ -209,6 +209,54 @@ describe("munición básica", () => {
     if (!plan.ok) throw new Error(plan.reason);
     expect(plan.value.basicShort).toBe(true);
     expect(plan.value.basicCharges).toBe(0);
+  });
+});
+
+describe("munición básica: el depósito no se desborda", () => {
+  it("lo que vuelve en la flota cabe porque su hueco quedó reservado", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.ships.fragata = 4;
+    const cap = basicStockCapacity(p);
+    p.ammoStock = cap;
+    const sent = sendMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { fragata: 4 }, T0);
+    if (!sent.ok) throw new Error(sent.reason);
+    const away = sent.value.basicLoaded!;
+    expect(away).toBeGreaterThan(0);
+    // Mientras la flota está fuera, la fábrica no repone su hueco.
+    advance(g, sent.value.arriveAt - 1);
+    expect(p.ammoStock + basicAmmoAway(g, p)).toBeLessThanOrEqual(cap + 1e-6);
+    recallMission(g, sent.value.id, sent.value.arriveAt - 1);
+    advance(g, sent.value.returnAt + 10 * HOUR);
+    expect(p.ammoStock).toBeLessThanOrEqual(cap + 1e-6);
+    expect(p.ammoStock).toBeCloseTo(cap, 3);
+  });
+
+  it("lo que no cabe se desmonta y devuelve sus recursos", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    const cap = basicStockCapacity(p);
+    p.ammoStock = cap - 100;
+    const fe = p.resources.ferrita;
+    expect(storeBasicAmmo(p, 300)).toBe(200);
+    expect(p.ammoStock).toBe(cap);
+    expect(p.resources.ferrita - fe).toBe(200 * BASIC_AMMO.cost.ferrita);
+  });
+
+  it("una partida v8 con el depósito desbordado se recorta al cargarla", () => {
+    const g = ready();
+    const raw = JSON.parse(serialize(g));
+    raw.schemaVersion = 8;
+    raw.planets[0].ammoStock = 9000;
+    const back = deserialize(JSON.stringify(raw));
+    expect(back.planets[0]!.ammoStock).toBeLessThanOrEqual(basicStockCapacity(back.planets[0]!));
+  });
+
+  it("la reposición es lenta: un nivel de fábrica no llena el depósito en una hora de x8", () => {
+    const g = createGame({ seed: 2, nowMs: T0 });
+    const p = g.planets[0]!;
+    p.buildings.fabrica_municion = 1;
+    expect(basicRefillPerHour(p, g.speed)).toBeLessThan(basicStockCapacity(p) / 2);
   });
 });
 

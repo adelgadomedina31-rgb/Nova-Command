@@ -15,8 +15,11 @@ import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from 
 import { fleetNextEvent, processFleetEventsAt } from "./fleet";
 import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./orders";
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
-import { refillBasicAmmo } from "./army";
+import { basicAmmoAway, refillBasicAmmo } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
+import { rareYieldOf } from "../data/goods";
+import { creditRates, industryStep, upkeepPenalty } from "./industry";
+import { marketNextEvent, processMarketAt } from "./market";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -25,9 +28,11 @@ const curve = (n: number) => n * 1.1 ** n;
 export interface EconomyContext {
   speed: GameSpeed;
   research: Record<TechId, number>;
+  /** Fase 5: sin créditos para el mantenimiento, los puestos avanzados rinden la mitad. */
+  state?: GameState;
 }
 
-const ctxOf = (s: GameState): EconomyContext => ({ speed: s.speed, research: s.research });
+const ctxOf = (s: GameState): EconomyContext => ({ speed: s.speed, research: s.research, state: s });
 
 function scaled(base: Resources, growth: number, level: number): Resources {
   const k = growth ** (level - 1);
@@ -135,7 +140,8 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
       perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0));
     }
   }
-  for (const r of RESOURCES) perHour[r] *= c.speed;
+  const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
+  for (const r of RESOURCES) perHour[r] *= c.speed * penalty;
   return { perHour, energy };
 }
 
@@ -246,6 +252,7 @@ function processEventsAt(state: GameState, t: number) {
       changed = true;
     }
     if (processFleetEventsAt(state, t)) changed = true;
+    if (processMarketAt(state, t)) changed = true;
     if (!changed) return;
   }
 }
@@ -292,6 +299,14 @@ export function advance(state: GameState, nowMs: number): GameState {
     if (rf != null && rf < next) next = rf;
     const ff = fleetNextEvent(state);
     if (ff < next) next = Math.max(t, ff);
+    const mk = marketNextEvent(state);
+    if (mk < next) next = Math.max(t, mk);
+    // Créditos: impuestos menos mantenimiento. Quedarse sin ellos cambia la producción de los puestos.
+    const cr = creditRates(state);
+    if (cr.net < 0 && state.credits > 0) {
+      const zero = t + Math.ceil((state.credits / -cr.net) * HOUR);
+      if (zero < next) next = Math.max(t + 1, zero);
+    }
     // Una orden en espera arranca en cuanto se reúnen sus recursos: también es un suceso.
     for (const p of state.planets) {
       const w = blockingNeed(state, p);
@@ -307,10 +322,19 @@ export function advance(state: GameState, nowMs: number): GameState {
     state.planets.forEach((p, i) => {
       const before = p.deposit;
       integrate(p, rates[i]!, next - t);
-      refillBasicAmmo(p, (next - t) / HOUR, state.speed);
+      industryStep(state, p, rates[i]!.energy.ratio, next - t);
+      refillBasicAmmo(p, (next - t) / HOUR, state.speed, basicAmmoAway(state, p));
       if (depletion[i]! <= next) p.deposit = 0;
       if (before != null && before > 0 && p.deposit === 0) pushLog(state, { at: next, type: "yacimiento_agotado", planetId: p.id });
     });
+    if (cr.net !== 0) {
+      const had = state.credits;
+      state.credits = Math.max(0, state.credits + (cr.net * (next - t)) / HOUR);
+      if (had > 0 && state.credits <= 1e-6) {
+        state.credits = 0;
+        pushLog(state, { at: next, type: "creditos_agotados" });
+      }
+    }
     state.now = next;
   }
   throw new Error("advance: demasiados sucesos en un solo avance");
@@ -369,6 +393,9 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   for (const [req, lvl] of Object.entries(d.requiresTech ?? {}) as [TechId, number][]) {
     const have = research[req] ?? 0;
     out.push({ kind: "tecnologia", label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+  }
+  if (building === "extractor_raros" && Object.keys(rareYieldOf(p.bodyType)).length === 0) {
+    out.push({ kind: "lugar", label: "Este cuerpo no tiene recursos raros", ok: false });
   }
   const max = maxLevelOn(p, building);
   if (Number.isFinite(max)) {

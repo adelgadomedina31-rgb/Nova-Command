@@ -43,7 +43,11 @@ export type TechId =
   | "eficiencia_combustible"
   | "mineria_espacial"
   | "laseres_extraccion"
-  | "bodegas_mineras";
+  | "bodegas_mineras"
+  // Fase 5: economía profunda.
+  | "comercio"
+  | "refinado"
+  | "reprocesado";
 
 export type TechBranch =
   | "Industria"
@@ -53,7 +57,8 @@ export type TechBranch =
   | "Propulsión"
   | "Armas"
   | "Escudos"
-  | "Doctrina y mando";
+  | "Doctrina y mando"
+  | "Comercio y logística";
 
 export interface TechDef {
   id: TechId;
@@ -293,6 +298,28 @@ Object.assign(TECHS, {
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
+Object.assign(TECHS, {
+  // Fase 5: economía profunda.
+  comercio: t({
+    id: "comercio", name: "Comercio interestelar", branch: "Comercio y logística",
+    baseCost: { ferrita: 1000, silicio: 2000, helio3: 500 }, costGrowth: 2, lab: 2,
+    requires: { propulsion_combustion: 2 },
+    effect: "Nivel 1: Puerto comercial, convoyes de comercio y contratos. Nivel 3: rutas automáticas de cargueros. −0,5 % de impuesto en los mercados por nivel.",
+  }),
+  refinado: t({
+    id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
+    requires: { quimica: 2 },
+    effect: "Nivel 1: Refinería (aleaciones). Nivel 2: componentes electrónicos. Nivel 3: combustible de salto. +10 % de producción de la refinería por nivel.",
+  }),
+  reprocesado: t({
+    id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 500 }, costGrowth: 2, lab: 2,
+    requires: { refinado: 1 },
+    effect: "Reprocesar naves y defensas en la refinería devuelve el 50 % de su coste, +5 % por nivel (como mucho, el 80 %).",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
+
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
 
 /** Bonos de las tecnologías por nivel. */
@@ -325,6 +352,8 @@ export const TECH_BONUS = {
   /** Extracción y bodega de las naves mineras por nivel. */
   miningRatePerLevel: 0.1,
   miningHoldPerLevel: 0.1,
+  /** Producción extra de la refinería por nivel de Refinado eficiente. */
+  refineryPerLevel: 0.1,
 };
 
 /** Horas de investigación: (Fe + Si) / (1000 · (1 + laboratorio)), como en OGame. */

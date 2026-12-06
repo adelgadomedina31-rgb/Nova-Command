@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  SCHEMA_VERSION, advance, buildCost, cancelBuild, cancelProduction, cancelResearch, createGame, deserialize, enqueueBuild, enqueueCourse,
+  SCHEMA_VERSION, creditRates, advance, buildCost, cancelBuild, cancelProduction, cancelResearch, createGame, deserialize, enqueueBuild, enqueueCourse,
   enqueueProduction, enqueueResearch, moveBuild, moveProduction, moveResearch, recruitOfficer, researchCost, serialize,
   shortageOf, unitCost, planetOrders, moveOrder, type GameState,
 } from "../src/index";
@@ -178,7 +178,8 @@ describe("colas dinámicas: academia y guardado", () => {
     advance(g, T0 + 2 * HOUR);
     // Arranca en cuanto el reloj ve los créditos (el instante en que llegaron).
     expect(p.academy[0]!.startedAt).toBe(T0 + HOUR);
-    expect(g.credits).toBe(100_000 - p.academy[0]!.creditCost);
+    // Más los impuestos del planeta de esa hora (fase 5).
+    expect(g.credits).toBeCloseTo(100_000 - p.academy[0]!.creditCost + creditRates(g).net, 3);
   });
 
   it("una partida v7 se migra: lo que esperaba ya pagado se devuelve", () => {
