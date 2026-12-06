@@ -188,6 +188,7 @@ describe("terraformación", () => {
     expect(now - start).toBeGreaterThanOrEqual(11);
     expect(now - start).toBeLessThanOrEqual(13);
     expect(getPlanet(g, "p1").resources.silicio).toBeLessThan(si + 1);
+    g.nests = []; // sin incursiones que pillen la terraformadora atracada
     advance(g, g.now + 30 * DAY);
     expect(habitability(g, coords, s)).toBe(100);
     expect(g.missions).toHaveLength(0);

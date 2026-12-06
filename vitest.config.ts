@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  test: { include: ["packages/*/test/**/*.test.ts"] },
+  // Las simulaciones Monte Carlo de combate tardan unos segundos en máquinas lentas.
+  test: { include: ["packages/*/test/**/*.test.ts"], testTimeout: 30_000 },
 });

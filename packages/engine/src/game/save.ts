@@ -11,7 +11,9 @@ import { FACILITIES } from "../data/production";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
 import { rollMoonSize } from "./colonies";
-import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { PIRATES, PIRATE_NAMES } from "../data/pirates";
+import { createRng } from "../rng";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -236,6 +238,31 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       return { ...rest, loaded: { ...cap, proyectil: basic === undefined ? cap.proyectil : Math.min(cap.proyectil, basic) } };
     });
     return { ...raw, schemaVersion: 11, planets, missions };
+  },
+  // v11 → v12 (defensa planetaria por capas): flota defensora por defecto (toda la
+  // flota de combate, 100 % de munición y 50 % de helio-3), búnkeres a 0, sin
+  // defensas derribadas ni edificios dañados. Los nidos pasan a ser de
+  // saqueadores, guardan el nombre del jefe y aparecen nidos nuevos repartidos por la galaxia.
+  11: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => ({
+      ...p, buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
+      guard: (p.guard as Raw) ?? defaultGuard(), wrecked: (p.wrecked as Raw) ?? {}, buildingDamage: (p.buildingDamage as Raw) ?? {},
+    })) as unknown as Planet[];
+    const nests = ((raw.nests as Raw[]) ?? []).map((n) => ({
+      ...n, type: (n.type as string) ?? "saqueadores", boss: (n.boss as string) ?? String(n.name).split(" de ").slice(1).join(" de "),
+    })) as unknown as PirateNest[];
+    const home = planets.find((p) => p.kind === "planeta")?.coords ?? planets[0]!.coords;
+    const rng = createRng(((raw.seed as number) ^ 0x12ab34) >>> 0);
+    const used = new Set(nests.map((n) => n.boss));
+    let nextId = (raw.nextId as number) ?? 1;
+    const now = (raw.now as number) ?? 0;
+    for (let i = nests.length; i < 3 + PIRATES.extraNests; i++) {
+      const free = PIRATE_NAMES.filter((x) => !used.has(x));
+      const boss = free.length > 0 ? free[rng.int(free.length)]! : `Pirata ${nextId}`;
+      used.add(boss);
+      nests.push(spreadNest(rng, `n${nextId++}`, home, boss, now, raw.speed as GameSpeed));
+    }
+    return { ...raw, schemaVersion: 12, planets, nests, nextId };
   },
 };
 

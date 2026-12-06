@@ -94,6 +94,7 @@ describe("economía", () => {
     const p = g.planets[0]!;
     const before = energyBalance(p).produced;
     expect(before).toBeGreaterThan(0);
+    g.nests = []; // sin piratas que bombardeen la central
     advance(g, T0 + 1000 * HOUR);
     expect(energyBalance(p).produced).toBe(before);
   });

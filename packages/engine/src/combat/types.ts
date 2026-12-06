@@ -29,6 +29,19 @@ export interface FleetInput {
   supply?: Partial<Supplies>;
   /** Cargas de la munición especial de los grupos. Sin dato: sin límite. */
   specialCharges?: number;
+  /**
+   * Capa de la defensa (asedio a un planeta o una base): 0 la flota defensora,
+   * 1 la reserva, 2 la órbita (minas, escudos y defensas orbitales), 3 la
+   * superficie. El atacante solo puede apuntar a la capa más baja que sigue en
+   * pie; las naves de capas de más atrás no disparan hasta que les toca, y las
+   * defensas fijas disparan siempre que tengan alcance.
+   */
+  layer?: number;
+  /**
+   * Helio-3 en los tanques para maniobrar (cada ronda gasta un poco) y para
+   * huir a otro sistema. Sin dato: sin límite.
+   */
+  fuel?: number;
 }
 
 export interface SideInput {
@@ -56,6 +69,18 @@ export interface BattleInput {
   terrainId: string;
   seed: number;
   maxRounds?: number;
+  /**
+   * Rondas de aproximación: en la primera solo disparan las armas de largo
+   * alcance; en la segunda, también las de alcance medio (ver APPROACH_STEPS).
+   */
+  approach?: number;
+  /**
+   * Asedio: el defensor tiene capas y defensas fijas. Si su flota se
+   * desmoraliza huye (si tiene combustible) pero las defensas siguen peleando.
+   */
+  siege?: boolean;
+  /** Nombres de las capas del defensor, para el informe. */
+  layerNames?: string[];
 }
 
 export type SideKey = "atacante" | "defensor";
@@ -66,6 +91,8 @@ export interface RoundSnapshot {
   defensor: { points: number; ships: number; morale: number };
   /** Fuego de cada bando en la ronda (proyectiles, impactos y daño hecho). */
   fire?: Record<SideKey, { shots: number; hits: number; damage: number }>;
+  /** Fase de la batalla en esta ronda (aproximación, flota, órbita, superficie…). */
+  phase?: string;
 }
 
 /** Fuego de una familia de armas en toda la batalla (proyectiles, impactos y daño a escudo y casco). */
@@ -80,7 +107,10 @@ export interface ClassLosses {
   destroyed: number;
   disabled: number;
   lostInRetreat: number;
+  /** Supervivientes (incluye las que huyeron a tiempo). */
   survived: number;
+  /** De las supervivientes, las que huyeron del combate. */
+  escaped?: number;
 }
 
 export interface SideResult {
@@ -104,6 +134,11 @@ export interface SideResult {
   ammoShots?: Partial<Record<WeaponFamily, number>>;
   /** Fuego por familia de armas. */
   fire?: Partial<Record<WeaponFamily, FireStats>>;
+  /** Helio-3 gastado por flota en maniobras y en huir (solo flotas con combustible). */
+  fleetFuel?: number[];
+  /** Flotas que huyeron del combate (índices) y las que no pudieron por falta de combustible. */
+  fled?: number[];
+  stranded?: number[];
 }
 
 export interface BattleResult {

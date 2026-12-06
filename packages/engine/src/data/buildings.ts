@@ -38,7 +38,11 @@ export type BuildingId =
   | "refineria"
   | "puerto_comercial"
   // Energía almacenada.
-  | "banco_baterias";
+  | "banco_baterias"
+  // Búnkeres: recursos a salvo de saqueos.
+  | "bunker_ferrita"
+  | "bunker_silicio"
+  | "bunker_helio3";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -62,6 +66,8 @@ export interface BuildingDef {
   battery?: number;
   /** Almacén: recurso cuya capacidad amplía. */
   stores?: ResourceId;
+  /** Búnker: recurso que protege de los saqueos (capacidad = factor · N · 1.1^N). */
+  protects?: { resource: ResourceId; factor: number };
   /** Requisitos: otros edificios con nivel mínimo. */
   requires?: Partial<Record<BuildingId, number>>;
   /** Requisitos de investigación. */
@@ -240,6 +246,28 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.7, battery: 4000,
     requires: { central_termica: 4 }, requiresTech: { ingenieria_energetica: 2 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
     description: "Guarda la energía que sobra. Si las centrales se dañan o caen los satélites, el planeta tira de la reserva sin perder producción hasta vaciarla. También carga las celdas de energía de láseres y plasma, que se pueden vender o descargar de vuelta a la batería.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Búnkeres: lo guardado aquí no se lo lleva un saqueo, para poder reconstruir tras una derrota.
+  bunker_ferrita: def({
+    id: "bunker_ferrita", name: "Búnker de ferrita", kind: "almacen",
+    baseCost: { ferrita: 2000, silicio: 1000, helio3: 0 }, costGrowth: 1.7, protects: { resource: "ferrita", factor: 4000 },
+    requires: { almacen_ferrita: 2, centro_defensa: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
+    description: "Cámara blindada bajo tierra. La ferrita que cabe aquí no se la lleva un saqueo: es la reserva para reparar y reconstruir si pierdes el planeta.",
+  }),
+  bunker_silicio: def({
+    id: "bunker_silicio", name: "Búnker de silicio", kind: "almacen",
+    baseCost: { ferrita: 2000, silicio: 1500, helio3: 0 }, costGrowth: 1.7, protects: { resource: "silicio", factor: 3000 },
+    requires: { almacen_silicio: 2, centro_defensa: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
+    description: "Silicio a salvo de saqueos y bombardeos, para levantar el planeta tras un ataque.",
+  }),
+  bunker_helio3: def({
+    id: "bunker_helio3", name: "Búnker de helio-3", kind: "almacen",
+    baseCost: { ferrita: 2500, silicio: 1500, helio3: 0 }, costGrowth: 1.7, protects: { resource: "helio3", factor: 1500 },
+    requires: { tanque_helio3: 2, centro_defensa: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
+    description: "Depósito criogénico enterrado: el helio-3 que guarda no se lo llevan, y siempre queda combustible para que la flota escape o vuelva.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 
