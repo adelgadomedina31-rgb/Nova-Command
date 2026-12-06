@@ -739,3 +739,8 @@ input { font: inherit; }
 .last-supply { border-top: 1px solid #22304d; padding-top: 8px; }
 .orders .supply-bars, .orders .fuel-track, .orders.fuel > * { grid-column: 1 / -1; }
 .fuel-track input[type="range"] { display: block; }
+.hull-chip { display: inline-block; min-width: 22px; padding: 0 5px; margin-right: 6px; border-radius: 4px; font: 600 11px/18px var(--mono, monospace); text-align: center; vertical-align: 1px; border: 1px solid currentColor; }
+.hull-chip.h-s { color: #8fb3d9; }
+.hull-chip.h-m { color: #5fdca0; }
+.hull-chip.h-l { color: #f3c14b; }
+.hull-chip.h-xl { color: #ff7a8a; }

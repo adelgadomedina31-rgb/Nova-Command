@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SCHEMA_VERSION, SHIP_CLASSES, SIZES, advance, batteryCapacity, createGame, depotCapacity, deserialize, dischargeCells, dockedSupplyCapacity,
   energyBalance, fleetSupplyCapacity, fuelTank, planMission, rearmFleet, resolveBattle, sendMission, serialize, sizeOf,
+  PRODUCTION_BY_ID, systemAt, fleetAutonomyDays, fleetAutonomyMs, fleetPositions, focusMix, hullClassOf,
   type BattleInput, type FleetInput, type GameState,
 } from "../src/index";
 
@@ -186,5 +187,67 @@ describe("guardado v10 → v11", () => {
     expect(p.depot.misil).toBe(depotCapacity(p, "misil"));
     expect(p.aboard).toEqual(dockedSupplyCapacity(p));
     expect(p.battery).toBe(0);
+  });
+});
+
+describe("naves nuevas: capitales, mineras, transportes y logística", () => {
+  it("cada nave tiene clase S, M, L o XL y hay de todas en combate, minería, transporte y logística", () => {
+    const cls = (id: string) => hullClassOf(SHIP_CLASSES[id]!);
+    expect(["dreadnought", "portanaves", "titan"].map(cls)).toEqual(["XL", "XL", "XL"]);
+    expect(["nave_minera", "barcaza_minera", "minero_pesado", "nodriza_minera"].map(cls)).toEqual(["S", "M", "L", "XL"]);
+    expect(["carguero_ligero", "carguero_mediano", "carguero_pesado", "carguero_colosal"].map(cls)).toEqual(["S", "M", "L", "XL"]);
+    expect(["nave_suministro", "nave_suministro_media", "nodriza_logistica"].map(cls)).toEqual(["S", "M", "L"]);
+    for (const id of ["dreadnought", "titan", "minero_pesado", "nave_suministro", "cisterna", "carguero_colosal"]) expect(PRODUCTION_BY_ID[id]).toBeDefined();
+  });
+
+  it("un dreadnought no pierde contra dos acorazados y suele ganar; un titán aguanta a cinco", () => {
+    let wins = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const r = resolveBattle(battle({ dreadnought: 1 }, { acorazado: 2 }, seed));
+      expect(r.winner).not.toBe("defensor");
+      if (r.winner === "atacante") wins++;
+      expect(resolveBattle(battle({ titan: 1 }, { acorazado: 5 }, seed)).winner).not.toBe("defensor");
+    }
+    expect(wins).toBeGreaterThanOrEqual(3);
+  });
+
+  it("las naves de suministro suben la munición, el helio-3 y la autonomía de la flota", () => {
+    const base = { fragata: 10 };
+    const withSupply = { fragata: 10, nave_suministro_media: 1 };
+    expect(fleetSupplyCapacity(withSupply).proyectil).toBe(fleetSupplyCapacity(base).proyectil + 10000);
+    expect(fuelTank(withSupply)).toBeGreaterThan(fuelTank(base) + 11000);
+    expect(fleetAutonomyDays(withSupply)).toBeGreaterThan(fleetAutonomyDays(base) * 5);
+  });
+
+  it("el mercante armado cuenta como apoyo, no como puesto de combate", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    expect(fleetPositions(p, { mercante_armado: 2 })).toEqual({ military: 0, support: 2 });
+  });
+
+  it("la draga de gas saca sobre todo helio-3", () => {
+    const mix = { ferrita: 0.5, silicio: 0.4, helio3: 0.1 };
+    const m = focusMix(mix, { draga_gas: 2 });
+    expect(m.helio3).toBeGreaterThan(0.7);
+    expect(m.ferrita + m.silicio + m.helio3).toBeCloseTo(1, 6);
+  });
+
+  it("sin víveres la minería se corta y la flota vuelve", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    g.research.mineria_espacial = 4;
+    p.ships.nave_minera = 2;
+    const sys = systemAt(g, p.coords);
+    const body = sys.bodies.find((b) => b.kind === "asteroide") ?? sys.bodies.find((b) => b.id !== p.body)!;
+    const target = { type: "cuerpo" as const, coords: p.coords, body: body.id };
+    const sent = sendMission(g, "p1", "mineria", target, { nave_minera: 2 }, T0);
+    if (!sent.ok) throw new Error(sent.reason);
+    expect(sent.value.suppliedUntil).toBe(T0 + fleetAutonomyMs(g, { nave_minera: 2 }));
+    // Víveres para poco más que el viaje: la extracción se corta al acabarse.
+    sent.value.suppliedUntil = sent.value.arriveAt + 60_000;
+    advance(g, sent.value.arriveAt + 120_000);
+    const r = g.reports.find((x) => x.kind === "mineria");
+    expect(r?.title).toContain("sin suministros");
+    expect(sent.value.phase).toBe("vuelta");
   });
 });

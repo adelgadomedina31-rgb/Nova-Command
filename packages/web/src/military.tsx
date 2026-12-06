@@ -13,6 +13,7 @@ import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
+import { HullChip } from "./production";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -30,7 +31,7 @@ function ShipList({ ships, empty, planet }: { ships: Record<string, number>; emp
     <ul className="shiplist">
       {rows.map(([id, n]) => (
         <li key={id}>
-          <span className="uname"><UnitIcon id={id} />{shipName(id)} {planet && <CrewBadge planet={planet} id={id} />}</span>
+          <span className="uname"><UnitIcon id={id} /><HullChip id={id} />{shipName(id)} {planet && <CrewBadge planet={planet} id={id} />}</span>
           <span className="mono">{num(n)}</span>
         </li>
       ))}
@@ -582,7 +583,13 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                   ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
                   : ` · vuelve en ${duration(v.travelMs + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
           {" "}· combustible <Amt r="helio3" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
+          {Number.isFinite(v.autonomyMs) && <> · autonomía {duration(v.autonomyMs)}</>}
           {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
+          {Number.isFinite(v.autonomyMs) && plan.kind !== "despliegue" && v.autonomyMs < v.travelMs + v.backMs + (v.mining?.fillMs ?? 0) && (
+            <div className="warn">
+              Se quedarán sin víveres antes de volver: rinden un 30 % menos en combate{plan.kind === "mineria" ? " y cortan la extracción" : ""}. Lleva naves de suministro.
+            </div>
+          )}
         </div>
       ) : (
         <div className="small why">{check.ok ? "" : check.reason}</div>

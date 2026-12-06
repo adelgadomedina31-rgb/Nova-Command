@@ -330,8 +330,10 @@ const isFighter = (id: string) => SHIP_CLASSES[id]!.tags.includes("caza");
 /** Nave minera: lleva torretas, pero cuenta como apoyo y no sirve para atacar. */
 export const isMiner = (id: string) => !!SHIP_CLASSES[id]?.mining;
 /** Nave de guerra: combate en la línea y no es minera. */
-export const isWarship = (id: string) => !!SHIP_CLASSES[id]?.combatant && !SHIP_CLASSES[id]?.immobile && !isMiner(id);
-const isSupport = (id: string) => (isMiner(id) || !SHIP_CLASSES[id]!.combatant) && !SHIP_CLASSES[id]!.immobile && id !== "sonda";
+export const isWarship = (id: string) => !!SHIP_CLASSES[id]?.combatant && !SHIP_CLASSES[id]?.immobile && !isMiner(id) && !SHIP_CLASSES[id]?.civil;
+const isSupport = (id: string) => (isMiner(id) || !SHIP_CLASSES[id]!.combatant || !!SHIP_CLASSES[id]!.civil) && !SHIP_CLASSES[id]!.immobile && id !== "sonda";
+/** Nave logística (suministros de munición, combustible y víveres). */
+export const isLogistics = (id: string) => !!SHIP_CLASSES[id]?.logistics;
 
 /** Puestos que ocuparía un grupo de naves. */
 export function fleetPositions(p: Planet, ships: Record<string, number>): { military: number; support: number } {
@@ -494,6 +496,8 @@ export interface MissionPlan {
   tank: number;
   /** Con lo cargado no llega para volver: la vuelta irá a la deriva. */
   drift: boolean;
+  /** Cuánto aguanta la flota lejos de casa (víveres y repuestos), en ms de reloj real. */
+  autonomyMs: number;
   cargo: number;
   /** Minería: extracción por hora, bodega de mena y tiempo hasta llenarla. */
   mining?: { perHour: number; hold: number; fillMs: number; security: Security; pirateChance: number; escorts: number };
@@ -505,7 +509,7 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
   if (!c || c.immobile) return false;
   switch (kind) {
     case "ataque":
-      return isWarship(id) || id === "carguero_ligero";
+      return isWarship(id) || id === "carguero_ligero" || isLogistics(id);
     case "espionaje":
     case "exploracion":
       return id === "sonda";
@@ -517,9 +521,9 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
     case "terraformacion":
       return id === "terraformadora";
     case "mineria":
-      return isMiner(id) || isWarship(id) || id === "carguero_ligero";
+      return isMiner(id) || isWarship(id) || id === "carguero_ligero" || isLogistics(id);
     case "transporte":
-      return !c.combatant && (c.cargo ?? 0) > 0 && id !== "colonizadora";
+      return (!c.combatant || !!c.civil) && (c.cargo ?? 0) > 0 && id !== "colonizadora";
     case "despliegue":
       return true;
     case "comercio":
@@ -749,7 +753,7 @@ export function planMission(
     value: {
       ships: healthy, damaged, distance: leg.distance, travelMs: leg.ms,
       backMs: kind === "despliegue" ? 0 : drift ? driftMs(back.ms, fuel, fuelOneWay, fuelNeed) : back.ms,
-      fuel, fuelNeed, fuelOneWay, tank, drift, cargo, ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
+      fuel, fuelNeed, fuelOneWay, tank, drift, cargo, autonomyMs: fleetAutonomyMs(state, chosen, damaged), ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
     },
   };
 }
@@ -818,6 +822,7 @@ export function launchMission(
   for (const l of SUPPLY_IDS) aboard[l] = Math.max(0, aboard[l] - v.supply[l]);
   m.loaded = { ...v.supply };
   m.fuelLoaded = v.fuel;
+  if (Number.isFinite(v.autonomyMs)) m.suppliedUntil = state.now + v.autonomyMs;
   m.fuelNeed = v.fuelNeed;
   if (v.drift && v.backMs > 0) m.drift = driftMs(1e6, v.fuel, v.fuelOneWay, v.fuelNeed) / 1e6;
   if (m.officerId != null) state.officers.find((o) => o.id === m.officerId)!.missionId = m.id;
@@ -894,10 +899,45 @@ export function driftMs(backMs: number, fuel: number, oneWay: number, need: numb
 /** Helio-3 que cabe en los tanques de una flota. */
 export function fuelTank(ships: Record<string, number>, damaged: { id: string }[] = []): number {
   let f = 0;
-  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
-  for (const d of damaged) f += SHIP_CLASSES[d.id]?.fuel ?? 0;
-  return Math.ceil(f * FUEL_TANK_KM);
+  let extra = 0;
+  for (const [id, n] of Object.entries(ships)) {
+    f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
+    extra += n * (SHIP_CLASSES[id]?.logistics?.fuel ?? 0);
+  }
+  for (const d of damaged) {
+    f += SHIP_CLASSES[d.id]?.fuel ?? 0;
+    extra += SHIP_CLASSES[d.id]?.logistics?.fuel ?? 0;
+  }
+  return Math.ceil(f * FUEL_TANK_KM + extra);
 }
+
+/** Lo que rinden las naves cuando la flota se queda sin víveres ni repuestos. */
+export const OUT_OF_SUPPLY_EFFICIENCY = 0.7;
+
+/**
+ * Autonomía de una flota en días de juego: los días de suministro que lleva
+ * cada nave más los víveres de las naves logísticas, repartidos entre todas.
+ */
+export function fleetAutonomyDays(ships: Record<string, number>, damaged: { id: string }[] = []): number {
+  let stock = 0;
+  let n = 0;
+  const one = (id: string, k: number) => {
+    const c = SHIP_CLASSES[id];
+    if (!c) return;
+    stock += k * (c.supplyDays + (c.logistics?.provisions ?? 0));
+    n += k;
+  };
+  for (const [id, k] of Object.entries(ships)) if (k > 0) one(id, k);
+  for (const d of damaged) one(d.id, 1);
+  return n > 0 ? stock / n : Infinity;
+}
+
+/** Autonomía en ms de reloj real (los días de juego van a la velocidad del universo). */
+export const fleetAutonomyMs = (state: GameState, ships: Record<string, number>, damaged: { id: string }[] = []) =>
+  Math.round((fleetAutonomyDays(ships, damaged) * 24 * HOUR) / state.speed);
+
+/** ¿Se quedó la flota sin suministros en el instante `t`? */
+export const outOfSupply = (m: Mission, t: number) => m.suppliedUntil !== undefined && t > m.suppliedUntil;
 
 /** Los tanques llevan el helio-3 de unos 60 000 km de viaje (ida y vuelta a unas tres galaxias). */
 export const FUEL_TANK_KM = 60;
@@ -909,11 +949,12 @@ export function missionAmmoType(m: Mission): string | undefined {
   return m.ammo && m.ammo !== "estandar" && (m.ammoLoaded ?? 0) > 0 ? m.ammo : undefined;
 }
 
-/** La flota de una misión para el combate, con su munición a bordo. */
-function missionFleet(m: Mission, p: Planet, name: string, commander: { level: number; stars: number }, doctrine: Doctrine): FleetInput {
+/** La flota de una misión para el combate, con su munición a bordo (y sin víveres, rinde menos). */
+function missionFleet(m: Mission, p: Planet, name: string, commander: { level: number; stars: number }, doctrine: Doctrine, t: number): FleetInput {
   return {
-    name, commander, doctrine, groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)),
+    name: outOfSupply(m, t) ? `${name} (sin suministros)` : name, commander, doctrine, groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)),
     supply: m.loaded ?? emptySupplies(), specialCharges: m.ammoLoaded ?? 0,
+    efficiency: outOfSupply(m, t) ? OUT_OF_SUPPLY_EFFICIENCY : undefined,
   };
 }
 
@@ -1077,7 +1118,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   const nc = officerNc(officer);
   const attacker: SideInput = {
     name: p.name,
-    fleets: [missionFleet(m, p, officer ? `Flota de ${officer.name}` : `Flota de ${p.name}`, { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, m.doctrine ?? "asalto")],
+    fleets: [missionFleet(m, p, officer ? `Flota de ${officer.name}` : `Flota de ${p.name}`, { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, m.doctrine ?? "asalto", t)],
     bonus: playerBonus(state.research),
   };
   const defender = nestFleet(nest, "defensa", nest.ships, true);
@@ -1251,16 +1292,45 @@ export function miningRare(state: GameState, m: Pick<Mission, "ships" | "damaged
 function startMining(state: GameState, m: Mission, t: number) {
   const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
   const x = m.mining!;
-  x.mix = miningMix(state, target.coords, target.body);
+  x.mix = focusMix(miningMix(state, target.coords, target.body), m.ships);
   x.rare = miningRare(state, m, target.coords, target.body);
   x.since = t;
   x.banked = 0;
   x.fullAt = x.perHour > 0 ? t + Math.round((x.hold / x.perHour) * HOUR) : t;
+  capBySupply(m, t);
   const rng = createRng(battleSeed(state, m.id * 41 + 5));
   const chance = MINING.pirateChance[securityAt(state, target.coords)];
   x.pirateAt = rng.chance(chance) ? Math.round(t + rng.next() * (x.fullAt - t)) : null;
   m.phase = "orbita";
   m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
+}
+
+/** La extracción no dura más que los víveres de la flota. */
+function capBySupply(m: Mission, t: number) {
+  const x = m.mining!;
+  x.supplyEnds = false;
+  if (m.suppliedUntil !== undefined && m.suppliedUntil < x.fullAt) {
+    x.fullAt = Math.max(t, m.suppliedUntil);
+    x.supplyEnds = true;
+  }
+}
+
+/** Las mineras especializadas (draga de gas) sacan sobre todo su recurso: un 70 % de lo que extraen. */
+export function focusMix(mix: Resources, ships: Record<string, number>): Resources {
+  let total = 0;
+  const focused = ZERO();
+  for (const [id, n] of Object.entries(ships)) {
+    const mm = SHIP_CLASSES[id]?.mining;
+    if (!mm || n <= 0) continue;
+    total += n * mm.rate;
+    if (mm.focus) focused[mm.focus] += n * mm.rate;
+  }
+  if (total <= 0) return mix;
+  const share = RESOURCES.reduce((a, r) => a + focused[r], 0) / total;
+  if (share <= 0) return mix;
+  const out = ZERO();
+  for (const r of RESOURCES) out[r] = mix[r] * (1 - 0.7 * share) + (0.7 * focused[r]) / total;
+  return out;
 }
 
 function goHome(state: GameState, m: Mission, t: number) {
@@ -1276,8 +1346,11 @@ function miningTick(state: GameState, m: Mission) {
   if (x.pirateAt != null && x.pirateAt <= x.fullAt) return miningPirates(state, m, x.pirateAt);
   bankOre(m, x.fullAt);
   addReport(state, {
-    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: bodega llena`, outcome: "informe", mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined,
-    note: "La flota vuelve a la base con la mena.",
+    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: ${x.supplyEnds ? "sin suministros" : "bodega llena"}`, outcome: "informe",
+    mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined,
+    note: x.supplyEnds
+      ? "Se acabaron los víveres y repuestos: la flota corta la extracción y vuelve con lo que lleva. Lleva naves de suministro para quedarte más tiempo."
+      : "La flota vuelve a la base con la mena.",
   });
   goHome(state, m, t);
 }
@@ -1307,7 +1380,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
     attacker: { name: "Piratas", fleets: [{ name: "Piratas errantes", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
     defender: {
       name: "Flota minera",
-      fleets: [missionFleet(m, p, "Flota minera", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa")],
+      fleets: [missionFleet(m, p, "Flota minera", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
       bonus: playerBonus(state.research),
     },
     terrainId: body?.kind === "asteroide" ? "asteroides" : "abierto",
@@ -1350,6 +1423,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   if (keepMining) {
     x.since = t;
     x.fullAt = t + Math.round(((x.hold - x.banked) / x.perHour) * HOUR);
+    capBySupply(m, t);
     m.tickAt = x.fullAt;
     return;
   }
@@ -1384,7 +1458,7 @@ function tradeArrive(state: GameState, m: Mission, t: number) {
       attacker: { name: "Piratas", fleets: [{ name: "Piratas de ruta", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
       defender: {
         name: "Convoy",
-        fleets: [missionFleet(m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa")],
+        fleets: [missionFleet(m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
         bonus: playerBonus(state.research),
       },
       terrainId: "abierto",

@@ -10,7 +10,7 @@ import {
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
-  type FacilityId, type GameState, type Planet, type ShipClass,
+  hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
 } from "@nova/engine";
 import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
 import { unitArt } from "./res";
@@ -25,7 +25,12 @@ function stats(c: ShipClass, game?: GameState): string {
   if (w) parts.push(`armas ${w}`);
   if (!c.immobile) parts.push(`velocidad ${num(game ? shipSpeed(c.id, game.research) : c.speed)}`);
   if (c.cargo) parts.push(`bodega ${num(c.cargo)}`);
-  if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h · mena ${num(c.mining.hold)}`);
+  if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h · mena ${num(c.mining.hold)}${c.mining.focus === "helio3" ? " · 70 % helio-3" : ""}`);
+  const lg = c.logistics;
+  if (lg?.ammo) parts.push(`munición para la flota ${num(lg.ammo.proyectil ?? 0)} proy. / ${num(lg.ammo.misil ?? 0)} mis. / ${num(lg.ammo.celda ?? 0)} celdas`);
+  if (lg?.fuel) parts.push(`helio-3 extra ${num(lg.fuel)}`);
+  if (lg?.provisions) parts.push(`víveres ${num(lg.provisions)} días de nave`);
+  if (!c.immobile && c.supplyDays) parts.push(`autonomía ${c.supplyDays} días`);
   if (c.sizePoints && c.combatant && !c.immobile && !c.mining) parts.push(`tamaño ${c.sizePoints}`);
   if (c.section) parts.push(SECTION[c.section]!);
   return parts.join(" · ");
@@ -33,26 +38,38 @@ function stats(c: ShipClass, game?: GameState): string {
 
 /* ───────────── Astillero: militar, civil e industrial ───────────── */
 
-type ShipCat = "militar" | "civil" | "industrial";
+type ShipCat = "militar" | "transporte" | "mineria" | "logistica" | "otras";
 const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
-  { id: "militar", label: "Militar", text: "Cazas, fragatas, destructores, cruceros y naves de línea." },
-  { id: "civil", label: "Civil", text: "Sondas, cargueros y colonizadoras: exploración, transporte y expansión." },
-  { id: "industrial", label: "Industrial", text: "Minería, reciclaje, energía y terraformación." },
+  { id: "militar", label: "Militar", text: "Cazas (S), fragatas y destructores (S y M), cruceros (M), naves de línea (L) y capitales (XL)." },
+  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL: más bodega, más lentos. El rápido lleva poco y vuela; el blindado y el mercante armado aguantan emboscadas." },
+  { id: "mineria", label: "Minería", text: "Mineras S, M, L y XL. La draga de gas saca sobre todo helio-3; la de profundidad, raros." },
+  { id: "logistica", label: "Logística", text: "Naves de suministro y cisternas: munición de reserva, helio-3 extra y víveres para que la flota aguante más tiempo lejos de casa." },
+  { id: "otras", label: "Otras", text: "Sondas, recicladores, colonizadoras, terraformadoras y satélites solares." },
 ];
-const CIVIL = new Set(["sonda", "carguero_ligero", "colonizadora", "carguero_pesado", "transporte_rapido", "transporte_blindado", "granelero"]);
+const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
 const SHIPYARDS: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"];
+const CLASS_ORDER: Record<HullClass, number> = { S: 0, M: 1, L: 2, XL: 3 };
 
 export function shipCategory(id: string): ShipCat {
   const c = SHIP_CLASSES[id]!;
-  if (CIVIL.has(id)) return "civil";
-  if (c.combatant && !c.mining) return "militar";
-  return "industrial";
+  if (TRANSPORT.has(id)) return "transporte";
+  if (c.mining) return "mineria";
+  if (c.logistics) return "logistica";
+  if (c.combatant && !c.civil) return "militar";
+  return "otras";
+}
+
+/** Distintivo de clase de casco. */
+export function HullChip({ id }: { id: string }) {
+  const k = hullClassOf(SHIP_CLASSES[id]!);
+  return <span className={`hull-chip h-${k.toLowerCase()}`} title={`Clase ${k}`}>{k}</span>;
 }
 
 export function ShipyardView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const [cat, setCat] = useState<ShipCat>("militar");
   const ratio = energyBalance(planet, game.research).ratio;
-  const units = PRODUCTION.filter((d) => SHIPYARDS.includes(d.facility) && !SHIP_CLASSES[d.id]?.variantOf && shipCategory(d.id) === cat);
+  const units = PRODUCTION.filter((d) => SHIPYARDS.includes(d.facility) && !SHIP_CLASSES[d.id]?.variantOf && shipCategory(d.id) === cat)
+    .sort((a, b) => CLASS_ORDER[hullClassOf(SHIP_CLASSES[a.id]!)] - CLASS_ORDER[hullClassOf(SHIP_CLASSES[b.id]!)]);
   const busy = (c: ShipCat) => SHIPYARDS.some((f) => planet.production[f].some((q) => shipCategory(q.unitId) === c));
   return (
     <>
@@ -114,7 +131,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
         </div>
       )}
       <div className="card-head">
-        <div className="card-title">{c.name}</div>
+        <div className="card-title">{!c.immobile && <HullChip id={id} />}{c.name}</div>
         <div className="level">Tienes {num(have)}</div>
       </div>
       {variants && (

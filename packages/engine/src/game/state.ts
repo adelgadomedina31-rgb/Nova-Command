@@ -229,8 +229,10 @@ export interface MiningState {
   /** Cuándo aparecen piratas (null: no aparecen). */
   pirateAt: number | null;
   stance: MiningStance;
-  /** Bodega llena. */
+  /** Bodega llena (o fin de los víveres, si llega antes). */
   fullAt: number;
+  /** La extracción termina porque se acaban los víveres, no porque se llene la bodega. */
+  supplyEnds?: boolean;
   /** Raros que salen con la mena (parte de la mena total por bien), si hay mineros de profundidad. */
   rare?: Goods;
 }
@@ -277,6 +279,8 @@ export interface Mission {
   /** Helio-3 cargado en los tanques y el que necesita el viaje de ida y vuelta. */
   fuelLoaded?: number;
   fuelNeed?: number;
+  /** Hasta cuándo le duran los víveres y repuestos (después rinde menos y la minería vuelve). */
+  suppliedUntil?: number;
   /** Sin combustible para volver: la vuelta va a la deriva (factor de lentitud). */
   drift?: number;
   /** Asentamiento propio al que vuelve (por defecto, el de salida). */

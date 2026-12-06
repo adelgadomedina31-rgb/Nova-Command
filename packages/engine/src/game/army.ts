@@ -520,7 +520,8 @@ export function fleetSupplyCapacity(ships: Record<string, number>, damaged: { id
   const out = emptySupplies();
   const add = (id: string, k: number) => {
     const c = chargesPerRound(id);
-    for (const l of SUPPLY_IDS) out[l] += k * c[l] * BASIC_AMMO.perShotSlot;
+    const hold = SHIP_CLASSES[id]?.logistics?.ammo;
+    for (const l of SUPPLY_IDS) out[l] += k * (c[l] * BASIC_AMMO.perShotSlot + (hold?.[l] ?? 0));
   };
   for (const [id, k] of Object.entries(ships)) if (k > 0) add(id, k);
   for (const d of damaged) add(d.id, 1);
