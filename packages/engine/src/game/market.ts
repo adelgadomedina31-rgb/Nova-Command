@@ -8,9 +8,9 @@
  * suaves de varios días), más el efecto de tus propias compras y ventas, que
  * se desvanece con el tiempo. Así el mercado se mueve aunque no juegues.
  */
-import { basicAmmoRoom } from "./army";
+import { depotRoom } from "./army";
 import { RESOURCES, emptyResources, type ResourceId, type Resources } from "../data/buildings";
-import { GOODS, ITEMS, ITEM_NAMES, REF_PRICE, TRADE, isGood, type Goods, type ItemId } from "../data/goods";
+import { GOODS, ITEMS, ITEM_NAMES, MUNITION_LINE, REF_PRICE, TRADE, isGood, type GoodId, type Goods, type ItemId } from "../data/goods";
 import { PRODUCTION_BY_ID } from "../data/production";
 import { SHIP_CLASSES } from "../data/ships";
 import { GALAXIES, SYSTEMS_PER_GALAXY, region, regionOf, type Security } from "../data/universe";
@@ -235,8 +235,9 @@ export function portTrade(state: GameState, planetId: string, item: ItemId, side
     state.credits += credits;
     return { ok: true, value: { units: n, price, credits } };
   }
-  if (item === "municion") {
-    n = Math.min(n, Math.floor(basicAmmoRoom(state, p)));
+  const line = MUNITION_LINE[item as GoodId];
+  if (line) {
+    n = Math.min(n, Math.floor(depotRoom(p, line)));
     if (n <= 0) return fail("El depósito de munición está lleno");
   }
   n = affordableUnits(state, st.id, item, n, state.credits, tax, state.now);

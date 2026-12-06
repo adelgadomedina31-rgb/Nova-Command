@@ -705,3 +705,42 @@ input { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .moves *, .moves *::before, .moves *::after { animation: none !important; transition: none !important; }
 }
+
+/* ───────────── Combate realista: informes y munición por arma ───────────── */
+.sub-branch { font-size: 13px; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 8px; font-weight: 600; }
+.fire-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 4px; }
+.fire-sum > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #0b1222; }
+.tbl.rounds th.grp { text-align: center; border-bottom: 1px solid var(--line2); }
+.tbl td.warn { color: var(--warn); }
+@media (max-width: 640px) { .fire-sum { grid-template-columns: 1fr; } }
+.sides.stack { grid-template-columns: 1fr; }
+.nowrap { white-space: nowrap; }
+.repdetail, .reports > *, .sides > * { min-width: 0; }
+@media (max-width: 640px) { .tbl.rounds th, .tbl.rounds td { padding-left: 5px; padding-right: 5px; } }
+
+/* Munición por línea, repostaje, combustible y baterías */
+.supply-row { margin-top: 10px; }
+.bar.ammo.misil span { background: #ff8a6a; }
+.bar.ammo.celda span { background: #6fd8ff; }
+.bar.ammo.low span { background: #e0a040; }
+.bar.battery span { background: linear-gradient(90deg, #3fd08a, #6fd8ff); }
+.battery-box { border-top: 1px solid #22304d; padding-top: 8px; }
+.supply-bars { display: grid; gap: 6px; margin: 6px 0; }
+.supply-bar { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; min-width: 0; }
+.supply-bar .bar { margin: 0; }
+@media (max-width: 560px) { .supply-bar { grid-template-columns: 1fr auto; } .supply-bar .bar { grid-column: 1 / -1; grid-row: 2; } }
+.rearm { flex-wrap: wrap; gap: 8px; align-items: center; }
+.rearm input[type="range"] { flex: 1; min-width: 120px; }
+.fuel-track { position: relative; margin: 6px 0 2px; }
+.fuel-track input[type="range"] { width: 100%; }
+.fuel-track .mark { position: absolute; top: -4px; width: 2px; height: 22px; pointer-events: none; transform: translateX(-1px); }
+.fuel-track .mark.need { background: #3fd08a; }
+.fuel-track .mark.one { background: #e0a040; }
+.last-supply { border-top: 1px solid #22304d; padding-top: 8px; }
+.orders .supply-bars, .orders .fuel-track, .orders.fuel > * { grid-column: 1 / -1; }
+.fuel-track input[type="range"] { display: block; }
+.hull-chip { display: inline-block; min-width: 22px; padding: 0 5px; margin-right: 6px; border-radius: 4px; font: 600 11px/18px var(--mono, monospace); text-align: center; vertical-align: 1px; border: 1px solid currentColor; }
+.hull-chip.h-s { color: #8fb3d9; }
+.hull-chip.h-m { color: #5fdca0; }
+.hull-chip.h-l { color: #f3c14b; }
+.hull-chip.h-xl { color: #ff7a8a; }

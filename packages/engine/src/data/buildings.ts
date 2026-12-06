@@ -36,7 +36,9 @@ export type BuildingId =
   // Fase 5: economía profunda.
   | "extractor_raros"
   | "refineria"
-  | "puerto_comercial";
+  | "puerto_comercial"
+  // Energía almacenada.
+  | "banco_baterias";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -56,6 +58,8 @@ export interface BuildingDef {
   energyUse?: number;
   /** Central: energía producida = factor · N · 1.1^N. */
   energyOut?: number;
+  /** Baterías: energía que guarda (factor · N · 1.1^N). */
+  battery?: number;
   /** Almacén: recurso cuya capacidad amplía. */
   stores?: ResourceId;
   /** Requisitos: otros edificios con nivel mínimo. */
@@ -230,6 +234,12 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 1.8, energyUse: 5,
     requiresTech: { comercio: 1 }, onlyOn: ["planeta", "luna"], moonMax: [2, 4, 6],
     description: "Conecta el planeta con el mercado de su región: compra y vende al momento y deja órdenes de compra y venta. Cada nivel baja el impuesto un 0,3 %.",
+  }),
+  banco_baterias: def({
+    id: "banco_baterias", name: "Banco de baterías", kind: "energia",
+    baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.7, battery: 4000,
+    requires: { central_termica: 4 }, requiresTech: { ingenieria_energetica: 2 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
+    description: "Guarda la energía que sobra. Si las centrales se dañan o caen los satélites, el planeta tira de la reserva sin perder producción hasta vaciarla. También carga las celdas de energía de láseres y plasma, que se pueden vender o descargar de vuelta a la batería.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

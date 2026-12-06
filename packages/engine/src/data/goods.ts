@@ -7,11 +7,13 @@
 import { RESOURCES, type ResourceId } from "./buildings";
 import type { TechId } from "./research";
 
-export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "combustible_salto" | "municion";
+export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "combustible_salto" | "municion" | "misiles" | "celda_energia";
 export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma"];
 export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "combustible_salto"];
 /** La munición básica también se compra y se vende: en el planeta vive en el depósito de munición. */
-export const MUNITION_GOODS: readonly GoodId[] = ["municion"];
+export const MUNITION_GOODS: readonly GoodId[] = ["municion", "misiles", "celda_energia"];
+/** Línea del depósito de munición en la que vive cada bien de munición. */
+export const MUNITION_LINE: Partial<Record<GoodId, "proyectil" | "misil" | "celda">> = { municion: "proyectil", misiles: "misil", celda_energia: "celda" };
 export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...REFINED_GOODS, ...MUNITION_GOODS];
 export type Goods = Partial<Record<GoodId, number>>;
 
@@ -30,7 +32,9 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   aleaciones: "Aleaciones",
   componentes: "Componentes electrónicos",
   combustible_salto: "Combustible de salto",
-  municion: "Munición básica",
+  municion: "Proyectiles",
+  misiles: "Misiles",
+  celda_energia: "Celdas de energía",
 };
 
 /** Precio de referencia en créditos (el de los centros de Vanguardia, sin vaivenes). */
@@ -45,6 +49,8 @@ export const REF_PRICE: Record<ItemId, number> = {
   componentes: 26,
   combustible_salto: 34,
   municion: 12,
+  misiles: 70,
+  celda_energia: 9,
 };
 
 /**

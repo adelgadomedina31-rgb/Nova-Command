@@ -15,7 +15,7 @@ import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from 
 import { fleetNextEvent, processFleetEventsAt } from "./fleet";
 import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./orders";
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
-import { basicAmmoAway, refillBasicAmmo } from "./army";
+import { refillDepot } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
 import { rareYieldOf } from "../data/goods";
 import { creditRates, industryStep, upkeepPenalty } from "./industry";
@@ -98,6 +98,42 @@ export interface EnergyBalance {
   consumed: number;
   /** Fracción que funciona de todo lo que consume energía (0..1). */
   ratio: number;
+  /** Déficit que cubren las baterías mientras tengan carga (por hora de juego). */
+  fromBattery?: number;
+}
+
+/** Baterías: la red de un planeta guarda un poco; el banco de baterías, mucho más. */
+export const BATTERY = { planetBase: 500, emptyBelow: 1e-3 };
+
+/** Energía que caben en las baterías de un asentamiento. */
+export function batteryCapacity(p: Planet): number {
+  let cap = (p.kind ?? "planeta") === "planeta" ? BATTERY.planetBase : 0;
+  const lvl = p.buildings.banco_baterias ?? 0;
+  if (lvl > 0) cap += (BUILDINGS.banco_baterias.battery ?? 0) * curve(lvl);
+  return Math.floor(cap);
+}
+
+/**
+ * Carga o descarga las baterías durante `hours` de reloj real: lo que sobra de
+ * energía se guarda; si falta, se tira de la reserva hasta vaciarla.
+ */
+export function stepBattery(p: Planet, energy: EnergyBalance, hours: number, speed: number) {
+  if (hours <= 0) return;
+  const stored = p.battery ?? 0;
+  if (energy.fromBattery) {
+    const left = stored - energy.fromBattery * speed * hours;
+    p.battery = left < BATTERY.emptyBelow ? 0 : left;
+    return;
+  }
+  const surplus = energy.produced - energy.consumed;
+  if (surplus > 0) p.battery = Math.min(batteryCapacity(p), stored + surplus * speed * hours);
+  else if (stored > batteryCapacity(p)) p.battery = batteryCapacity(p);
+}
+
+/** Cuándo se vacían las baterías que cubren un déficit (Infinity si no). */
+export function batteryEmptyAt(p: Planet, energy: EnergyBalance, t: number, speed: number): number {
+  if (!energy.fromBattery) return Infinity;
+  return t + Math.ceil(((p.battery ?? 0) / (energy.fromBattery * speed)) * HOUR) + 1;
 }
 
 export function energyBalance(p: Planet, research?: Record<TechId, number>): EnergyBalance {
@@ -114,6 +150,7 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
   // Satélites solares: energía por unidad, sin tope.
   for (const [id, n] of Object.entries(p.ships ?? {})) produced += (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
+  if (consumed > produced && (p.battery ?? 0) >= BATTERY.emptyBelow) return { produced, consumed, ratio: 1, fromBattery: consumed - produced };
   return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
 }
 
@@ -319,11 +356,17 @@ export function advance(state: GameState, nowMs: number): GameState {
     // Un yacimiento que se agota cambia la producción: es un suceso más.
     const depletion = state.planets.map((p, i) => depletionAt(p, rates[i]!, t));
     for (const d of depletion) if (d < next) next = Math.max(t, Math.ceil(d));
+    // Unas baterías que se vacían cambian la energía: también es un suceso.
+    state.planets.forEach((p, i) => {
+      const e = batteryEmptyAt(p, rates[i]!.energy, t, state.speed);
+      if (e < next) next = Math.max(t + 1, e);
+    });
     state.planets.forEach((p, i) => {
       const before = p.deposit;
       integrate(p, rates[i]!, next - t);
       industryStep(state, p, rates[i]!.energy.ratio, next - t);
-      refillBasicAmmo(p, (next - t) / HOUR, state.speed, basicAmmoAway(state, p));
+      stepBattery(p, rates[i]!.energy, (next - t) / HOUR, state.speed);
+      refillDepot(p, (next - t) / HOUR, state.speed);
       if (depletion[i]! <= next) p.deposit = 0;
       if (before != null && before > 0 && p.deposit === 0) pushLog(state, { at: next, type: "yacimiento_agotado", planetId: p.id });
     });

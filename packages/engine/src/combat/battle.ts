@@ -5,15 +5,16 @@
  * munición y tipos de daño, moral, retirada con pérdidas y naves inutilizadas.
  */
 import { clamp, createRng, type Rng } from "../rng";
-import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, type AmmoType, type DamageType } from "../data/damage";
+import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, ammoFamilies, type AmmoType, type DamageType } from "../data/damage";
+import { EVASION, FAMILIES, SIZES, burstOf, emptySupplies, familyOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily } from "../data/weapons";
 import { SHIP_CLASSES, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
-import type { BattleInput, BattleResult, ClassLosses, FleetInput, SideInput, SideKey, SideResult } from "./types";
+import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, SideInput, SideKey, SideResult } from "./types";
 
 /** Constantes de equilibrio (todas en un sitio para ajustarlas con el simulador). */
 export const COMBAT = {
   maxRounds: 6,
-  baseAccuracy: 0.55,
+  baseAccuracy: 0.65,
   accuracyPerLevel: 0.07,
   minAccuracy: 0.15,
   maxAccuracy: 0.95,
@@ -38,6 +39,11 @@ export const COMBAT = {
   pursuitMax: 0.9,
   debrisFraction: 0.3,
   maxChain: 10,
+  /**
+   * Superioridad: el bando con este múltiplo de puntos del otro dispara antes
+   * en cada ronda; las naves enemigas que ya ha destruido no llegan a disparar.
+   */
+  initiativeRatio: 3,
 };
 
 interface Unit {
@@ -60,6 +66,13 @@ interface FleetState {
   input: FleetInput;
   nc: number;
   multiplier: number; // recalculado cada ronda
+  /** Munición básica que le queda por línea (undefined: sin límite, como los piratas). */
+  supply?: Supplies;
+  /** Cargas de munición especial que le quedan (undefined: sin límite). */
+  special?: number;
+  /** Lo que ha gastado esta flota. */
+  used: Supplies;
+  specialUsed: number;
 }
 
 interface SideState {
@@ -71,6 +84,14 @@ interface SideState {
   retreated: boolean;
   startPoints: number;
   kineticShots: number;
+  /** Cargas gastadas por línea de suministro y de munición especial. */
+  supplyUsed: Supplies;
+  specialUsed: number;
+  /** Ráfagas que gastan munición, por familia. */
+  ammoShots: Partial<Record<WeaponFamily, number>>;
+  fire: Partial<Record<WeaponFamily, FireStats>>;
+  /** Disparos, impactos y daño de la ronda en curso. */
+  roundFire: { shots: number; hits: number; damage: number };
 }
 
 /** Escudo extra de una unidad con los bonos de su bando (general, por tipo y de defensas). */
@@ -119,12 +140,16 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
       }
     }
   });
-  const fleets = input.fleets.map((f) => ({ input: f, nc: level(f.commander), multiplier: 1 }));
+  const fleets: FleetState[] = input.fleets.map((f) => ({
+    input: f, nc: level(f.commander), multiplier: 1,
+    supply: f.supply ? { ...emptySupplies(), ...f.supply } : undefined,
+    special: f.specialCharges, used: emptySupplies(), specialUsed: 0,
+  }));
   const maxNc = Math.max(0, ...fleets.map((f) => f.nc));
   const side: SideState = {
     key, input, fleets, units,
     morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
-    retreated: false, startPoints: 0, kineticShots: 0,
+    retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
   };
   side.startPoints = points(units);
   return side;
@@ -172,14 +197,81 @@ export function vsMultiplier(w: Weapon, target: ShipClass): number {
   return best ?? 1;
 }
 
+/** Esquiva del blanco: la mayor de sus etiquetas (las defensas fijas no esquivan). */
+export function evasionOf(cls: ShipClass): number {
+  if (cls.immobile) return 0;
+  let e = 0;
+  for (const t of cls.tags) e = Math.max(e, EVASION[t] ?? 0);
+  return e;
+}
+
+const FAMILY_CACHE = new WeakMap<Weapon, WeaponFamily>();
+export function weaponFamily(w: Weapon): WeaponFamily {
+  let f = FAMILY_CACHE.get(w);
+  if (!f) FAMILY_CACHE.set(w, (f = familyOf(w)));
+  return f;
+}
+
+/** Probabilidad de acertar un disparo de un arma a un blanco (puntería × lo que no esquiva). */
+export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAcc = 0): number {
+  const fam = weaponFamily(w);
+  const p = clamp(base + ammoAcc, COMBAT.minAccuracy, COMBAT.maxAccuracy);
+  return p * (1 - evasionOf(target) * (1 - FAMILIES[fam].tracking));
+}
+
+/**
+ * Munición de una ráfaga: la especial si es de su familia y quedan cargas;
+ * si no, la básica de su línea. Sin munición, el arma dispara a medio gas
+ * (escasa) o casi nada (agotada). Gasta las cargas de la ráfaga.
+ */
+function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
+  const a = u.ammo;
+  const std = AMMO_TYPES.estandar!;
+  if (!usesAmmoFamily(fam)) return std;
+  const charges = SIZES[sizeOf(w)].charges;
+  const f = s.fleets[u.fleet]!;
+  if (a.id === "escasa" || a.id === "agotada") return a;
+  if (a.id !== "estandar" && ammoFamilies(a).includes(fam) && (f.special === undefined || f.special >= charges)) {
+    if (f.special !== undefined) f.special -= charges;
+    s.specialUsed += charges;
+    f.specialUsed += charges;
+    return a;
+  }
+  const line = supplyOf(fam)!;
+  if (!f.supply) {
+    s.supplyUsed[line] += charges;
+    f.used[line] += charges;
+    return std;
+  }
+  const left = f.supply[line];
+  if (left >= charges) {
+    f.supply[line] -= charges;
+    s.supplyUsed[line] += charges;
+    f.used[line] += charges;
+    return std;
+  }
+  if (left > 0) {
+    s.supplyUsed[line] += left;
+    f.used[line] += left;
+    f.supply[line] = 0;
+    return AMMO_TYPES.escasa!;
+  }
+  return AMMO_TYPES.agotada!;
+}
+
+/**
+ * Un proyectil de una ráfaga (frac = su parte del daño del disparo). Devuelve
+ * si acertó y el daño que hizo a escudo y casco.
+ */
 function applyShot(
-  rng: Rng, shooter: Unit, w: Weapon, target: Unit, mult: number, terrain: Terrain, targetIsDefender: boolean,
-  bonus?: SideInput["bonus"], targetBonus?: SideInput["bonus"],
-) {
+  rng: Rng, shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, frac: number, target: Unit, mult: number, terrain: Terrain,
+  targetIsDefender: boolean, bonus?: SideInput["bonus"], targetBonus?: SideInput["bonus"],
+): { hit: boolean; shield: number; hull: number } {
+  const miss = { hit: false, shield: 0, hull: 0 };
   const targetShieldBonus = shieldBonusFor(targetBonus, target.cls);
-  const ammo = w.type === "cinetico" ? shooter.ammo : AMMO_TYPES.estandar!;
-  const p = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
-  if (!rng.chance(p)) return;
+  const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
+  const p = base * (1 - evasionOf(target.cls) * (1 - FAMILIES[fam].tracking));
+  if (!rng.chance(p)) return miss;
   const type = ammo.damageType ?? w.type;
   const cover = (targetIsDefender ? terrain.defenderCover : 0) + terrain.sharedCover;
   let dmg = w.damage * ammo.damage * mult * (1 - cover) * (1 + (bonus?.damage?.[type] ?? 0)) * vsMultiplier(w, target.cls);
@@ -188,19 +280,26 @@ function applyShot(
   const explosionSize = w.explosionSize ?? (type === "explosivo" ? 4 : undefined);
   if (type === "explosivo" && explosionSize) dmg *= Math.min(1, target.cls.signature / explosionSize);
   const pen = ammo.penetration;
+  const out = { hit: true, shield: 0, hull: 0 };
   if (target.shield > 0) {
-    const sm = (1 - SHIELD_TYPES[target.cls.shieldType][type] * (1 - pen)) * (SHIELD_MULT[type] ?? 1);
-    const eff = dmg * sm;
-    if (eff < COMBAT.bounceFraction * maxShield) return; // rebota
+    const sm = (1 - SHIELD_TYPES[target.cls.shieldType][type] * (1 - pen)) * (SHIELD_MULT[type] ?? 1) * (ammo.vsShield ?? 1);
+    // Rebota si el disparo entero (no cada proyectil) no llega al 1 % del escudo.
+    if (dmg * sm < COMBAT.bounceFraction * maxShield) return out;
+    const eff = dmg * sm * frac;
     if (eff <= target.shield) {
       target.shield -= eff;
-      return;
+      out.shield = eff;
+      return out;
     }
+    out.shield = target.shield;
     dmg = (eff - target.shield) / sm;
     target.shield = 0;
-  }
+  } else dmg *= frac;
   const hm = (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1);
+  const h = Math.min(Math.max(0, target.hull), dmg * hm);
   target.hull -= dmg * hm;
+  out.hull = h;
+  return out;
 }
 
 export function resolveBattle(input: BattleInput): BattleResult {
@@ -225,6 +324,11 @@ export function resolveBattle(input: BattleInput): BattleResult {
       morale: round2(s.morale),
     });
     rounds.push({ round, atacante: snap(att), defensor: snap(def) });
+  };
+  const fireRow = (s: SideState) => {
+    const f = s.roundFire;
+    s.roundFire = { shots: 0, hits: 0, damage: 0 };
+    return { shots: f.shots, hits: f.hits, damage: round2(f.damage) };
   };
   snapshot(0);
 
@@ -259,14 +363,27 @@ export function resolveBattle(input: BattleInput): BattleResult {
 
     const startPts = { atacante: points(att.units), defensor: points(def.units) };
 
-    // 4. Disparos (simultáneos: las bajas se retiran al final de la ronda).
-    for (const s of sides) {
-      const candidates = targetsFor(s);
+    // 4. Disparos. Simultáneos (las bajas se retiran al final de la ronda), salvo
+    // con superioridad clara: el bando muy superior dispara antes y lo que destruye ya no dispara.
+    const ratio = COMBAT.initiativeRatio;
+    const first: SideState | null =
+      startPts.defensor > 0 && startPts.atacante >= ratio * startPts.defensor ? att
+        : startPts.atacante > 0 && startPts.defensor >= ratio * startPts.atacante ? def
+          : null;
+    const initiative = first !== null;
+    const order: SideState[] = first ? [first, enemyOf(first)] : [...sides];
+    for (const s of order) {
+      const candidates = targetsFor(s).filter((u) => !initiative || s === order[0] || u.hull > 0);
       const targetIsDefender = s === att;
       for (const shooter of front[s.key]) {
+        if (initiative && s !== order[0] && shooter.hull <= 0) continue; // cayó antes de poder disparar
         const mult = s.fleets[shooter.fleet]!.multiplier;
         for (const w of shooter.cls.weapons) {
           if (w.round1Only && round > 1) continue;
+          const fam = weaponFamily(w);
+          const burst = burstOf(w);
+          const frac = 1 / burst;
+          const st = (s.fire[fam] ??= { shots: 0, hits: 0, shield: 0, hull: 0 });
           for (let k = 0; k < w.shots; k++) {
             let chain = 0;
             let again = true;
@@ -274,8 +391,23 @@ export function resolveBattle(input: BattleInput): BattleResult {
               again = false;
               const target = pickTarget(rng, candidates, w);
               if (!target) break;
-              if (w.type === "cinetico") s.kineticShots++;
-              applyShot(rng, shooter, w, target, mult, terrain, targetIsDefender, s.input.bonus, enemyOf(s).input.bonus);
+              if (usesAmmoFamily(fam)) {
+                s.kineticShots++; // una carga por ráfaga
+                s.ammoShots[fam] = (s.ammoShots[fam] ?? 0) + 1;
+              }
+              const ammo = ammoForBurst(s, shooter, w, fam);
+              for (let b = 0; b < burst; b++) {
+                const r = applyShot(rng, shooter, w, fam, ammo, frac, target, mult, terrain, targetIsDefender, s.input.bonus, enemyOf(s).input.bonus);
+                st.shots++;
+                s.roundFire.shots++;
+                if (r.hit) {
+                  st.hits++;
+                  s.roundFire.hits++;
+                  st.shield += r.shield;
+                  st.hull += r.hull;
+                  s.roundFire.damage += r.shield + r.hull;
+                }
+              }
               const r = w.rapidFire
                 ? Math.max(0, ...target.cls.tags.map((t: ShipTag) => w.rapidFire?.[t] ?? 0))
                 : 0;
@@ -310,6 +442,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
       }
     }
     snapshot(round);
+    const last = rounds[rounds.length - 1]!;
+    last.fire = { atacante: fireRow(att), defensor: fireRow(def) };
 
     // 7. ¿Alguien se retira o cae?
     const broken = (s: SideState) => points(s.units) <= 0 || s.morale < COMBAT.retreatMorale;
@@ -403,6 +537,13 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     byClass,
     damaged,
     kineticShots: s.kineticShots,
+    ammoShots: { ...s.ammoShots },
+    supplyUsed: { ...s.supplyUsed },
+    specialUsed: s.specialUsed,
+    fleetUsed: s.fleets.map((f) => ({ supply: { ...f.used }, special: f.specialUsed })),
+    fire: Object.fromEntries(
+      Object.entries(s.fire).map(([f, v]) => [f, { shots: v!.shots, hits: v!.hits, shield: Math.round(v!.shield), hull: Math.round(v!.hull) }]),
+    ),
   };
 }
 

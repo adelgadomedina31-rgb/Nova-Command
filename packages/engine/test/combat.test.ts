@@ -18,7 +18,7 @@ describe("fórmulas de combate", () => {
     expect(cohesion(40, 2)).toBeCloseTo((20 + 0.4 * 20) / 40);
   });
   it("precisión entre 15 % y 95 %", () => {
-    expect(hitChance(1, 1, 0, 0)).toBeCloseTo(0.55);
+    expect(hitChance(1, 1, 0, 0)).toBeCloseTo(0.65);
     expect(hitChance(5, 0, 0.5, 0)).toBe(0.95);
     expect(hitChance(0, 5, -0.5, 0)).toBe(0.15);
   });

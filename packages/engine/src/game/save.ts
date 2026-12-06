@@ -8,7 +8,8 @@ import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { systemKey } from "../data/universe";
 import { FACILITIES } from "../data/production";
-import { basicStockCapacity, fleetAmmoCapacity, storeBasicAmmo } from "./army";
+import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
+import { emptySupplies, type Supplies } from "../data/weapons";
 import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 
@@ -120,7 +121,7 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
         ammoAuto: true,
       } as unknown as Planet;
       if (q.kind === "luna" && !q.size) q.size = rollMoonSize(raw.seed as number, q);
-      q.ammoStock = basicStockCapacity(q);
+      (q as unknown as Raw).ammoStock = basicStockCapacity(q);
       return q;
     });
     const missions = ((raw.missions as Raw[]) ?? []).map((m) => {
@@ -198,9 +199,12 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
         buildings: { ...emptyBuildings(), ...(p.buildings as Raw) },
         resources: { ...(p.resources as Raw) },
       } as unknown as Planet;
-      const stock = q.ammoStock ?? 0;
-      q.ammoStock = 0;
-      storeBasicAmmo(q, stock);
+      // Lo que no cabe se desmonta (storeSupply devuelve sus recursos).
+      const stock = ((q as unknown as Raw).ammoStock as number) ?? 0;
+      q.depot = emptySupplies();
+      storeSupply(q, "proyectil", stock);
+      (q as unknown as Raw).ammoStock = q.depot.proyectil;
+      delete (q as Partial<Planet>).depot;
       return q;
     });
     return {
@@ -210,6 +214,28 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       contracts: (raw.contracts as Raw[]) ?? [],
       routes: (raw.routes as Raw[]) ?? [],
     };
+  },
+  // v10 → v11 (armamento S/M/L, munición por línea, combustible, baterías): el depósito
+  // pasa a tres líneas (proyectiles, misiles y celdas; las dos nuevas, llenas), las
+  // naves atracadas tienen su munición a bordo llena, las flotas en vuelo también
+  // (los proyectiles, lo que llevaban) y las baterías empiezan vacías.
+  10: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => {
+      const q = { ...p, buildings: { ...emptyBuildings(), ...(p.buildings as Raw) } } as unknown as Planet;
+      const stock = ((p.ammoStock as number) ?? 0);
+      delete (q as unknown as Raw).ammoStock;
+      q.depot = { proyectil: Math.min(stock, depotCapacity(q, "proyectil")), misil: depotCapacity(q, "misil"), celda: depotCapacity(q, "celda") };
+      q.aboard = dockedSupplyCapacity(q);
+      q.battery = 0;
+      return q;
+    });
+    const missions = ((raw.missions as Raw[]) ?? []).map((m) => {
+      const cap: Supplies = fleetSupplyCapacity({ ...(m.ships as Record<string, number>) }, (m.damaged as { id: string }[]) ?? []);
+      const basic = m.basicLoaded as number | undefined;
+      const { basicLoaded: _b, ...rest } = m;
+      return { ...rest, loaded: { ...cap, proyectil: basic === undefined ? cap.proyectil : Math.min(cap.proyectil, basic) } };
+    });
+    return { ...raw, schemaVersion: 11, planets, missions };
   },
 };
 

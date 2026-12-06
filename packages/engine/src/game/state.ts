@@ -7,9 +7,10 @@ import type { Doctrine } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId } from "../data/goods";
 import { createRng } from "../rng";
+import { emptySupplies, type Supplies } from "../data/weapons";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -127,7 +128,14 @@ export interface Planet {
    * Depósito de munición básica (cargas). Las flotas cargan de aquí al salir y
    * devuelven lo que no gastan. La Fábrica de munición lo repone sola, pagando.
    */
-  ammoStock: number;
+  /** Depósito de munición básica por línea (proyectiles, misiles y celdas de energía). */
+  depot: Supplies;
+  /** Munición a bordo de las naves atracadas (se reabastece a mano, como reparar). */
+  aboard: Supplies;
+  /** Energía guardada en las baterías (unidades de energía por hora). */
+  battery: number;
+  /** Lo que gastaron en su último combate las flotas de este asentamiento (para reabastecer). */
+  lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string };
   /** La fábrica repone sola el depósito básico (se puede pausar). */
   ammoAuto: boolean;
   /** Fase 5: bienes almacenados (raros y refinados). */
@@ -221,8 +229,10 @@ export interface MiningState {
   /** Cuándo aparecen piratas (null: no aparecen). */
   pirateAt: number | null;
   stance: MiningStance;
-  /** Bodega llena. */
+  /** Bodega llena (o fin de los víveres, si llega antes). */
   fullAt: number;
+  /** La extracción termina porque se acaban los víveres, no porque se llene la bodega. */
+  supplyEnds?: boolean;
   /** Raros que salen con la mena (parte de la mena total por bien), si hay mineros de profundidad. */
   rare?: Goods;
 }
@@ -262,8 +272,17 @@ export interface Mission {
   ammo?: string;
   /** Cargas de munición especial que lleva (se gastan en la batalla). */
   ammoLoaded?: number;
-  /** Cargas de munición básica que lleva (se cargan del depósito al salir). */
+  /** Antiguo (v10): cargas de munición básica. Ahora `loaded`. */
   basicLoaded?: number;
+  /** Munición a bordo por línea (proyectiles, misiles, celdas): sale con las naves. */
+  loaded?: Supplies;
+  /** Helio-3 cargado en los tanques y el que necesita el viaje de ida y vuelta. */
+  fuelLoaded?: number;
+  fuelNeed?: number;
+  /** Hasta cuándo le duran los víveres y repuestos (después rinde menos y la minería vuelve). */
+  suppliedUntil?: number;
+  /** Sin combustible para volver: la vuelta va a la deriva (factor de lentitud). */
+  drift?: number;
   /** Asentamiento propio al que vuelve (por defecto, el de salida). */
   returnTo?: string;
   /** Minería: extracción en curso. */
@@ -310,7 +329,7 @@ export interface BattleReport {
   /** Texto del resultado (fundación fallida, terraformación terminada…). */
   note?: string;
   /** Munición que gastó la flota del jugador: disparos de cañón y cargas de cada tipo. */
-  ammoUsed?: { shots: number; basic: number; special: number; type?: string };
+  ammoUsed?: { shots: number; basic: number; special: number; type?: string; lines?: Supplies; left?: Supplies; planetId?: string };
   /** Minería: mena traída o perdida. */
   mined?: Resources;
   /** Raros traídos (minería) o bienes de un convoy. */
@@ -494,7 +513,7 @@ export function createGame(opts: NewGameOptions): GameState {
     deposit: null,
   };
   home.body = `p${home.coords.position}`;
-  home.ammoStock = 1500;
+  home.depot = { proyectil: 1500, misil: 300, celda: 600 };
   const moon = homeMoon(opts.seed, home, opts.nowMs);
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -560,7 +579,9 @@ export const emptyMilitary = () => ({
   ammo: {} as Record<string, number>,
   defenseAmmo: "estandar",
   academy: [] as AcademyItem[],
-  ammoStock: 0,
+  depot: emptySupplies(),
+  aboard: emptySupplies(),
+  battery: 0,
   ammoAuto: true,
   goods: {} as Goods,
   refinery: null as RecipeId | null,

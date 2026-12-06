@@ -98,6 +98,8 @@ const GOOD_STYLE: Record<GoodId, { color: string; shape: JSX.Element }> = {
   aleaciones: { color: "#e2b062", shape: <path d="M3 17l3-8h12l3 8z M6 9l2-3h8l2 3" /> },
   componentes: { color: "#5fdca0", shape: <><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" /><path d="M9 3.5v3M12 3.5v3M15 3.5v3M9 17.5v3M12 17.5v3M15 17.5v3M3.5 9h3M3.5 12h3M3.5 15h3M17.5 9h3M17.5 12h3M17.5 15h3" /></> },
   municion: { color: "#d9c27a", shape: <path d="M6 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M14 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M4.5 20h15 M6 13h4M14 13h4" /> },
+  misiles: { color: "#ff8a6a", shape: <path d="M12 2.5c2 2 3 4.5 3 7.5v8h-6v-8c0-3 1-5.5 3-7.5z M9 14l-3 3v3h3 M15 14l3 3v3h-3 M10.5 21.5h3" /> },
+  celda_energia: { color: "#6fd8ff", shape: <path d="M7 5h10v16H7z M10 2.5h4V5 M13 8l-3 5h4l-3 5" /> },
   combustible_salto: { color: "#ffb25a", shape: <path d="M8 4h8v3l2 2v11H6V9l2-2z M12 11c2 2 2.2 3.6 1 5-1.6 1.6-4-.2-2.8-2.3.4-.8 1.2-1.5 1.8-2.7z" /> },
 };
 

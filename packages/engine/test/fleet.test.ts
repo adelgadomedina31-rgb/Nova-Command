@@ -6,6 +6,7 @@ import {
   PIRATES, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
+  rearmFleet,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -158,6 +159,7 @@ describe("piratas", () => {
       p.buildings.hangar = 1;
       g.research.balistica = 1;
       p.ships = { caza_ligero: 12 };
+      rearmFleet(g, "p1", 100);
       const m = sendMission(g, "p1", "ataque", { type: "nido", nestId: "n1" }, { caza_ligero: 12 }, T0);
       expect(m.ok).toBe(true);
       advance(g, T0 + 3 * HOUR);

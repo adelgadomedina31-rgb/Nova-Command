@@ -1,4 +1,5 @@
 /** Tipos de daño, resistencias de escudo y blindaje, y tipos de munición. */
+import type { WeaponFamily } from "./weapons";
 export type DamageType = "cinetico" | "termico" | "em" | "explosivo";
 export const DAMAGE_TYPES: DamageType[] = ["cinetico", "termico", "em", "explosivo"];
 
@@ -30,7 +31,13 @@ export interface AmmoType {
   damageType?: DamageType;
   /** Daño extra contra casco sin escudo (expansiva) y factor contra blindaje. */
   vsHull?: number;
+  /** Daño extra contra escudos. */
+  vsShield?: number;
+  /** Armas que la usan. Sin lista: las de proyectil (cañones, antiaéreas y riel). */
+  families?: WeaponFamily[];
 }
+
+const KINETIC: WeaponFamily[] = ["proyectil", "antiaerea", "riel"];
 
 /** Tipos de munición de proyectil (documento: "Tipos dentro de una clase de proyectil"). */
 export const AMMO_TYPES: Record<string, AmmoType> = {
@@ -41,8 +48,28 @@ export const AMMO_TYPES: Record<string, AmmoType> = {
   alta_velocidad: { id: "alta_velocidad", name: "Alta velocidad", damage: 0.85, penetration: 0.15, accuracy: 0.05 },
   explosiva: { id: "explosiva", name: "Explosiva", damage: 1.25, penetration: 0.1, accuracy: -0.05, damageType: "explosivo" },
   guiada: { id: "guiada", name: "Guiada", damage: 1, penetration: 0, accuracy: 0.15 },
-  nucleo_iridio: { id: "nucleo_iridio", name: "Núcleo de Iridio", damage: 1.6, penetration: 0.5, accuracy: 0 },
+  nucleo_iridio: { id: "nucleo_iridio", name: "Núcleo de Iridio", damage: 1.6, penetration: 0.5, accuracy: 0, families: ["riel"] },
+  tungsteno: { id: "tungsteno", name: "Proyectil de tungsteno", damage: 1.1, penetration: 0.3, accuracy: 0, families: ["riel"] },
+  // Láser: células de enfoque.
+  multiespectral: { id: "multiespectral", name: "Célula multiespectral", damage: 1.1, penetration: 0, accuracy: 0, vsShield: 1.2, families: ["laser"] },
+  infrarrojo: { id: "infrarrojo", name: "Célula infrarroja", damage: 0.9, penetration: 0, accuracy: 0.12, families: ["laser"] },
+  gamma: { id: "gamma", name: "Célula gamma", damage: 1.05, penetration: 0.35, accuracy: -0.05, families: ["laser"] },
+  // Plasma.
+  plasma_sobrecargado: { id: "plasma_sobrecargado", name: "Plasma sobrecargado", damage: 1.3, penetration: 0.1, accuracy: -0.08, families: ["plasma"] },
+  plasma_estabilizado: { id: "plasma_estabilizado", name: "Plasma estabilizado", damage: 0.95, penetration: 0, accuracy: 0.1, families: ["plasma"] },
+  // Iónico.
+  ion_saturado: { id: "ion_saturado", name: "Célula iónica saturada", damage: 1.1, penetration: 0, accuracy: 0, vsShield: 1.25, families: ["ionico"] },
+  // Misiles.
+  misil_perforante: { id: "misil_perforante", name: "Cabeza perforante", damage: 1.05, penetration: 0.35, accuracy: 0, families: ["misil"] },
+  misil_enjambre: { id: "misil_enjambre", name: "Misil de enjambre", damage: 0.8, penetration: 0, accuracy: 0.15, families: ["misil"] },
+  termobarico: { id: "termobarico", name: "Cabeza termobárica", damage: 1.3, penetration: 0, accuracy: -0.05, vsHull: 1.15, families: ["misil", "bomba"] },
+  // Torpedos.
+  torpedo_fusion: { id: "torpedo_fusion", name: "Torpedo de fusión", damage: 1.4, penetration: 0.2, accuracy: -0.05, families: ["torpedo"] },
+  torpedo_guiado: { id: "torpedo_guiado", name: "Torpedo guiado", damage: 1, penetration: 0, accuracy: 0.18, families: ["torpedo"] },
   // No se eligen: la flota va con poca munición o sin ella (los cañones disparan a ráfagas cortas).
   escasa: { id: "escasa", name: "Munición escasa", damage: 0.6, penetration: 0, accuracy: -0.05 },
   agotada: { id: "agotada", name: "Sin munición", damage: 0.2, penetration: 0, accuracy: -0.1 },
 };
+
+/** Familias de armas que usan un tipo de munición. */
+export const ammoFamilies = (a: AmmoType): WeaponFamily[] => a.families ?? KINETIC;
