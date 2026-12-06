@@ -25,3 +25,5 @@ export * from "./data/weapons";
 export * from "./game/save";
 export * from "./ai/economyBot";
 export * from "./ai/militaryBot";
+export * from "./data/formations";
+export * from "./game/intel";

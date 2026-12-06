@@ -8,6 +8,8 @@ import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId } from "../data/goods";
 import { createRng } from "../rng";
 import { emptySupplies, type Supplies } from "../data/weapons";
+import type { Formation } from "../data/formations";
+import type { ScanAdvice } from "./intel";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
 export const SCHEMA_VERSION = 12;
@@ -99,9 +101,11 @@ export interface PlanetGuard {
   doctrine: Doctrine;
   /** Orden para el resto de naves atracadas (también las civiles). */
   others: DockedOrder;
+  /** Formación de la flota defensora. */
+  formation?: string;
 }
 
-export const defaultGuard = (): PlanetGuard => ({ mode: "todas", ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada" });
+export const defaultGuard = (): PlanetGuard => ({ mode: "todas", ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla" });
 
 export interface Planet {
   id: string;
@@ -303,6 +307,8 @@ export interface Mission {
   tickAt?: number | null;
   /** Ataque: qué busca (saqueo, destruir defensas, bombardeo o destrucción total de un nido). */
   objective?: AttackObjective;
+  /** Formación de la flota en combate. */
+  formation?: string;
   /** Helio-3 que gastó el viaje de ida (lo que queda en los tanques sirve para maniobrar, huir y volver). */
   fuelOneWay?: number;
   /** Fase 4: oficial al mando, doctrina y munición cargada. */
@@ -365,6 +371,10 @@ export interface BattleReport {
   satellitesLost?: number;
   /** Asedio a un planeta o un nido: capas, objetivo, flota defensora y lo que pasó al final. */
   siege?: SiegeReport;
+  /** Espionaje: análisis de lo que vio la sonda y qué llevar. */
+  advice?: ScanAdvice;
+  /** Formaciones de los dos bandos (nombre). */
+  formations?: { atacante?: string; defensor?: string };
   /** Exploración: sistema que vio la sonda. */
   system?: { galaxy: number; system: number };
   /** Colonización o terraformación: cuerpo afectado. */
@@ -526,6 +536,8 @@ export interface GameState {
   market: MarketState;
   contracts: Contract[];
   routes: Route[];
+  /** Formaciones de flota (las de serie, editables, y las del jugador). Sin dato: las de serie. */
+  formations?: Formation[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.

@@ -21,6 +21,8 @@ import {
   ammoStored, armyNextEvent, battleXp, classCount, crewOf, diluteCrew, fleetAmmoCapacity, garrisonOfficer, giveCrewXp,
   giveOfficerXp, magazineCapacity, officerBusy, officerNc, processArmyAt, releaseOfficer, usesAmmoType,
 } from "./army";
+import { DEFAULT_FORMATIONS, rowsFor, type Formation } from "../data/formations";
+import { scanAdvice } from "./intel";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES } from "../data/ships";
@@ -468,6 +470,8 @@ export interface FleetOrders {
   stance?: MiningStance;
   /** Ataque: qué se busca (por defecto, contra un nido, la destrucción total). */
   objective?: AttackObjective;
+  /** Formación en combate (id). */
+  formation?: string;
   /** Transporte, despliegue y comercio: recursos que lleva. */
   cargo?: Resources;
   /** Transporte, despliegue y comercio: bienes (raros y refinados) que lleva. */
@@ -819,6 +823,7 @@ export function launchMission(
     m.officerId = orders.officerId ?? null;
     m.objective = orders.objective ?? "destruccion_total";
   }
+  if (orders.formation && (kind === "ataque" || kind === "mineria" || kind === "comercio")) m.formation = orders.formation;
   if (kind === "despliegue" && orders.officerId != null) m.officerId = orders.officerId;
   if (kind === "mineria") m.mining = {
     perHour: v.mining!.perHour, hold: v.mining!.hold, since: m.arriveAt, banked: 0, mix: ZERO(), pirateAt: null,
@@ -971,14 +976,56 @@ export function missionAmmoType(m: Mission): string | undefined {
 }
 
 /** La flota de una misión para el combate, con su munición a bordo (y sin víveres, rinde menos). */
-function missionFleet(m: Mission, p: Planet, name: string, commander: { level: number; stars: number }, doctrine: Doctrine, t: number): FleetInput {
+function missionFleet(state: GameState, m: Mission, p: Planet, name: string, commander: { level: number; stars: number }, doctrine: Doctrine, t: number): FleetInput {
   return {
     name: outOfSupply(m, t) ? `${name} (sin suministros)` : name, commander, doctrine, groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)),
     supply: m.loaded ?? emptySupplies(), specialCharges: m.ammoLoaded ?? 0,
     efficiency: outOfSupply(m, t) ? OUT_OF_SUPPLY_EFFICIENCY : undefined,
     fuel: missionFuelLeft(m),
+    rows: rowsFor(formationById(state, m.formation ?? "linea_cerrada"), [...Object.keys(m.ships), ...m.damaged.map((d) => d.id)], SHIP_CLASSES),
   };
 }
+
+// ───────────────────────────── Formaciones ─────────────────────────────
+
+/** Formaciones de la partida: las de serie (con los cambios del jugador) y las suyas. */
+export function formationsOf(state: GameState | undefined): Formation[] {
+  return state?.formations ?? DEFAULT_FORMATIONS.map((f) => ({ ...f, rows: { ...f.rows } }));
+}
+
+export function formationById(state: GameState | undefined, id: string): Formation | undefined {
+  return formationsOf(state).find((f) => f.id === id) ?? DEFAULT_FORMATIONS.find((f) => f.id === id);
+}
+
+/** Guarda (crea o cambia) una formación. */
+export function saveFormation(state: GameState, f: Formation): Formation {
+  const list = (state.formations ??= formationsOf(undefined));
+  const id = f.id || `f${state.nextId++}`;
+  const clean: Formation = { id, name: f.name.trim() || "Formación", rows: { ...f.rows }, custom: f.custom ?? !DEFAULT_FORMATIONS.some((d) => d.id === id) };
+  const i = list.findIndex((x) => x.id === id);
+  if (i >= 0) list[i] = clean;
+  else list.push(clean);
+  return clean;
+}
+
+/** Borra una formación propia, o devuelve una de serie a como venía. */
+export function deleteFormation(state: GameState, id: string): boolean {
+  const list = (state.formations ??= formationsOf(undefined));
+  const def = DEFAULT_FORMATIONS.find((d) => d.id === id);
+  const i = list.findIndex((x) => x.id === id);
+  if (i < 0) return false;
+  if (def) list[i] = { ...def, rows: { ...def.rows } };
+  else list.splice(i, 1);
+  return true;
+}
+
+/** Rondas de aproximación en una batalla en el espacio (los piratas te salen al paso a media distancia). */
+export const SPACE_APPROACH = 1;
+
+const pirateFormationName = (nest: PirateNest) => formationById(undefined, PIRATE_FORMATION[nest.type ?? "saqueadores"]!)?.name;
+
+/** Formación de cada clase de banda pirata. */
+const PIRATE_FORMATION: Record<string, string> = { contrabandistas: "enjambre", saqueadores: "pantalla", corsarios: "artilleria", senor_guerra: "martillo" };
 
 /** Helio-3 que queda en los tanques al llegar (para maniobrar, huir y volver). Sin dato: sin límite. */
 export function missionFuelLeft(m: Mission): number | undefined {
@@ -1119,7 +1166,10 @@ const tierOf = (nest: PirateNest) => PIRATE_TIERS[nest.tier - 1]!;
 function nestFleet(nest: PirateNest, doctrine: FleetInput["doctrine"], ships: Record<string, number>, withDefenses: boolean): SideInput {
   const t = tierOf(nest);
   const fleets: FleetInput[] = [
-    { name: `Piratas de ${nest.name}`, commander: { level: t.commander, stars: 0 }, doctrine, groups: groups(ships, [], t.pilots), layer: 0 },
+    {
+      name: `Piratas de ${nest.name}`, commander: { level: t.commander, stars: 0 }, doctrine, groups: groups(ships, [], t.pilots), layer: 0,
+      rows: rowsFor(formationById(undefined, PIRATE_FORMATION[nest.type ?? "saqueadores"]!), Object.keys(ships), SHIP_CLASSES),
+    },
   ];
   if (withDefenses && count(nest.defenses) > 0)
     fleets.push(...defenseFleets(nest.defenses, { level: t.commander, stars: 0 }, doctrine, t.pilots, undefined, undefined, undefined));
@@ -1163,7 +1213,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   const nc = officerNc(officer);
   const attacker: SideInput = {
     name: p.name,
-    fleets: [missionFleet(m, p, officer ? `Flota de ${officer.name}` : `Flota de ${p.name}`, { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, m.doctrine ?? "asalto", t)],
+    fleets: [missionFleet(state, m, p, officer ? `Flota de ${officer.name}` : `Flota de ${p.name}`, { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, m.doctrine ?? "asalto", t)],
     bonus: playerBonus(state.research),
   };
   const defender = nestFleet(nest, "defensa", nest.ships, true);
@@ -1239,6 +1289,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   addReport(state, {
     at: t, kind: "ataque", title: `${OBJECTIVES[objective].name} en ${nest.name}`, playerSide: "atacante", battle, outcome, loot, bounty, ammoUsed,
     siege: { objective, layers: SIEGE_LAYERS, breached: won, destroyed, notes: notes.length > 0 ? notes : undefined },
+    formations: { atacante: formationById(state, m.formation ?? "linea_cerrada")?.name, defensor: pirateFormationName(nest) },
   });
 }
 
@@ -1248,7 +1299,7 @@ function espionage(state: GameState, nest: PirateNest, t: number) {
     return;
   }
   nest.intel = { at: t, ships: { ...nest.ships }, defenses: { ...nest.defenses }, loot: { ...nest.loot } };
-  addReport(state, { at: t, kind: "espionaje", title: `Espionaje de ${nest.name}`, outcome: "informe", intel: nest.intel });
+  addReport(state, { at: t, kind: "espionaje", title: `Espionaje de ${nest.name}`, outcome: "informe", intel: nest.intel, advice: scanAdvice(nest.ships, nest.defenses) });
 }
 
 function recycle(state: GameState, m: Mission, t: number) {
@@ -1459,11 +1510,12 @@ function miningPirates(state: GameState, m: Mission, t: number) {
     attacker: { name: "Piratas", fleets: [{ name: "Piratas errantes", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
     defender: {
       name: "Flota minera",
-      fleets: [missionFleet(m, p, "Flota minera", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
+      fleets: [missionFleet(state, m, p, "Flota minera", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
       bonus: playerBonus(state.research),
     },
     terrainId: body?.kind === "asteroide" ? "asteroides" : "abierto",
     seed: battleSeed(state, m.id * 47 + 11),
+    approach: SPACE_APPROACH,
   });
   const ammoUsed = burnAmmo(m, battle.defensor);
   burnFuel(state, m, battle.defensor, 0, t);
@@ -1538,11 +1590,12 @@ function tradeArrive(state: GameState, m: Mission, t: number) {
       attacker: { name: "Piratas", fleets: [{ name: "Piratas de ruta", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
       defender: {
         name: "Convoy",
-        fleets: [missionFleet(m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
+        fleets: [missionFleet(state, m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
         bonus: playerBonus(state.research),
       },
       terrainId: "abierto",
       seed: battleSeed(state, m.id * 61 + 19),
+      approach: SPACE_APPROACH,
     });
     ammoUsed = burnAmmo(m, battle.defensor);
     burnFuel(state, m, battle.defensor, 0, t);
@@ -2019,6 +2072,7 @@ function raidArrives(state: GameState, raidIdx: number) {
     fleets.push({
       name: officer ? `Flota defensora de ${officer.name}` : `Flota defensora de ${p.name}`, commander: cmd, doctrine: g.doctrine, groups: gGroups,
       supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0,
+      rows: rowsFor(formationById(state, g.formation ?? "pantalla"), [...Object.keys(split.guard), ...split.guardDamaged.map((d) => d.id)], SHIP_CLASSES),
     });
     roles.push("guard");
   }
@@ -2195,6 +2249,7 @@ function raidArrives(state: GameState, raidIdx: number) {
       bunkered: breached ? bunkered : undefined, buildingsHit, wrecked: Object.keys(wrecked).length > 0 ? wrecked : undefined, destroyed,
       notes: notes.length > 0 ? notes : undefined,
     },
+    formations: { atacante: pirateFormationName(nest), defensor: gGroups.length > 0 ? formationById(state, g.formation ?? "pantalla")?.name : undefined },
   });
 }
 

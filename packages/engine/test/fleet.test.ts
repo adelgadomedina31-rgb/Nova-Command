@@ -177,7 +177,9 @@ describe("piratas", () => {
       expect(r.loot!.ferrita).toBeGreaterThan(0);
       const left = (p.ships.caza_ligero ?? 0) + p.damaged.length;
       expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(left * 100);
-      expect(n1.debris.ferrita).toBeGreaterThan(0);
+      // Escombros, salvo que los piratas huyeran antes de caer (en un asedio su flota puede escapar).
+      const fled = Object.values(r.battle!.defensor.byClass).some((c) => (c.escaped ?? 0) > 0);
+      if (!fled) expect(n1.debris.ferrita).toBeGreaterThan(0);
       // Destrucción total: el nido no vuelve; otra banda se instala en otro sistema, un nivel más fuerte.
       expect(n1.gone).toBe(true);
       const before = g.nests.length;

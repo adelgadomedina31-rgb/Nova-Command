@@ -42,6 +42,8 @@ export interface FleetInput {
    * huir a otro sistema. Sin dato: sin límite.
    */
   fuel?: number;
+  /** Fila de cada clase (formación). Sin dato: las de combate en línea y las de apoyo en retaguardia. */
+  rows?: Record<string, "vanguardia" | "linea" | "retaguardia">;
 }
 
 export interface SideInput {
@@ -93,6 +95,12 @@ export interface RoundSnapshot {
   fire?: Record<SideKey, { shots: number; hits: number; damage: number }>;
   /** Fase de la batalla en esta ronda (aproximación, flota, órbita, superficie…). */
   phase?: string;
+  /** Unidades que cayeron (destruidas o inutilizadas) en esta ronda, por clase. */
+  lost?: Record<SideKey, Record<string, number>>;
+  /** Misiles y torpedos derribados por la defensa de punto de cada bando en esta ronda. */
+  intercepted?: Record<SideKey, number>;
+  /** Casco reparado y escudo proyectado por las naves de reparación de cada bando. */
+  repaired?: Record<SideKey, { hull: number; shield: number }>;
 }
 
 /** Fuego de una familia de armas en toda la batalla (proyectiles, impactos y daño a escudo y casco). */
@@ -139,6 +147,15 @@ export interface SideResult {
   /** Flotas que huyeron del combate (índices) y las que no pudieron por falta de combustible. */
   fled?: number[];
   stranded?: number[];
+  /** Misiles y torpedos enemigos que derribó su defensa de punto (y cuántos le lanzaron). */
+  intercepted?: number;
+  missilesFaced?: number;
+  /** Subsistemas dañados en sus naves grandes, por clase. */
+  subsystems?: Record<string, { motores: number; armas: number; escudos: number }>;
+  /** Lo que repararon sus naves de reparación en toda la batalla. */
+  repaired?: { hull: number; shield: number };
+  /** Fila de cada clase en la batalla (formación). */
+  rows?: Record<string, "vanguardia" | "linea" | "retaguardia">;
 }
 
 export interface BattleResult {
