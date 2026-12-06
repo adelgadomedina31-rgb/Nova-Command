@@ -717,3 +717,25 @@ input { font: inherit; }
 .nowrap { white-space: nowrap; }
 .repdetail, .reports > *, .sides > * { min-width: 0; }
 @media (max-width: 640px) { .tbl.rounds th, .tbl.rounds td { padding-left: 5px; padding-right: 5px; } }
+
+/* Munición por línea, repostaje, combustible y baterías */
+.supply-row { margin-top: 10px; }
+.bar.ammo.misil span { background: #ff8a6a; }
+.bar.ammo.celda span { background: #6fd8ff; }
+.bar.ammo.low span { background: #e0a040; }
+.bar.battery span { background: linear-gradient(90deg, #3fd08a, #6fd8ff); }
+.battery-box { border-top: 1px solid #22304d; padding-top: 8px; }
+.supply-bars { display: grid; gap: 6px; margin: 6px 0; }
+.supply-bar { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: center; min-width: 0; }
+.supply-bar .bar { margin: 0; }
+@media (max-width: 560px) { .supply-bar { grid-template-columns: 1fr auto; } .supply-bar .bar { grid-column: 1 / -1; grid-row: 2; } }
+.rearm { flex-wrap: wrap; gap: 8px; align-items: center; }
+.rearm input[type="range"] { flex: 1; min-width: 120px; }
+.fuel-track { position: relative; margin: 6px 0 2px; }
+.fuel-track input[type="range"] { width: 100%; }
+.fuel-track .mark { position: absolute; top: -4px; width: 2px; height: 22px; pointer-events: none; transform: translateX(-1px); }
+.fuel-track .mark.need { background: #3fd08a; }
+.fuel-track .mark.one { background: #e0a040; }
+.last-supply { border-top: 1px solid #22304d; padding-top: 8px; }
+.orders .supply-bars, .orders .fuel-track, .orders.fuel > * { grid-column: 1 / -1; }
+.fuel-track input[type="range"] { display: block; }

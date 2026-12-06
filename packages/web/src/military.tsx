@@ -6,6 +6,7 @@ import {
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
+  SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, type Supplies,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -89,14 +90,15 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
           </>
         )}
         <div className="small muted mt">
-          Defensas: {num(Object.values(planet.defenses).reduce((a, n) => a + n, 0))} (en Centro de defensa) · munición básica en el depósito:{" "}
-          {num(planet.ammoStock ?? 0)} cargas.
+          Defensas: {num(Object.values(planet.defenses).reduce((a, n) => a + n, 0))} (en Centro de defensa; disparan la munición del depósito).
         </div>
         <div className="small muted">
           Límites: {lim.military} puestos de combate (una fragata o un escuadrón de {lim.squadron} cazas) · {lim.support} de apoyo
           (cargueros, recicladores y mineras; las sondas no cuentan) · {lim.attackMissions} {lim.attackMissions === 1 ? "ataque" : "ataques"} a la vez.
         </div>
       </section>
+
+      <RearmPanel game={game} planet={planet} act={act} />
 
       {plan && <MissionComposer game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
 
@@ -218,6 +220,122 @@ const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
 
 const RES_NAMES: Record<keyof Resources, string> = { ferrita: "Ferrita", silicio: "Silicio", helio3: "Helio-3" };
 
+/** Barras de munición a bordo por línea (solo las que usan las armas). */
+function SupplyBars({ have, cap }: { have: Supplies; cap: Supplies }) {
+  return (
+    <div className="supply-bars">
+      {SUPPLY_IDS.filter((l) => cap[l] > 0).map((l) => {
+        const f = Math.min(1, have[l] / cap[l]);
+        return (
+          <div key={l} className="supply-bar">
+            <span className="small">{SUPPLY[l].name}</span>
+            <div className={`bar ammo ${l}${f < 0.5 ? " low" : ""}`}><span style={{ width: `${Math.round(f * 100)}%` }} /></div>
+            <span className="small mono">{num(have[l])} / {num(cap[l])} · {Math.round(f * 100)} %</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Munición de las naves atracadas: repostar a mano hasta un porcentaje y lo que gastaron en su último combate. */
+function RearmPanel({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+  const [pct, setPct] = useState(100);
+  const cap = dockedSupplyCapacity(planet);
+  const have = planet.aboard ?? { proyectil: 0, misil: 0, celda: 0 };
+  const depot = planet.depot ?? { proyectil: 0, misil: 0, celda: 0 };
+  const fill = aboardFill(planet);
+  const last = planet.lastSupply;
+  const lines = SUPPLY_IDS.filter((l) => cap[l] > 0);
+  if (lines.length === 0 && !last) return null;
+  const need = (l: (typeof SUPPLY_IDS)[number]) => Math.max(0, Math.floor((cap[l] * pct) / 100 - have[l]));
+  const short = lines.filter((l) => need(l) > depot[l]);
+  const lastReport = last ? game.reports.find((r) => r.id === last.reportId) : undefined;
+  return (
+    <section className="panel">
+      <div className="lbl">Munición a bordo de las naves atracadas</div>
+      {lines.length > 0 && (
+        <>
+          <SupplyBars have={have} cap={cap} />
+          <div className="row mt rearm">
+            <label className="small">Repostar hasta</label>
+            <input type="range" min={0} max={100} step={5} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Porcentaje" />
+            <span className="mono small">{pct} %</span>
+            <button className="btn small pri" disabled={lines.every((l) => need(l) <= 0 || depot[l] < 1)} onClick={() => act((g) => rearmFleet(g, planet.id, pct))}>
+              Repostar munición
+            </button>
+            <button className="btn small ghost" disabled={lines.every((l) => have[l] <= 0)} onClick={() => act((g) => unloadFleet(g, planet.id))}>
+              Descargar al depósito
+            </button>
+          </div>
+          <div className="small muted">
+            Sube {lines.map((l) => `${num(Math.min(need(l), depot[l]))} ${SUPPLY[l].unit}`).join(", ")} del depósito
+            (hay {lines.map((l) => `${num(depot[l])} ${SUPPLY[l].unit}`).join(", ")}).
+            {short.length > 0 && <span className="warn"> El depósito no llega para {short.map((l) => SUPPLY[l].name.toLowerCase()).join(" ni ")}.</span>}
+          </div>
+          {lines.some((l) => (fill[l] ?? 1) < 0.5) && <div className="warn small">Hay naves con menos de la mitad de su munición: repostar antes de salir.</div>}
+        </>
+      )}
+      {last && (
+        <div className="last-supply mt">
+          <div className="lbl">Último combate {lastReport ? `· ${lastReport.title}` : ""} · {clock(last.at)}</div>
+          <div className="small">
+            Gastaron {SUPPLY_IDS.filter((l) => last.used[l] > 0).map((l) => `${num(last.used[l])} ${SUPPLY[l].unit}`).join(", ") || "nada"}
+            {last.special > 0 ? ` y ${num(last.special)} cargas de ${AMMO_TYPES[last.specialType ?? ""]?.name.toLowerCase() ?? "especial"}` : ""}.
+            {lastReport?.battle && (() => {
+              const side = lastReport.playerSide === "defensor" ? lastReport.battle.defensor : lastReport.battle.atacante;
+              const fire = Object.values(side.fire ?? {});
+              const shots = fire.reduce((a, f) => a + (f?.shots ?? 0), 0);
+              const hits = fire.reduce((a, f) => a + (f?.hits ?? 0), 0);
+              const dmg = fire.reduce((a, f) => a + (f?.shield ?? 0) + (f?.hull ?? 0), 0);
+              return shots > 0 ? ` ${num(shots)} disparos, ${num(hits)} impactos (${Math.round((100 * hits) / shots)} % de acierto), ${compact(dmg)} de daño.` : "";
+            })()}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Cuánto helio-3 cargar: lo justo, más (reserva) o menos (la vuelta va a la deriva). */
+function FuelPicker({ info, pct, setPct, oneWay }: {
+  info: { tank: number; fuelNeed: number; fuelOneWay: number; fuel: number };
+  pct: number | null; setPct: (n: number | null) => void; oneWay: boolean;
+}) {
+  const p = (n: number) => (100 * n) / Math.max(1, info.tank);
+  const needPct = Math.min(100, Math.ceil(p(info.fuelNeed)));
+  const onePct = Math.min(100, Math.ceil(p(info.fuelOneWay)));
+  const load = pct ?? info.fuel;
+  const cur = Math.round(p(load));
+  const tooFar = info.fuelOneWay > info.tank;
+  return (
+    <div className="orders fuel">
+      <div className="lbl">Combustible · tanques de {num(info.tank)} de helio-3</div>
+      <div className="fuel-track">
+        <input type="range" min={0} max={info.tank} step={1} value={load} onChange={(e) => setPct(Number(e.target.value))} aria-label="Combustible" />
+        {!oneWay && <i className="mark one" style={{ left: `${p(info.fuelOneWay)}%` }} title="Solo la ida" />}
+        <i className="mark need" style={{ left: `${Math.min(100, p(info.fuelNeed))}%` }} title={oneWay ? "La ida" : "Ida y vuelta"} />
+      </div>
+      <div className="small">
+        Carga {cur} % ({num(load)} de helio-3). {oneWay ? "La ida" : "Ida y vuelta"} necesita el {needPct} % ({num(info.fuelNeed)}).
+        {" "}<button className="btn ghost small" onClick={() => setPct(null)}>Lo justo</button>
+        <button className="btn ghost small" onClick={() => setPct(info.tank)}>Llenar</button>
+      </div>
+      {tooFar ? (
+        <div className="danger-note">Demasiado lejos: ni con los tanques llenos llegan.</div>
+      ) : load < info.fuelOneWay ? (
+        <div className="danger-note">Con menos del {onePct} % no llegan al destino.</div>
+      ) : load < info.fuelNeed && !oneWay ? (
+        <div className="warn">
+          Con menos del {needPct} % la flota se quedará varada a la vuelta: volverá a la deriva, hasta {DRIFT_SLOWDOWN} veces más lenta.
+        </div>
+      ) : load > info.fuelNeed ? (
+        <div className="small muted">Lo que sobre en los tanques se descarga al volver.</div>
+      ) : null}
+    </div>
+  );
+}
+
 export function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; act: Act; onClose: () => void }) {
   const { game, planet, plan, act } = props;
   const available: Record<string, number> = {};
@@ -238,7 +356,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     officerId: plan.kind === "ataque" ? freeOfficers[0]?.id ?? null : null, doctrine: "asalto", ammo: "estandar", stance: "huir",
   }));
   const [special, setSpecial] = useState("");
-  const [basic, setBasic] = useState("");
+  const [fuelPct, setFuelPct] = useState<number | null>(null);
   const [cargo, setCargo] = useState<Record<keyof Resources, string>>({ ferrita: "0", silicio: "0", helio3: "0" });
   const cargoRes: Resources = { ferrita: Math.max(0, Number(cargo.ferrita) || 0), silicio: Math.max(0, Number(cargo.silicio) || 0), helio3: Math.max(0, Number(cargo.helio3) || 0) };
   const [goodsSel, setGoodsSel] = useState<Partial<Record<GoodId, string>>>({});
@@ -256,12 +374,15 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     ...orders,
     officerId: plan.kind === "ataque" || plan.kind === "despliegue" ? orders.officerId : null,
     ammoCharges: special.trim() === "" ? undefined : Math.max(0, Math.floor(Number(special) || 0)),
-    basicCharges: basic.trim() === "" ? undefined : Math.max(0, Math.floor(Number(basic) || 0)),
     cargo: carries ? cargoRes : undefined,
     goods: carries ? goodsLoad : undefined,
     trade: plan.kind === "comercio" ? { sellAll, buy: buyOrders } : undefined,
   };
-  const check = planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
+  // Combustible: el plan sin cantidad dice lo que cabe y lo que hace falta.
+  const base = planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
+  const fuelInfo = base.ok ? base.value : null;
+  if (fuelInfo && fuelPct !== null) sendOrders.fuel = Math.min(fuelInfo.tank, fuelPct);
+  const check = fuelPct === null ? base : planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
   const pos = fleetPositions(planet, ships);
   const lim = fleetLimits(planet, game.research);
   const terrain = plan.target.type === "nido" ? TERRAINS[game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId)?.terrainId ?? "abierto"] : undefined;
@@ -373,16 +494,17 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               <input type="number" min={0} inputMode="numeric" placeholder={String(v.ammoCharges)} value={special} onChange={(e) => setSpecial(e.target.value)} />
             </label>
           )}
-          <label className="field">
-            <span>Cargas básicas (depósito: {num(planet.ammoStock ?? 0)})</span>
-            <input type="number" min={0} inputMode="numeric" placeholder={String(v.basicCharges)} value={basic} onChange={(e) => setBasic(e.target.value)} />
-          </label>
+          <SupplyBars have={v.supply} cap={v.supplyCap} />
           <div className="small muted">
-            Lleva {num(v.ammoCharges)} especiales{orders.ammo !== "estandar" ? ` (${AMMO_TYPES[orders.ammo ?? "estandar"]?.name.toLowerCase()})` : ""} y {num(v.basicCharges)} básicas.
-            Cada disparo de cañón gasta una; lo que sobre vuelve al depósito.
+            Llevan la munición que tienen a bordo{v.ammoCharges > 0 ? ` y ${num(v.ammoCharges)} cargas de ${AMMO_TYPES[orders.ammo ?? "estandar"]?.name.toLowerCase()}` : ""}.
+            Lo que no disparen vuelve con ellas, a bordo.
           </div>
-          {v.basicShort && <div className="warn">El depósito no llega para llenar las naves: irán con menos munición básica.</div>}
-          {v.basicCharges + v.ammoCharges < v.ammoCapacity * 0.2 && <div className="danger-note">Casi sin munición: los cañones harán mucho menos daño.</div>}
+          {v.supplyLow && (
+            <div className="warn">
+              Van con poca munición: sin ella las armas disparan a medio gas.{" "}
+              <button className="btn small" onClick={() => act((g) => rearmFleet(g, planet.id, 100))}>Repostar al 100 %</button>
+            </div>
+          )}
         </div>
       )}
 
@@ -443,6 +565,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         </label>
       )}
 
+      {fuelInfo && fuelInfo.tank > 0 && (
+        <FuelPicker info={fuelInfo} pct={fuelPct} setPct={setFuelPct} oneWay={plan.kind === "despliegue" || plan.kind === "colonizacion" || plan.kind === "puesto"} />
+      )}
+
       {v ? (
         <div className="small">
           Llega en {duration(v.travelMs)}
@@ -454,7 +580,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 ? " · las naves se quedan allí"
                 : plan.kind === "mineria"
                   ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
-                  : ` · vuelve en ${duration(v.travelMs + v.backMs)}`}
+                  : ` · vuelve en ${duration(v.travelMs + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
           {" "}· combustible <Amt r="helio3" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
           {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
         </div>
@@ -622,9 +748,13 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       )}
       {r.ammoUsed && (
         <div className="small">
-          Munición: {num(r.ammoUsed.shots)} ráfagas · gastadas {num(r.ammoUsed.basic)} cargas básicas
-          {r.ammoUsed.special > 0 ? ` y ${num(r.ammoUsed.special)} ${AMMO_TYPES[r.ammoUsed.type ?? ""]?.name.toLowerCase() ?? "especiales"}` : ""}
-          {r.ammoUsed.shots > r.ammoUsed.basic + r.ammoUsed.special ? " · se quedaron sin munición" : ""}
+          Munición gastada:{" "}
+          {r.ammoUsed.lines
+            ? SUPPLY_IDS.filter((l) => r.ammoUsed!.lines![l] > 0).map((l) => `${num(r.ammoUsed!.lines![l])} ${SUPPLY[l].unit}`).join(", ") || "ninguna"
+            : `${num(r.ammoUsed.basic)} cargas`}
+          {r.ammoUsed.special > 0 ? ` y ${num(r.ammoUsed.special)} de ${AMMO_TYPES[r.ammoUsed.type ?? ""]?.name.toLowerCase() ?? "especial"}` : ""}
+          {r.ammoUsed.left && ` · queda a bordo: ${SUPPLY_IDS.map((l) => `${num(r.ammoUsed!.left![l])} ${SUPPLY[l].name.toLowerCase()}`).join(", ")}`}
+          {r.ammoUsed.left && SUPPLY_IDS.some((l) => (r.ammoUsed!.lines?.[l] ?? 0) > 0 && r.ammoUsed!.left![l] <= 0) ? " · se quedaron sin munición" : ""}
         </div>
       )}
       {!b && r.kind === "defensa" && <div className="small">No había naves ni defensas para combatir.</div>}

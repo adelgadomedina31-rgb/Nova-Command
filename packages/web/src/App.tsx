@@ -4,7 +4,7 @@ import {
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
@@ -428,8 +428,9 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
           {num(e.produced - e.consumed)}
         </div>
-        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida`}>
-          {e.ratio < 1 ? `rinde ${Math.round(e.ratio * 100)} %` : `${num(e.consumed)} / ${num(e.produced)}`}
+        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida · baterías ${num(planet.battery ?? 0)} / ${num(batteryCapacity(planet))}`}>
+          {e.ratio < 1 ? `rinde ${Math.round(e.ratio * 100)} %` : e.fromBattery ? "tirando de baterías" : `${num(e.consumed)} / ${num(e.produced)}`}
+          <span className="cap"> · bat {compact(planet.battery ?? 0)}</span>
         </div>
         </div>
       </div>
@@ -484,7 +485,7 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
   { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "extractor_raros"] },
-  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
+  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "banco_baterias"] },
   {
     id: "industria", label: "Industria",
     buildings: ["fabrica_robots", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
@@ -601,6 +602,7 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const e = energyBalance(next, game.research).produced - energyBalance(planet, game.research).produced;
     return `${signed(e)} energía`;
   }
+  if (d.battery) return `Baterías ${num(batteryCapacity(planet))} → ${num(batteryCapacity(next))}`;
   if (d.stores) return `Capacidad ${num(storageCapacity(lvl))} → ${num(storageCapacity(lvl + 1))}`;
   if (id === "fabrica_robots") return `Obras ${10 * (lvl + 1)} % más rápidas · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
@@ -611,7 +613,8 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   if (id === "academia") return `${lvl + 1} oficiales · cursos hasta nivel ${Math.min(4, Math.floor((lvl + 1) / 2))} · ${en()} energía`;
   if (id === "fabrica_municion") {
     const k = planet.kind === "luna" ? 0.5 : 1;
-    return `Depósito básico ${num(basicStockCapacity(next))} · polvorín ${num(2000 * (lvl + 1) * k)} · ${en()} energía`;
+    const c = depotCapacities(next);
+    return `Depósito ${num(c.proyectil)} proyectiles, ${num(c.misil)} misiles, ${num(c.celda)} celdas · polvorín ${num(2000 * (lvl + 1) * k)} · ${en()} energía`;
   }
   if (id === "base_lunar") return `+3 casillas en la luna (${1 + 3 * (lvl + 1)} en total)`;
   if (id === "dique_lunar")

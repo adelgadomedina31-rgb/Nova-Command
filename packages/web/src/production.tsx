@@ -5,8 +5,9 @@
  */
 import { useState } from "react";
 import {
-  AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, BASIC_AMMO, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  ammoChoices, ammoFamilies, ammoStored, basicAmmoAway, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
+  AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
+  ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
+  CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   type FacilityId, type GameState, type Planet, type ShipClass,
@@ -229,6 +230,12 @@ export function DefenseView({ game, planet, act }: { game: GameState; planet: Pl
   );
 }
 
+const RES_LABEL: Record<string, string> = { ferrita: "ferrita", silicio: "silicio", helio3: "helio-3" };
+/** Familias de armas que tira cada línea del depósito. */
+const SUPPLY_FAMILIES = Object.fromEntries(
+  SUPPLY_IDS.map((l) => [l, (Object.keys(FAMILIES) as WeaponFamily[]).filter((f) => supplyOf(f) === l).map((f) => FAMILIES[f].name.toLowerCase()).join(", ")]),
+) as Record<SupplyId, string>;
+
 const cost = (id: string) => {
   const c = SHIP_CLASSES[id]!.cost;
   return c.ferrita + c.silicio + c.helio3;
@@ -239,53 +246,78 @@ const cost = (id: string) => {
 export function AmmoView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const lvl = planet.buildings.fabrica_municion;
   const ratio = energyBalance(planet, game.research).ratio;
-  const cap = basicStockCapacity(planet);
-  const stock = planet.ammoStock ?? 0;
-  const rate = basicRefillPerHour(planet, game.speed);
-  const away = basicAmmoAway(game, planet);
-  const full = stock + away >= cap - 0.5;
+  const caps = depotCapacities(planet);
+  const depot = planet.depot ?? { proyectil: 0, misil: 0, celda: 0 };
+  const battery = planet.battery ?? 0;
+  const batCap = batteryCapacity(planet);
+  const [cells, setCells] = useState("");
   return (
     <>
       <section className="panel intro">
         <div className="lbl">Fábrica de munición · {planet.name} · nivel {lvl}</div>
         <div className="small">
           {lvl === 0
-            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de munición básica; " : ""}construye la Fábrica de munición en Industria para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
-            : `Dos líneas: la munición básica se repone sola en el depósito; la especial se encarga por lotes en su propia cola.${planet.kind === "luna" ? ` En una luna ${MOON_SIZE_NAMES[moonSizeOf(planet)]} la fábrica es más pequeña (la mitad de depósito).` : ""}`}
+            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de cada munición; " : ""}construye la Fábrica de munición en Industria para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
+            : `El depósito tiene tres líneas que se reponen solas; la munición especial se encarga por lotes en su propia cola.${planet.kind === "luna" ? ` En una luna ${MOON_SIZE_NAMES[moonSizeOf(planet)]} la fábrica es más pequeña (la mitad de depósito).` : ""}`}
         </div>
       </section>
 
       <section className="panel">
-        <div className="card-head">
-          <div className="lbl">Munición básica (todas las armas)</div>
-          <div className="level">{num(stock)} / {num(cap)} cargas</div>
+        <div className="lbl">Depósito de munición</div>
+        {SUPPLY_IDS.map((l) => {
+          const cap = caps[l];
+          const have = depot[l];
+          const d = SUPPLY_DEPOT[l];
+          const rate = depotRefillPerHour(planet, l, game.speed);
+          const full = have >= cap - 0.5;
+          const costTxt = (Object.entries(d.cost) as [string, number][]).filter(([, n]) => n > 0).map(([r, n]) => `${n} de ${RES_LABEL[r]}`).join(" y ");
+          return (
+            <div key={l} className="supply-row">
+              <div className="card-head">
+                <div><b>{SUPPLY[l].name}</b> <span className="muted small">· {SUPPLY_FAMILIES[l]}</span></div>
+                <div className="level">{num(have)} / {num(cap)}</div>
+              </div>
+              <div className={`bar ammo ${l}`}><span style={{ width: `${cap > 0 ? (100 * have) / cap : 0}%` }} /></div>
+              <div className="small muted">
+                {cap === 0
+                  ? "Aquí no hay depósito."
+                  : full
+                    ? "Lleno: la fábrica espera sin gastar nada."
+                    : planet.ammoAuto === false
+                      ? "Reposición en pausa."
+                      : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}${d.energy > 0 ? ` y ${d.energy} de energía de las baterías` : ""}.`}
+                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && battery < d.energy && <span className="warn"> Sin energía en las baterías: no se cargan celdas.</span>}
+              </div>
+            </div>
+          );
+        })}
+        <div className="small muted mt">
+          Las naves no se reabastecen solas: en Flotas, «Repostar munición» sube a bordo lo que quieras de aquí. Las armas S disparan más
+          ráfagas y gastan {SIZES.S.charges} por ráfaga; las M, {SIZES.M.charges}; las L, {SIZES.L.charges}. Sin munición, las armas
+          disparan a medio gas. Lo que no cabe se desmonta y devuelve sus recursos. Fabricar es lento: si te falta, compra en el Mercado
+          (o vende lo que te sobre).
         </div>
-        <div className="bar ammo">
-          <span style={{ width: `${cap > 0 ? (100 * stock) / cap : 0}%` }} />
-          {away > 0 && <i className="away" style={{ left: `${(100 * stock) / cap}%`, width: `${(100 * Math.min(away, cap - stock)) / cap}%` }} />}
-        </div>
-        {away > 0 && <div className="small muted">{num(away)} cargas van a bordo de flotas: su hueco queda reservado para cuando vuelvan.</div>}
-        <div className="small">
-          {cap === 0
-            ? "Aquí no hay depósito: las flotas que salgan de aquí irán sin munición básica."
-            : full
-              ? away > 0 ? "Depósito lleno contando lo que está fuera: la fábrica espera sin gastar nada." : "Depósito lleno: la fábrica espera sin gastar nada."
-              : planet.ammoAuto
-                ? `Reponiendo ${num(rate)} cargas por hora${ratio < 1 ? "" : ""}; cada carga cuesta ${BASIC_AMMO.cost.ferrita} de ferrita y ${BASIC_AMMO.cost.silicio} de silicio.`
-                : "Reposición en pausa."}
-        </div>
-        <div className="small muted">
-          Las flotas cargan de aquí al salir (lo justo para dos batallas) y devuelven lo que no disparan. Cada ráfaga de cualquier arma
-          (cañones, riel, láseres, plasma, iónicos, misiles y torpedos) gasta una carga; si una flota se queda sin munición, todas sus armas
-          disparan a medio gas y hacen mucho menos daño. Lo que vuelve nunca pasa del máximo: el excedente se desmonta y devuelve su ferrita y su silicio. Fabricarla es
-          lento; si te falta, cómprala en el Mercado (o vende la que te sobre).
-        </div>
-        {cap > 0 && (
+        {(caps.proyectil > 0 || caps.misil > 0 || caps.celda > 0) && (
           <label className="small row">
             <input type="checkbox" checked={planet.ammoAuto !== false} onChange={(e) => act((g) => setAmmoAuto(g, planet.id, e.target.checked))} />
             Reponer el depósito automáticamente
           </label>
         )}
+        <div className="battery-box mt">
+          <div className="card-head">
+            <div><b>Baterías</b> <span className="muted small">· energía guardada</span></div>
+            <div className="level">{num(battery)} / {num(batCap)}</div>
+          </div>
+          <div className="bar battery"><span style={{ width: `${batCap > 0 ? (100 * battery) / batCap : 0}%` }} /></div>
+          <div className="row small mt">
+            <input type="number" min={0} inputMode="numeric" placeholder="Celdas" value={cells} onChange={(e) => setCells(e.target.value)} style={{ width: 90 }} />
+            <button className="btn small" disabled={depot.celda < 1 || battery >= batCap}
+              onClick={() => act((g) => dischargeCells(g, planet.id, Math.floor(Number(cells) || depot.celda)))}>
+              Descargar celdas en las baterías
+            </button>
+          </div>
+          <div className="small muted">Cada celda devuelve {SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE} de energía (se pierde una cuarta parte).</div>
+        </div>
       </section>
 
       <h2 className="branch">

@@ -899,8 +899,8 @@ export function fuelTank(ships: Record<string, number>, damaged: { id: string }[
   return Math.ceil(f * FUEL_TANK_KM);
 }
 
-/** Los tanques llevan el helio-3 de unos 200 000 km de viaje. */
-export const FUEL_TANK_KM = 200;
+/** Los tanques llevan el helio-3 de unos 60 000 km de viaje (ida y vuelta a unas tres galaxias). */
+export const FUEL_TANK_KM = 60;
 
 // ───────────────────────────── Batallas ─────────────────────────────
 
