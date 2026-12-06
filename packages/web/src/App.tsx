@@ -4,14 +4,16 @@ import {
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
 import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
-import { FleetView, Movements, RaidBanner, ReportsView } from "./military";
+import { FleetView, RaidBanner, ReportsView } from "./military";
+import { Movements } from "./movements";
+import { MarketView } from "./market";
 import { OrdersPanel } from "./orders";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
@@ -356,6 +358,7 @@ function Game(props: {
           {view === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
           {view === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
           {view === "informes" && <ReportsView game={g} act={act} rerender={reportsRerender} />}
+          {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} />}
         </div>
         <aside className="side">
@@ -390,10 +393,12 @@ function PlanetSwitcher({ game, value, onChange }: { game: GameState; value: str
 /* ───────────── Recursos ───────────── */
 
 function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
-  const ctx = { speed: game.speed, research: game.research };
+  const ctx = { speed: game.speed, research: game.research, state: game };
   const rates = productionRates(planet, ctx);
   const cap = capacities(planet);
   const e = rates.energy;
+  const cr = creditRates(game);
+  const unpaidNow = unpaid(game);
   const items: { k: keyof Resources; label: string; cls: string }[] = [
     { k: "ferrita", label: "Ferrita", cls: "fe" },
     { k: "silicio", label: "Silicio", cls: "si" },
@@ -432,8 +437,10 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <Glyph kind="creditos" />
         <div className="res-txt">
           <div className="lbl">Créditos</div>
-          <div className="val">{num(game.credits)}</div>
-          <div className="sub cap">recompensas</div>
+          <div className={`val ${unpaidNow ? "bad" : ""}`}>{num(game.credits)}</div>
+          <div className={`sub ${cr.net < 0 ? "bad" : ""}`} title={`Impuestos ${num(cr.taxes)}/h · mantenimiento de puestos ${num(cr.upkeep)}/h`}>
+            {unpaidNow ? "sin mantenimiento" : `${signed(cr.net)}/h`}
+          </div>
         </div>
       </div>
       <div className="res po">
@@ -476,14 +483,14 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 /* ───────────── Planeta ───────────── */
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3"] },
+  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "extractor_raros"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro"] },
   {
     id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
+    buildings: ["fabrica_robots", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
     soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
-  { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3"] },
+  { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "puerto_comercial"] },
   {
     id: "ciencia", label: "Ciencia", buildings: ["laboratorio", "academia"],
   },
@@ -610,6 +617,14 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   if (id === "dique_lunar")
     return lvl + 1 === 1 ? "Atraque y reabastecimiento de flotas" : lvl + 1 === 2 ? "Repara cazas y fragatas" : lvl + 1 === 4 ? "Repara destructores y cruceros (lunas medianas o grandes)" : `Reparaciones más rápidas · ${en()} energía`;
   if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
+  if (id === "extractor_raros") {
+    const a = rareRates(game, planet, 1);
+    const b = rareRates(game, next, 1);
+    const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
+    return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
+  }
+  if (id === "refineria") return `${num(refineryRate(game, next, 1))} refinados/h con la receta elegida · ${en()} energía`;
+  if (id === "puerto_comercial") return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, next)).toFixed(1)} % en el mercado de la región · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
 }
@@ -685,7 +700,7 @@ function QueueFab({ game, planet }: { game: GameState; planet: Planet }) {
 
 const BRANCHES: TechBranch[] = [
   "Química y energía", "Industria", "Estructura y materiales", "Armas", "Escudos", "Sensores y guerra electrónica", "Propulsión",
-  "Doctrina y mando",
+  "Doctrina y mando", "Comercio y logística",
 ];
 
 function ResearchView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
@@ -798,6 +813,14 @@ function describe(e: GameEvent): string {
       return "Una flota llegó a su nuevo destino y se quedó allí";
     case "transporte_entregado":
       return "Un transporte entregó su carga";
+    case "contrato_cumplido":
+      return `Contrato cumplido: ${e.title} (+${num(e.reward)} créditos)`;
+    case "contrato_fallido":
+      return `Contrato vencido: ${e.title}`;
+    case "orden_completada":
+      return `Orden de ${e.side} completada: ${num(e.qty)} de ${ITEM_NAMES[e.item].toLowerCase()}`;
+    case "creditos_agotados":
+      return "Sin créditos: los puestos avanzados rinden la mitad hasta que vuelvas a tener";
   }
 }
 

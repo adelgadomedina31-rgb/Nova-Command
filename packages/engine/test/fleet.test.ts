@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
 import {
+  describe, expect, it } from "vitest";
+import {
+  creditRates,
   SCHEMA_VERSION,
   PIRATES, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
@@ -165,7 +167,8 @@ describe("piratas", () => {
       wins++;
       const n1 = g.nests[0]!;
       expect(n1.destroyedAt).not.toBeNull();
-      expect(g.credits).toBe(1000 + 500);
+      // Recompensa del nido más los impuestos del planeta (fase 5) en esas 3 horas.
+      expect(g.credits).toBeCloseTo(1000 + 500 + creditRates(g).net * 3, 3);
       expect(r.loot!.ferrita).toBeGreaterThan(0);
       const left = (p.ships.caza_ligero ?? 0) + p.damaged.length;
       expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(left * 100);

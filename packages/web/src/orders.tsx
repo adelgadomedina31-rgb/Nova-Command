@@ -95,7 +95,19 @@ export function OrdersPanel({ game, planet, act }: { game: GameState; planet: Pl
       items={items}
       now={game.now}
       empty="Nada en cola. Construye, investiga o fabrica y aparecerá aquí."
-      onMove={(from, to) => act((g, now) => moveOrder(g, planet.id, from, to < from ? -1 : 1, now, advance))}
+      dragPastRunning
+      onMove={(from, to) =>
+        act((g, now) => {
+          // Arrastrar varias posiciones = varios pasos seguidos (cada paso aplica sus reglas de pausa).
+          const dir = to < from ? -1 : 1;
+          let moved = false;
+          for (let i = from; i !== to; i += dir) {
+            if (!moveOrder(g, planet.id, i, dir, now, advance).ok) break;
+            moved = true;
+          }
+          return moved;
+        })
+      }
       onRemove={(i) => {
         const key = items[i]?.key;
         act((g, now) => {

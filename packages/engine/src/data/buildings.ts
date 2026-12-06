@@ -32,7 +32,11 @@ export type BuildingId =
   | "fabrica_municion"
   | "astillero_orbital"
   // Lunas: atraque, reabastecimiento y reparación.
-  | "dique_lunar";
+  | "dique_lunar"
+  // Fase 5: economía profunda.
+  | "extractor_raros"
+  | "refineria"
+  | "puerto_comercial";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -76,7 +80,7 @@ const EVERYWHERE: BodyOwnership[] = ["planeta", "luna", "puesto"];
 
 const def = (d: BuildingDef) => d;
 
-export const BUILDINGS: Record<BuildingId, BuildingDef> = {
+export const BUILDINGS = {
   mina_ferrita: def({
     id: "mina_ferrita", name: "Mina de ferrita", kind: "mina",
     baseCost: { ferrita: 60, silicio: 15, helio3: 0 }, costGrowth: 1.5,
@@ -205,7 +209,29 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     requires: { base_lunar: 1 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
     description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar helio-3 y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. No fabrica naves.",
   }),
-};
+} as Record<BuildingId, BuildingDef>;
+
+Object.assign(BUILDINGS, {
+  // Fase 5: economía profunda.
+  extractor_raros: def({
+    id: "extractor_raros", name: "Extractor de recursos raros", kind: "mina",
+    baseCost: { ferrita: 3000, silicio: 3000, helio3: 1000 }, costGrowth: 1.8, energyUse: 20,
+    requiresTech: { mineria_profunda: 4 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
+    description: "Saca iridio, xenón o cristal de plasma, según el cuerpo: volcánicos, metálicos y asteroides dan iridio; gigantes gaseosos y mundos helados, xenón. En un planeta templado no hay nada que sacar.",
+  }),
+  refineria: def({
+    id: "refineria", name: "Refinería", kind: "industria",
+    baseCost: { ferrita: 4000, silicio: 2500, helio3: 1000 }, costGrowth: 1.8, energyUse: 15,
+    requires: { fabrica_robots: 2 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
+    description: "Convierte recursos y raros en refinados que valen más: aleaciones, componentes o combustible de salto. Se reconfigura cuando quieras (una receta a la vez) y permite reprocesar naves y defensas.",
+  }),
+  puerto_comercial: def({
+    id: "puerto_comercial", name: "Puerto comercial", kind: "almacen",
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 1.8, energyUse: 5,
+    requiresTech: { comercio: 1 }, onlyOn: ["planeta", "luna"], moonMax: [2, 4, 6],
+    description: "Conecta el planeta con el mercado de su región: compra y vende al momento y deja órdenes de compra y venta. Cada nivel baja el impuesto un 0,3 %.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
 
 export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
 

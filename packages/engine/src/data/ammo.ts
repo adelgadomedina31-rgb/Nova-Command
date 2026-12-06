@@ -30,14 +30,17 @@ export interface AmmoRecipe {
  */
 export const BASIC_AMMO = {
   /** Coste de cada carga básica. */
-  cost: { ferrita: 2, silicio: 1, helio3: 0 } as Resources,
+  cost: { ferrita: 4, silicio: 2, helio3: 0 } as Resources,
   /** Depósito de la armería de un planeta sin fábrica. */
   armory: 1500,
   /** Depósito extra por nivel de fábrica. */
-  stockPerLevel: 5000,
-  /** Reposición por hora (a x1): la armería sola y por nivel de fábrica. */
-  refillArmory: 150,
-  refillPerLevel: 400,
+  stockPerLevel: 1000,
+  /**
+   * Reposición por hora (a x1): la armería sola y por nivel de fábrica. Es
+   * lenta a propósito: fabricar munición en masa cuesta, y por eso se comercia.
+   */
+  refillArmory: 25,
+  refillPerLevel: 60,
   /** Una fábrica en una luna es más pequeña. */
   moonFactor: 0.5,
   /** Cargas que lleva cada nave por disparo de cañón por ronda (dos batallas completas de 6 rondas). */

@@ -1,5 +1,5 @@
 /** Iconos de los recursos (arte generado por AD) y cantidades con su icono. */
-import { SHIP_CLASSES, type Resources } from "@nova/engine";
+import { GOODS, ITEM_NAMES, SHIP_CLASSES, isGood, type GoodId, type Goods, type ItemId, type Resources } from "@nova/engine";
 import { num } from "./format";
 import ferrita from "./img/ferrita.webp";
 import silicio from "./img/silicio.webp";
@@ -86,5 +86,67 @@ export function Amts({ res }: { res: Partial<Resources> }) {
         .filter((r) => (res[r] ?? 0) > 0)
         .map((r) => <Amt key={r} r={r} n={res[r]!} />)}
     </span>
+  );
+}
+
+/* ───────────── Fase 5: bienes (raros y refinados) ───────────── */
+
+const GOOD_STYLE: Record<GoodId, { color: string; shape: JSX.Element }> = {
+  iridio: { color: "#9fc0dc", shape: <path d="M12 2.5l7.5 4.3v8.6L12 21.5l-7.5-6.1V6.8z M12 2.5v19 M4.5 6.8l15 8.6 M19.5 6.8l-15 8.6" /> },
+  xenon: { color: "#b993ff", shape: <><circle cx="12" cy="12" r="4.2" /><ellipse cx="12" cy="12" rx="9.5" ry="3.6" /><ellipse cx="12" cy="12" rx="3.6" ry="9.5" /></> },
+  cristal_plasma: { color: "#ff6fb4", shape: <path d="M12 2l6 7-6 13-6-13z M6 9h12 M9.5 9L12 22l2.5-13" /> },
+  aleaciones: { color: "#e2b062", shape: <path d="M3 17l3-8h12l3 8z M6 9l2-3h8l2 3" /> },
+  componentes: { color: "#5fdca0", shape: <><rect x="6.5" y="6.5" width="11" height="11" rx="1.5" /><path d="M9 3.5v3M12 3.5v3M15 3.5v3M9 17.5v3M12 17.5v3M15 17.5v3M3.5 9h3M3.5 12h3M3.5 15h3M17.5 9h3M17.5 12h3M17.5 15h3" /></> },
+  municion: { color: "#d9c27a", shape: <path d="M6 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M14 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M4.5 20h15 M6 13h4M14 13h4" /> },
+  combustible_salto: { color: "#ffb25a", shape: <path d="M8 4h8v3l2 2v11H6V9l2-2z M12 11c2 2 2.2 3.6 1 5-1.6 1.6-4-.2-2.8-2.3.4-.8 1.2-1.5 1.8-2.7z" /> },
+};
+
+/** Icono vectorial de un bien (todavía sin arte). */
+export function GoodIcon({ g, size = 18 }: { g: GoodId; size?: number }) {
+  const st = GOOD_STYLE[g];
+  return (
+    <svg className="gicon" viewBox="0 0 24 24" width={size} height={size} aria-label={ITEM_NAMES[g]} role="img" style={{ color: st.color }}>
+      <title>{ITEM_NAMES[g]}</title>
+      <g fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" strokeLinecap="round">{st.shape}</g>
+    </svg>
+  );
+}
+
+/** Icono de cualquier cosa que se comercia. */
+export function ItemIcon({ item, size = 18 }: { item: ItemId; size?: number }) {
+  return isGood(item) ? <GoodIcon g={item} size={size} /> : <ResIcon r={item as Res} size={size} />;
+}
+
+export function ItemAmt({ item, n, bad }: { item: ItemId; n: number; bad?: boolean }) {
+  return (
+    <span className={`amt ${bad ? "bad" : ""}`} title={ITEM_NAMES[item]}>
+      <ItemIcon item={item} />
+      {num(n)}
+    </span>
+  );
+}
+
+/** Bienes con su icono (solo los que no son cero). */
+export function GoodsLine({ goods }: { goods: Goods }) {
+  return (
+    <span className="amts">
+      {GOODS.filter((g) => (goods[g] ?? 0) >= 1).map((g) => <ItemAmt key={g} item={g} n={Math.floor(goods[g]!)} />)}
+    </span>
+  );
+}
+
+/** Resumen de un convoy de comercio en su informe. */
+export function TradeSummary({ t }: { t: NonNullable<import("@nova/engine").BattleReport["trade"]> }) {
+  const line = (m: Partial<Record<ItemId, number>>) =>
+    (Object.entries(m) as [ItemId, number][]).filter(([, n]) => n > 0).map(([it, n]) => <ItemAmt key={it} item={it} n={n} />);
+  const sold = line(t.sold);
+  const bought = line(t.bought);
+  return (
+    <div className="trade-sum">
+      {sold.length > 0 && <div className="small">Vendido: <span className="amts">{sold}</span></div>}
+      {bought.length > 0 && <div className="small">Comprado: <span className="amts">{bought}</span></div>}
+      {t.contracts > 0 && <div className="small effect">Contratos cumplidos: +{num(t.contracts)} créditos</div>}
+      <div className={`small ${t.credits >= 0 ? "effect" : ""}`}>Créditos {t.credits >= 0 ? "ganados" : "gastados"} en el mercado: {num(Math.abs(t.credits))}</div>
+    </div>
   );
 }

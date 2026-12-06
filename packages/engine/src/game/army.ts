@@ -411,12 +411,41 @@ export function basicRefillPerHour(p: Planet, speed: number): number {
 }
 
 /**
- * La armería y la fábrica reponen el depósito básico, pagando cada carga.
- * Con el depósito lleno (o sin recursos) no hacen nada.
+ * Cargas básicas que están fuera, en flotas que volverán a este asentamiento.
+ * Su sitio en el depósito queda reservado: así, al volver, no lo desbordan.
  */
-export function refillBasicAmmo(p: Planet, hours: number, speed: number) {
+export function basicAmmoAway(state: GameState, p: Planet): number {
+  let n = 0;
+  for (const m of state.missions) if ((m.returnTo ?? m.planetId) === p.id && m.kind !== "despliegue") n += m.basicLoaded ?? 0;
+  return n;
+}
+
+/** Hueco libre del depósito básico (sin contar el reservado para las flotas fuera). */
+export const basicAmmoRoom = (state: GameState, p: Planet) =>
+  Math.max(0, basicStockCapacity(p) - (p.ammoStock ?? 0) - basicAmmoAway(state, p));
+
+/**
+ * Guarda munición básica en el depósito sin pasar de su capacidad. Lo que no
+ * cabe se desmonta y devuelve su ferrita y su silicio. Devuelve lo que sobró.
+ */
+export function storeBasicAmmo(p: Planet, n: number): number {
+  if (n <= 0) return 0;
+  const stock = p.ammoStock ?? 0;
+  const fits = Math.max(0, Math.min(n, basicStockCapacity(p) - stock));
+  p.ammoStock = stock + fits;
+  const extra = n - fits;
+  for (const r of RESOURCES) p.resources[r] += BASIC_AMMO.cost[r] * extra;
+  return extra;
+}
+
+/**
+ * La armería y la fábrica reponen el depósito básico, pagando cada carga.
+ * Con el depósito lleno (o sin recursos) no hacen nada. `reserved`: el hueco
+ * de la munición que está fuera en las flotas.
+ */
+export function refillBasicAmmo(p: Planet, hours: number, speed: number, reserved = 0) {
   if (p.ammoAuto === false || hours <= 0) return;
-  const cap = basicStockCapacity(p);
+  const cap = basicStockCapacity(p) - reserved;
   const stock = p.ammoStock ?? 0;
   if (stock >= cap) return;
   let n = Math.min(cap - stock, basicRefillPerHour(p, speed) * hours);
