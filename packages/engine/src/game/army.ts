@@ -12,9 +12,9 @@
  *   Experimentado; lo demás solo se gana combatiendo.
  */
 import { RESOURCES, type Resources } from "../data/buildings";
-import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, BASIC_AMMO, MAGAZINE_PER_LEVEL } from "../data/ammo";
+import { AMMO_BY_TYPE, AMMO_LOT, BASIC_AMMO, MAGAZINE_PER_LEVEL, SUPPLY_DEPOT } from "../data/ammo";
 import { AMMO_TYPES, ammoFamilies } from "../data/damage";
-import { familyOf, usesAmmoFamily } from "../data/weapons";
+import { SIZES, SUPPLY_IDS, emptySupplies, familyOf, sizeOf, supplyOf, usesAmmoFamily, type SupplyId, type Supplies } from "../data/weapons";
 import { SHIP_CLASSES } from "../data/ships";
 import { PRODUCTION_BY_ID, isAmmoLot } from "../data/production";
 import { TECHS, type TechId } from "../data/research";
@@ -22,6 +22,7 @@ import { OFFICER_MAX_LEVEL, PILOT_MAX_LEVEL, PILOT_RANKS, academyCap, addXp, eff
 import { createRng } from "../rng";
 import { getPlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
 import { allocate, nextPrio, reprioritize } from "./orders";
+import { batteryCapacity } from "./economy";
 
 const HOUR = 3_600_000;
 
@@ -399,69 +400,99 @@ const siteFactor = (p: Planet) => (p.kind === "luna" ? BASIC_AMMO.moonFactor : 1
 /** Capacidad del polvorín de munición especial (en una luna, la mitad). */
 export const magazineCapacity = (p: Planet) => Math.floor(MAGAZINE_PER_LEVEL * (p.buildings.fabrica_municion ?? 0) * siteFactor(p));
 
-/** Capacidad del depósito de munición básica: la armería de un planeta y lo que añade la fábrica. */
-export function basicStockCapacity(p: Planet): number {
-  const armory = p.kind === "planeta" ? BASIC_AMMO.armory : 0;
-  return Math.floor(armory + BASIC_AMMO.stockPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p));
+/** Capacidad del depósito de una línea de munición: la armería de un planeta y lo que añade la fábrica. */
+export function depotCapacity(p: Planet, line: SupplyId): number {
+  const d = SUPPLY_DEPOT[line];
+  const armory = p.kind === "planeta" ? d.armory : 0;
+  return Math.floor(armory + d.perLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p));
 }
 
-/** Cargas básicas que se reponen por hora de reloj real (si hay recursos). */
-export function basicRefillPerHour(p: Planet, speed: number): number {
-  const armory = p.kind === "planeta" ? BASIC_AMMO.refillArmory : 0;
-  return (armory + BASIC_AMMO.refillPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p)) * speed;
+export const depotCapacities = (p: Planet): Supplies => ({
+  proyectil: depotCapacity(p, "proyectil"), misil: depotCapacity(p, "misil"), celda: depotCapacity(p, "celda"),
+});
+
+/** Lo que fabrica por hora de reloj real una línea del depósito (si hay recursos y, las celdas, energía). */
+export function depotRefillPerHour(p: Planet, line: SupplyId, speed: number): number {
+  const d = SUPPLY_DEPOT[line];
+  const armory = p.kind === "planeta" ? d.refillArmory : 0;
+  return (armory + d.refillPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p)) * speed;
 }
+
+export const depotOf = (p: Planet): Supplies => (p.depot ??= emptySupplies());
+export const aboardOf = (p: Planet): Supplies => (p.aboard ??= emptySupplies());
 
 /**
- * Cargas básicas que están fuera, en flotas que volverán a este asentamiento.
- * Su sitio en el depósito queda reservado: así, al volver, no lo desbordan.
+ * Guarda munición en el depósito sin pasar de su capacidad. Lo que no cabe
+ * se desmonta y devuelve sus recursos. Devuelve lo que sobró.
  */
-export function basicAmmoAway(state: GameState, p: Planet): number {
-  let n = 0;
-  for (const m of state.missions) if ((m.returnTo ?? m.planetId) === p.id && m.kind !== "despliegue") n += m.basicLoaded ?? 0;
-  return n;
-}
-
-/** Hueco libre del depósito básico (sin contar el reservado para las flotas fuera). */
-export const basicAmmoRoom = (state: GameState, p: Planet) =>
-  Math.max(0, basicStockCapacity(p) - (p.ammoStock ?? 0) - basicAmmoAway(state, p));
-
-/**
- * Guarda munición básica en el depósito sin pasar de su capacidad. Lo que no
- * cabe se desmonta y devuelve su ferrita y su silicio. Devuelve lo que sobró.
- */
-export function storeBasicAmmo(p: Planet, n: number): number {
+export function storeSupply(p: Planet, line: SupplyId, n: number): number {
   if (n <= 0) return 0;
-  const stock = p.ammoStock ?? 0;
-  const fits = Math.max(0, Math.min(n, basicStockCapacity(p) - stock));
-  p.ammoStock = stock + fits;
+  const depot = depotOf(p);
+  const fits = Math.max(0, Math.min(n, depotCapacity(p, line) - depot[line]));
+  depot[line] += fits;
   const extra = n - fits;
-  for (const r of RESOURCES) p.resources[r] += BASIC_AMMO.cost[r] * extra;
+  const cost = SUPPLY_DEPOT[line].cost;
+  for (const r of RESOURCES) p.resources[r] += cost[r] * extra;
   return extra;
 }
 
+/** Compatibilidad: la munición básica de cañón es la línea de proyectiles. */
+export const storeBasicAmmo = (p: Planet, n: number) => storeSupply(p, "proyectil", n);
+export const basicStockCapacity = (p: Planet) => depotCapacity(p, "proyectil");
+export const basicRefillPerHour = (p: Planet, speed: number) => depotRefillPerHour(p, "proyectil", speed);
+
+/** Hueco libre de una línea del depósito. */
+export const depotRoom = (p: Planet, line: SupplyId) => Math.max(0, depotCapacity(p, line) - depotOf(p)[line]);
+
 /**
- * La armería y la fábrica reponen el depósito básico, pagando cada carga.
- * Con el depósito lleno (o sin recursos) no hacen nada. `reserved`: el hueco
- * de la munición que está fuera en las flotas.
+ * La armería y la fábrica reponen el depósito, pagando cada carga. Las celdas
+ * de energía se cargan con la energía de las baterías. Con el depósito lleno
+ * (o sin recursos ni energía) no hacen nada.
  */
-export function refillBasicAmmo(p: Planet, hours: number, speed: number, reserved = 0) {
+export function refillDepot(p: Planet, hours: number, speed: number) {
   if (p.ammoAuto === false || hours <= 0) return;
-  const cap = basicStockCapacity(p) - reserved;
-  const stock = p.ammoStock ?? 0;
-  if (stock >= cap) return;
-  let n = Math.min(cap - stock, basicRefillPerHour(p, speed) * hours);
-  for (const r of RESOURCES) if (BASIC_AMMO.cost[r] > 0) n = Math.min(n, p.resources[r] / BASIC_AMMO.cost[r]);
-  if (n <= 0) return;
-  for (const r of RESOURCES) p.resources[r] -= BASIC_AMMO.cost[r] * n;
-  p.ammoStock = stock + n;
+  const depot = depotOf(p);
+  for (const line of SUPPLY_IDS) {
+    const cap = depotCapacity(p, line);
+    if (depot[line] >= cap) continue;
+    const d = SUPPLY_DEPOT[line];
+    let n = Math.min(cap - depot[line], depotRefillPerHour(p, line, speed) * hours);
+    for (const r of RESOURCES) if (d.cost[r] > 0) n = Math.min(n, p.resources[r] / d.cost[r]);
+    if (d.energy > 0) n = Math.min(n, (p.battery ?? 0) / d.energy);
+    if (n <= 0) continue;
+    for (const r of RESOURCES) p.resources[r] -= d.cost[r] * n;
+    if (d.energy > 0) p.battery = Math.max(0, (p.battery ?? 0) - d.energy * n);
+    depot[line] += n;
+  }
 }
+
+/** Energía que devuelve una celda descargada en las baterías (se pierde una cuarta parte). */
+export const CELL_DISCHARGE = 0.75;
+
+/**
+ * Descarga celdas de energía del depósito en las baterías (reserva para cuando
+ * fallan las centrales). Devuelve cuántas se descargaron.
+ */
+export function dischargeCells(state: GameState, planetId: string, n: number): { ok: true; value: number } | { ok: false; reason: string } {
+  const p = getPlanet(state, planetId);
+  const per = SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE;
+  const room = batteryCapacity(p) - (p.battery ?? 0);
+  const k = Math.floor(Math.min(n, depotOf(p).celda, room / per));
+  if (k <= 0) return { ok: false, reason: depotOf(p).celda < 1 ? "No hay celdas en el depósito" : "Las baterías están llenas" };
+  depotOf(p).celda -= k;
+  p.battery = (p.battery ?? 0) + k * per;
+  return { ok: true, value: k };
+}
+
+/** Compatibilidad con la versión anterior (una sola línea). */
+export const refillBasicAmmo = (p: Planet, hours: number, speed: number) => refillDepot(p, hours, speed);
 
 export function setAmmoAuto(state: GameState, planetId: string, on: boolean): boolean {
   getPlanet(state, planetId).ammoAuto = on;
   return true;
 }
 
-/** Disparos de cañón por ronda de una nave (cuánta munición mueve). */
+/** Ráfagas por ronda de una nave que gastan munición (con `type`, solo las armas que usan esa especial). */
 export const kineticShotsPerRound = (classId: string, type?: string) => {
   const fams = type && AMMO_TYPES[type] ? ammoFamilies(AMMO_TYPES[type]!) : null;
   return (
@@ -471,30 +502,172 @@ export const kineticShotsPerRound = (classId: string, type?: string) => {
   );
 };
 
-/** Cargas que caben en las naves (dos batallas completas); con `type`, solo en las armas que usan ese tipo. */
+/** Cargas que gasta una nave por ronda en cada línea (las armas S gastan 1 por ráfaga, las M 3 y las L 8). */
+export function chargesPerRound(classId: string, type?: string): Supplies {
+  const out = emptySupplies();
+  const fams = type && AMMO_TYPES[type] ? ammoFamilies(AMMO_TYPES[type]!) : null;
+  for (const w of SHIP_CLASSES[classId]?.weapons ?? []) {
+    const f = familyOf(w);
+    const line = supplyOf(f);
+    if (!line || w.round1Only || (fams && !fams.includes(f))) continue;
+    out[line] += w.shots * SIZES[sizeOf(w)].charges;
+  }
+  return out;
+}
+
+/** Munición que cabe en las naves por línea (dos batallas completas). */
+export function fleetSupplyCapacity(ships: Record<string, number>, damaged: { id: string }[] = []): Supplies {
+  const out = emptySupplies();
+  const add = (id: string, k: number) => {
+    const c = chargesPerRound(id);
+    for (const l of SUPPLY_IDS) out[l] += k * c[l] * BASIC_AMMO.perShotSlot;
+  };
+  for (const [id, k] of Object.entries(ships)) if (k > 0) add(id, k);
+  for (const d of damaged) add(d.id, 1);
+  return out;
+}
+
+const sumSupplies = (s: Supplies) => SUPPLY_IDS.reduce((a, l) => a + s[l], 0);
+
+/**
+ * Cargas que caben en las naves (todas las líneas); con `type`, solo las de
+ * las armas que usan esa munición especial.
+ */
 export function fleetAmmoCapacity(ships: Record<string, number>, damaged: { id: string }[] = [], type?: string): number {
+  if (!type) return sumSupplies(fleetSupplyCapacity(ships, damaged));
   let n = 0;
-  for (const [id, k] of Object.entries(ships)) n += k * kineticShotsPerRound(id, type) * BASIC_AMMO.perShotSlot;
-  for (const d of damaged) n += kineticShotsPerRound(d.id, type) * BASIC_AMMO.perShotSlot;
+  const add = (id: string, k: number) => {
+    const c = chargesPerRound(id, type);
+    n += k * sumSupplies(c) * BASIC_AMMO.perShotSlot;
+  };
+  for (const [id, k] of Object.entries(ships)) if (k > 0) add(id, k);
+  for (const d of damaged) add(d.id, 1);
   return n;
 }
 
+/** Naves atracadas en un asentamiento (para la munición a bordo). */
+const dockedShips = (p: Planet) => {
+  const ships: Record<string, number> = {};
+  for (const [id, n] of Object.entries(p.ships ?? {})) if (n > 0 && !SHIP_CLASSES[id]?.immobile) ships[id] = n;
+  return ships;
+};
+
+/** Munición que cabe en las naves atracadas. */
+export const dockedSupplyCapacity = (p: Planet) => fleetSupplyCapacity(dockedShips(p), p.damaged ?? []);
+
 /**
- * Qué munición usan los cañones de una flota en una batalla: la especial si
- * lleva, la básica si no, y a ráfagas cortas (menos daño) si va casi vacía.
+ * Lo que sube a bordo una flota que sale: su parte de la munición de las
+ * naves atracadas (en proporción a lo que caben sus armas).
  */
-export function battleAmmoType(capacity: number, basic: number, special: number, specialType?: string): string {
-  if (capacity <= 0) return "estandar";
-  if (special > 0 && specialType) return specialType;
-  const half = capacity / 2; // una batalla completa
-  if (basic >= half * 0.4) return "estandar";
-  return basic > 0 ? "escasa" : "agotada";
+export function supplyForDeparture(p: Planet, ships: Record<string, number>, damaged: { id: string }[] = []): Supplies {
+  const cap = fleetSupplyCapacity(ships, damaged);
+  const all = dockedSupplyCapacity(p);
+  const aboard = aboardOf(p);
+  const out = emptySupplies();
+  for (const l of SUPPLY_IDS) {
+    if (cap[l] <= 0 || all[l] <= 0) continue;
+    out[l] = Math.min(cap[l], Math.floor((aboard[l] * cap[l]) / all[l]));
+  }
+  return out;
 }
 
 /**
- * Gasta la munición de una batalla: la especial en las ráfagas de su familia
- * (`specialShots`, todas si no se dice), la básica en el resto.
+ * Una flota atraca: su munición pasa a las naves atracadas (sin pasar de lo
+ * que caben); lo que sobre vuelve al depósito.
  */
+export function dockSupply(p: Planet, loaded: Partial<Supplies> | undefined) {
+  if (!loaded) return;
+  const aboard = aboardOf(p);
+  const cap = dockedSupplyCapacity(p);
+  for (const l of SUPPLY_IDS) {
+    const n = loaded[l] ?? 0;
+    if (n <= 0) continue;
+    const fits = Math.max(0, Math.min(n, cap[l] - aboard[l]));
+    aboard[l] += fits;
+    storeSupply(p, l, n - fits);
+  }
+}
+
+/** Una nave nueva sale del astillero con su munición, la que haya en el depósito. */
+export function fitNewShip(p: Planet, classId: string) {
+  const cap = fleetSupplyCapacity({ [classId]: 1 });
+  const depot = depotOf(p);
+  const aboard = aboardOf(p);
+  for (const l of SUPPLY_IDS) {
+    const n = Math.min(cap[l], Math.floor(depot[l]));
+    if (n <= 0) continue;
+    depot[l] -= n;
+    aboard[l] += n;
+  }
+}
+
+/** Qué porcentaje de su munición llevan las naves atracadas (por línea; null si no usan esa línea). */
+export function aboardFill(p: Planet): Record<SupplyId, number | null> {
+  const cap = dockedSupplyCapacity(p);
+  const aboard = aboardOf(p);
+  const out = {} as Record<SupplyId, number | null>;
+  for (const l of SUPPLY_IDS) out[l] = cap[l] > 0 ? Math.min(1, aboard[l] / cap[l]) : null;
+  return out;
+}
+
+/**
+ * Reabastecer las naves atracadas desde el depósito hasta un porcentaje de lo
+ * que caben (no es automático: como reparar). Devuelve lo que subió a bordo.
+ */
+export function rearmFleet(state: GameState, planetId: string, pct: number): { ok: true; value: Supplies } | { ok: false; reason: string } {
+  const p = getPlanet(state, planetId);
+  const target = Math.max(0, Math.min(1, pct / 100));
+  const cap = dockedSupplyCapacity(p);
+  if (sumSupplies(cap) <= 0) return { ok: false, reason: "No hay naves armadas atracadas" };
+  const aboard = aboardOf(p);
+  const depot = depotOf(p);
+  const moved = emptySupplies();
+  for (const l of SUPPLY_IDS) {
+    const want = Math.max(0, Math.floor(cap[l] * target - aboard[l]));
+    const n = Math.min(want, Math.floor(depot[l]));
+    if (n <= 0) continue;
+    depot[l] -= n;
+    aboard[l] += n;
+    moved[l] = n;
+  }
+  if (sumSupplies(moved) <= 0) return { ok: false, reason: target <= 0 ? "Elige un porcentaje" : "Ya van cargadas hasta ahí, o el depósito está vacío" };
+  return { ok: true, value: moved };
+}
+
+/** Descarga munición de las naves atracadas al depósito (para venderla o pasarla a otra flota). */
+export function unloadFleet(state: GameState, planetId: string): boolean {
+  const p = getPlanet(state, planetId);
+  const aboard = aboardOf(p);
+  let any = false;
+  for (const l of SUPPLY_IDS) {
+    if (aboard[l] <= 0) continue;
+    storeSupply(p, l, aboard[l]);
+    aboard[l] = 0;
+    any = true;
+  }
+  return any;
+}
+
+/** Gasta munición de las naves atracadas (batallas en el planeta) sin bajar de 0. */
+export function spendAboard(p: Planet, used: Partial<Supplies> | undefined) {
+  if (!used) return;
+  const aboard = aboardOf(p);
+  for (const l of SUPPLY_IDS) aboard[l] = Math.max(0, aboard[l] - (used[l] ?? 0));
+}
+
+/** Gasta munición del depósito (las defensas disparan del depósito del planeta). */
+export function spendDepot(p: Planet, used: Partial<Supplies> | undefined) {
+  if (!used) return;
+  const depot = depotOf(p);
+  for (const l of SUPPLY_IDS) depot[l] = Math.max(0, depot[l] - (used[l] ?? 0));
+}
+
+/** Compatibilidad: munición con la que dispararía una flota (la escasez ya la decide la batalla por línea). */
+export function battleAmmoType(_capacity: number, _basic: number, special: number, specialType?: string): string {
+  return special > 0 && specialType ? specialType : "estandar";
+}
+
+/** Gasta la munición especial de una batalla. */
 export function spendAmmo(
   shots: number, basic: number, special: number, specialShots = shots,
 ): { basic: number; special: number; usedBasic: number; usedSpecial: number } {

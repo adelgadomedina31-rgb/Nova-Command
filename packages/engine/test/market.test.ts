@@ -3,6 +3,7 @@ import {
   ITEMS, REF_PRICE, SCHEMA_VERSION, TRADE, abandonContract, acceptContract, advance, buildingLock, cancelOrder, contractBoard, createGame,
   createRoute, creditRates, deserialize, emptyBuildings, emptyMilitary, localStation, merchantTrade, placeOrder, portTrade, quote, reprocess,
   sendMission, serialize, setRecipe, stations, systemAt, stopRoute, taxRate, unpaid, type GameState, type ItemId, type Planet,
+  MUNITION_LINE, type GoodId,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -223,14 +224,17 @@ describe("convoyes, contratos y rutas", () => {
     const p = g.planets[0]!;
     const item = delivery.item!;
     if (ITEMS.indexOf(item) < 3) p.resources[item as "ferrita"] += delivery.qty!;
-    else p.goods[item as "iridio"] = delivery.qty!;
+    else if (MUNITION_LINE[item as GoodId]) {
+      p.buildings.fabrica_municion = 60; // que quepa en el depósito
+      p.depot[MUNITION_LINE[item as GoodId]!] = delivery.qty!;
+    } else p.goods[item as "iridio"] = delivery.qty!;
     convoy(g, 6);
     const isRes = ITEMS.indexOf(item) < 3;
     const cargo = { ferrita: 0, silicio: 0, helio3: 0, ...(isRes ? { [item]: delivery.qty } : {}) };
     const m = sendMission(g, "p1", "comercio", { type: "estacion", stationId: delivery.stationId! }, { carguero_pesado: 6 }, T0, {
       cargo: cargo as never, goods: isRes ? undefined : ({ [item]: delivery.qty } as never),
     });
-    expect(m.ok).toBe(true);
+    if (!m.ok) throw new Error(m.reason);
     const c0 = g.credits;
     advance(g, T0 + 70 * HOUR);
     const c = g.contracts.find((x) => x.id === delivery.id)!;
@@ -393,15 +397,15 @@ describe("munición en el mercado", () => {
     const g = trader();
     g.credits = 1e6;
     const p = g.planets[0]!;
-    const cap = p.ammoStock; // la armería empieza llena
+    const cap = p.depot.proyectil; // la armería empieza llena
     const sold = portTrade(g, "p1", "municion", "venta", 500, T0);
     if (!sold.ok) throw new Error(sold.reason);
-    expect(p.ammoStock).toBe(cap - 500);
+    expect(p.depot.proyectil).toBe(cap - 500);
     expect(sold.value.credits).toBeGreaterThan(0);
     const bought = portTrade(g, "p1", "municion", "compra", 5000, T0);
     if (!bought.ok) throw new Error(bought.reason);
     expect(bought.value.units).toBeLessThanOrEqual(500);
-    expect(p.ammoStock).toBeLessThanOrEqual(cap);
+    expect(p.depot.proyectil).toBeLessThanOrEqual(cap);
     expect(portTrade(g, "p1", "municion", "compra", 10, T0).ok).toBe(false);
   });
 });

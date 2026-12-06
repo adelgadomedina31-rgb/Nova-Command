@@ -22,8 +22,8 @@ export interface FamilyInfo {
 }
 
 export const FAMILIES: Record<WeaponFamily, FamilyInfo> = {
-  proyectil: { name: "Cañones", ammoName: "proyectiles", burst: 12, tracking: 0.3 },
-  antiaerea: { name: "Antiaéreas", ammoName: "metralla", burst: 24, tracking: 0.85 },
+  proyectil: { name: "Cañones", ammoName: "proyectiles", burst: 8, tracking: 0.3 },
+  antiaerea: { name: "Antiaéreas", ammoName: "metralla", burst: 12, tracking: 0.85 },
   riel: { name: "Cañones de riel", ammoName: "proyectiles de riel", burst: 4, tracking: 0.2 },
   laser: { name: "Láseres", ammoName: "células de enfoque", burst: 10, tracking: 0.55 },
   plasma: { name: "Plasma", ammoName: "cargas de plasma", burst: 3, tracking: 0.1 },
@@ -70,3 +70,58 @@ export const EVASION: Record<ShipTag, number> = {
 
 /** Las armas que gastan munición (las minas ya están puestas). */
 export const usesAmmoFamily = (f: WeaponFamily) => f !== "mina";
+
+// ───────────── Tamaños S, M y L ─────────────
+
+/**
+ * Tamaño del arma. Las S son piezas ligeras de cadencia alta (muchos
+ * proyectiles pequeños), las M las baterías principales de una fragata o un
+ * destructor y las L la artillería pesada de las naves de línea: pocos
+ * disparos, cada uno muy caro.
+ */
+export type WeaponSize = "S" | "M" | "L";
+
+export const SIZES: Record<WeaponSize, { name: string; burst: number; charges: number }> = {
+  /** burst: multiplica la ráfaga de la familia; charges: cargas de munición que gasta cada ráfaga. */
+  S: { name: "ligera", burst: 1.5, charges: 1 },
+  M: { name: "media", burst: 1, charges: 3 },
+  L: { name: "pesada", burst: 0.5, charges: 8 },
+};
+
+/** Tamaño de un arma: el que diga su ficha o, si no, el de su nombre. */
+export function sizeOf(w: Weapon): WeaponSize {
+  if (w.size) return w.size;
+  const n = w.name.toLowerCase();
+  if (/pesad|capital|400 mm|torpedo pesado|bombas/.test(n)) return "L";
+  if (/40 mm|20 mm|30 mm|antiaérea\b|micromisil|ligero|torreta|mina/.test(n) && !/láser ligero|riel ligero|torpedo ligero/.test(n)) return "S";
+  return "M";
+}
+
+/** Proyectiles de una ráfaga de esta arma. */
+export const burstOf = (w: Weapon) => Math.max(1, Math.round(FAMILIES[familyOf(w)].burst * SIZES[sizeOf(w)].burst));
+
+// ───────────── Líneas de suministro ─────────────
+
+/**
+ * Munición básica por líneas: proyectiles para cañones, antiaéreas y riel;
+ * misiles para misiles, torpedos y bombas; y celdas de energía (cargadores de
+ * láser, plasma e iónicos), que se cargan con la energía de las baterías.
+ */
+export type SupplyId = "proyectil" | "misil" | "celda";
+export const SUPPLY_IDS: SupplyId[] = ["proyectil", "misil", "celda"];
+
+export const SUPPLY: Record<SupplyId, { name: string; unit: string }> = {
+  proyectil: { name: "Proyectiles", unit: "cargas de proyectiles" },
+  misil: { name: "Misiles", unit: "misiles" },
+  celda: { name: "Celdas de energía", unit: "celdas" },
+};
+
+export function supplyOf(f: WeaponFamily): SupplyId | null {
+  if (f === "mina") return null;
+  if (f === "misil" || f === "torpedo" || f === "bomba") return "misil";
+  if (f === "laser" || f === "plasma" || f === "ionico") return "celda";
+  return "proyectil";
+}
+
+export type Supplies = Record<SupplyId, number>;
+export const emptySupplies = (): Supplies => ({ proyectil: 0, misil: 0, celda: 0 });

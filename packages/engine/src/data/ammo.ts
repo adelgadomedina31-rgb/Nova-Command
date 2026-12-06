@@ -46,6 +46,18 @@ export const BASIC_AMMO = {
   perShotSlot: 12,
 };
 
+/**
+ * Las tres líneas del depósito de munición básica de cada planeta: cuánto
+ * guarda la armería y cada nivel de fábrica, cuánto fabrican por hora (a x1)
+ * y lo que cuesta cada carga. Las celdas se cargan con la energía de las
+ * baterías (`energy` por celda).
+ */
+export const SUPPLY_DEPOT = {
+  proyectil: { armory: 1500, perLevel: 1000, refillArmory: 25, refillPerLevel: 60, cost: { ferrita: 4, silicio: 2, helio3: 0 } as Resources, energy: 0 },
+  misil: { armory: 300, perLevel: 300, refillArmory: 4, refillPerLevel: 12, cost: { ferrita: 18, silicio: 10, helio3: 3 } as Resources, energy: 0 },
+  celda: { armory: 600, perLevel: 600, refillArmory: 12, refillPerLevel: 40, cost: { ferrita: 0, silicio: 3, helio3: 0 } as Resources, energy: 2 },
+};
+
 /** Cargas por lote. */
 export const AMMO_LOT = 50;
 /** Cargas que guarda el polvorín por nivel de fábrica. */

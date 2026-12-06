@@ -3,7 +3,7 @@ import {
   AMMO_LOT, PILOT_RANKS, PRODUCTION_BY_ID, SCHEMA_VERSION, SHIP_CLASSES, VARIANTS, advance, ammoNeed, canProduce, classCount, courseCheck,
   createGame, crewOf, crewTrainingCheck, deserialize, enqueueCourse, enqueueCrewTraining, enqueueProduction, fleetLimits, fleetSpeed,
   officerExp, officerLimit, planMission, recallMission, recruitCheck, recruitOfficer, resolveBattle, sendMission, serialize,
-  simulateMany, vsMultiplier, xpToReach, type GameState,
+  simulateMany, vsMultiplier, rearmFleet, fleetSupplyCapacity, xpToReach, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -170,18 +170,20 @@ describe("munición", () => {
     expect(need).toBe(4);
     const target = { type: "nido" as const, nestId: g.nests[2]!.id };
     p.ammoAuto = false;
-    const stock = p.ammoStock;
+    expect(rearmFleet(g, "p1", 100).ok).toBe(true);
+    const cap = fleetSupplyCapacity({ fragata: 4 });
+    expect(p.aboard).toEqual(cap);
     const m = sendMission(g, "p1", "ataque", target, { fragata: 4 }, T0, { ammo: "perforante", ammoCharges: 4 });
     if (!m.ok) throw new Error(m.reason);
     expect(p.ammo.perforante).toBe(6);
     expect(m.value.ammoLoaded).toBe(4);
-    // El resto de lo que cabe (2 disparos × 12 × 4 fragatas = 96) se llena con munición básica del depósito.
-    expect(m.value.basicLoaded).toBe(92);
-    expect(p.ammoStock).toBe(stock - 92);
+    // La munición de a bordo sale con las naves.
+    expect(m.value.loaded).toEqual(cap);
+    expect(p.aboard).toEqual({ proyectil: 0, misil: 0, celda: 0 });
     recallMission(g, m.value.id, T0 + 1000);
     advance(g, T0 + 10 * HOUR);
     expect(p.ammo.perforante).toBe(10);
-    expect(p.ammoStock).toBe(stock);
+    expect(p.aboard).toEqual(cap);
     // Sin cargas suficientes no se puede elegir.
     p.ammo.perforante = 1;
     expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammo: "perforante", ammoCharges: 4 }).ok).toBe(false);

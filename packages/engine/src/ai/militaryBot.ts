@@ -7,6 +7,7 @@
  */
 import { TECHS, type TechId } from "../data/research";
 import { advance, canBuild, canResearch, enqueueBuild, enqueueResearch } from "../game/economy";
+import { rearmFleet } from "../game/army";
 import { canProduce, enqueueProduction, enqueueRepair, fleetLimits, maxAffordable, planMission, sendMission } from "../game/fleet";
 import { colonyCheck, isExplored, outpostCheck, systemAt } from "../game/colonies";
 import { getPlanet, type GameState } from "../game/state";
@@ -95,6 +96,7 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   if (state.missions.some((m) => m.kind === "ataque")) return;
   const ready = p.ships.caza_ligero ?? 0;
   if (ready < Math.min(want, lim.squadron * lim.military)) return;
+  rearmFleet(state, planetId, 100); // reposta la munición antes de salir
   for (const nest of targets(state, maxTier)) {
     const ships = { caza_ligero: Math.min(ready, lim.squadron * lim.military) };
     if (planMission(state, planetId, "ataque", { type: "nido", nestId: nest.id }, ships).ok) {

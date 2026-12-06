@@ -21,12 +21,12 @@ describe("fallos y esquiva", () => {
 
   it("un torpedo casi nunca acierta a un caza; una antiaérea, mucho más", () => {
     const caza = SHIP_CLASSES.caza_ligero!;
-    const torpedo = shotHitChance(weapon("caza_bombardero"), caza, 0.65);
+    const torpedo = shotHitChance(weapon("caza_bombardero", 1), caza, 0.65);
     const flak = shotHitChance(weapon("fragata_escolta"), caza, 0.65);
     expect(torpedo).toBeLessThan(0.3);
     expect(flak).toBeGreaterThan(torpedo * 1.8);
     // Contra un acorazado el torpedo acierta casi siempre.
-    expect(shotHitChance(weapon("caza_bombardero"), SHIP_CLASSES.acorazado!, 0.65)).toBeGreaterThan(0.55);
+    expect(shotHitChance(weapon("caza_bombardero", 1), SHIP_CLASSES.acorazado!, 0.65)).toBeGreaterThan(0.55);
   });
 });
 

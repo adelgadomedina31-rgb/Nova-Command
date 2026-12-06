@@ -1,5 +1,5 @@
 import type { DamageType, ShieldType } from "../data/damage";
-import type { WeaponFamily } from "../data/weapons";
+import type { Supplies, WeaponFamily } from "../data/weapons";
 import type { Doctrine } from "../data/terrain";
 
 export interface SkillLevel {
@@ -25,6 +25,10 @@ export interface FleetInput {
   groups: ShipGroupInput[];
   /** Multiplicador de eficacia (defensas con poca energía, por ejemplo). Por defecto 1. */
   efficiency?: number;
+  /** Munición básica a bordo por línea. Sin dato: sin límite (piratas, simulaciones). */
+  supply?: Partial<Supplies>;
+  /** Cargas de la munición especial de los grupos. Sin dato: sin límite. */
+  specialCharges?: number;
 }
 
 export interface SideInput {
@@ -91,6 +95,11 @@ export interface SideResult {
   damaged: { classId: string; hullFraction: number }[];
   /** Ráfagas de armas que gastan munición (una carga cada una), contando las encadenadas. */
   kineticShots?: number;
+  /** Cargas gastadas por línea de suministro y de munición especial. */
+  supplyUsed?: Supplies;
+  specialUsed?: number;
+  /** Lo mismo por flota (en el orden de la entrada). */
+  fleetUsed?: { supply: Supplies; special: number }[];
   /** Ráfagas que gastan munición, por familia. */
   ammoShots?: Partial<Record<WeaponFamily, number>>;
   /** Fuego por familia de armas. */

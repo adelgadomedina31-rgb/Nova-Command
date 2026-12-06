@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BASIC_AMMO, SCHEMA_VERSION, basicAmmoAway, basicRefillPerHour, storeBasicAmmo, SHIP_CLASSES, advance, basicStockCapacity, buildingRequirements, canBuild, createGame, deleteReport, deleteReports,
+  BASIC_AMMO, SCHEMA_VERSION, basicRefillPerHour, storeBasicAmmo, depotCapacity, depotRefillPerHour, rearmFleet, fleetSupplyCapacity, SHIP_CLASSES, advance, basicStockCapacity, buildingRequirements, canBuild, createGame, deleteReport, deleteReports,
   deserialize, enqueueRepair, fleetAmmoCapacity, fleetPositions, fuelCost, legOf, maxLevelOn, miningCapacity, planMission, playerBonus,
   productionRequirements, recallMission, sendMission, serialize, shieldBonusFor, systemAt, techRequirements, travelDistance,
   type GameState, type Mission,
@@ -170,76 +170,78 @@ describe("minería espacial", () => {
   });
 });
 
-describe("munición básica", () => {
-  it("la fábrica repone el depósito pagando cada carga y para al llenarlo", () => {
+describe("depósito de munición", () => {
+  it("la fábrica repone cada línea del depósito pagando cada carga y para al llenarlo", () => {
     const g = ready();
     const p = g.planets[0]!;
-    p.ammoStock = 0;
+    p.depot.proyectil = 0;
     const fe = p.resources.ferrita;
     advance(g, T0 + HOUR);
-    const made = p.ammoStock;
-    expect(made).toBeCloseTo(BASIC_AMMO.refillArmory + BASIC_AMMO.refillPerLevel, 0);
+    const made = p.depot.proyectil;
+    expect(made).toBeCloseTo(depotRefillPerHour(p, "proyectil", g.speed), 0);
     expect(fe - p.resources.ferrita).toBeGreaterThan(made * BASIC_AMMO.cost.ferrita - 1 - 10_000);
     advance(g, T0 + 100 * HOUR);
-    expect(p.ammoStock).toBe(basicStockCapacity(p));
+    expect(p.depot.proyectil).toBe(depotCapacity(p, "proyectil"));
   });
 
-  it("la flota carga del depósito al salir y gasta en la batalla lo que dispara", () => {
+  it("la flota sale con la munición de a bordo y gasta en la batalla lo que dispara", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.fragata = 3;
     p.ammoAuto = false;
+    expect(rearmFleet(g, "p1", 100).ok).toBe(true);
     const target = { type: "nido" as const, nestId: g.nests[0]!.id };
-    const cap = fleetAmmoCapacity({ fragata: 3 });
+    const cap = fleetSupplyCapacity({ fragata: 3 });
     const sent = sendMission(g, "p1", "ataque", target, { fragata: 3 }, T0);
     if (!sent.ok) throw new Error(sent.reason);
-    expect(sent.value.basicLoaded).toBe(cap);
+    expect(sent.value.loaded).toEqual(cap);
     advance(g, sent.value.arriveAt + 1);
     const r = g.reports.at(-1)!;
     expect(r.ammoUsed?.shots).toBeGreaterThan(0);
-    expect(r.ammoUsed?.basic).toBe(Math.min(cap, r.ammoUsed!.shots));
+    expect(r.ammoUsed?.lines?.proyectil).toBeGreaterThan(0);
+    expect(r.ammoUsed!.lines!.proyectil).toBeLessThanOrEqual(cap.proyectil);
+    expect(sent.value.loaded!.proyectil).toBe(cap.proyectil - r.ammoUsed!.lines!.proyectil);
+    // El planeta recuerda lo que gastó su flota en su último combate.
+    expect(p.lastSupply?.reportId).toBe(r.id);
   });
 
-  it("sin munición en el depósito la flota sale avisando", () => {
+  it("sin repostar, la flota sale vacía avisando", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.fragata = 2;
-    p.ammoStock = 0;
+    p.aboard = { proyectil: 0, misil: 0, celda: 0 };
     const plan = planMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { fragata: 2 });
     if (!plan.ok) throw new Error(plan.reason);
-    expect(plan.value.basicShort).toBe(true);
-    expect(plan.value.basicCharges).toBe(0);
+    expect(plan.value.supplyLow).toBe(true);
+    expect(plan.value.supply.proyectil).toBe(0);
   });
 });
 
 describe("munición básica: el depósito no se desborda", () => {
-  it("lo que vuelve en la flota cabe porque su hueco quedó reservado", () => {
+  it("lo que vuelve en la flota se queda a bordo y no se suma al depósito", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.fragata = 4;
-    const cap = basicStockCapacity(p);
-    p.ammoStock = cap;
+    const cap = depotCapacity(p, "proyectil");
+    rearmFleet(g, "p1", 100);
+    p.depot.proyectil = cap;
     const sent = sendMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { fragata: 4 }, T0);
     if (!sent.ok) throw new Error(sent.reason);
-    const away = sent.value.basicLoaded!;
-    expect(away).toBeGreaterThan(0);
-    // Mientras la flota está fuera, la fábrica no repone su hueco.
-    advance(g, sent.value.arriveAt - 1);
-    expect(p.ammoStock + basicAmmoAway(g, p)).toBeLessThanOrEqual(cap + 1e-6);
+    expect(sent.value.loaded!.proyectil).toBeGreaterThan(0);
     recallMission(g, sent.value.id, sent.value.arriveAt - 1);
     advance(g, sent.value.returnAt + 10 * HOUR);
-    expect(p.ammoStock).toBeLessThanOrEqual(cap + 1e-6);
-    expect(p.ammoStock).toBeCloseTo(cap, 3);
+    expect(p.depot.proyectil).toBeLessThanOrEqual(cap + 1e-6);
+    expect(p.aboard).toEqual(fleetSupplyCapacity({ fragata: 4 }));
   });
 
   it("lo que no cabe se desmonta y devuelve sus recursos", () => {
     const g = ready();
     const p = g.planets[0]!;
     const cap = basicStockCapacity(p);
-    p.ammoStock = cap - 100;
+    p.depot.proyectil = cap - 100;
     const fe = p.resources.ferrita;
     expect(storeBasicAmmo(p, 300)).toBe(200);
-    expect(p.ammoStock).toBe(cap);
+    expect(p.depot.proyectil).toBe(cap);
     expect(p.resources.ferrita - fe).toBe(200 * BASIC_AMMO.cost.ferrita);
   });
 
@@ -248,8 +250,9 @@ describe("munición básica: el depósito no se desborda", () => {
     const raw = JSON.parse(serialize(g));
     raw.schemaVersion = 8;
     raw.planets[0].ammoStock = 9000;
+    delete raw.planets[0].depot;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.planets[0]!.ammoStock).toBeLessThanOrEqual(basicStockCapacity(back.planets[0]!));
+    expect(back.planets[0]!.depot.proyectil).toBeLessThanOrEqual(basicStockCapacity(back.planets[0]!));
   });
 
   it("la reposición es lenta: un nivel de fábrica no llena el depósito en una hora de x8", () => {
@@ -345,7 +348,7 @@ describe("guardado v7", () => {
     const back = deserialize(JSON.stringify(raw));
     expect(back.schemaVersion).toBe(SCHEMA_VERSION);
     const p = back.planets[0]!;
-    expect(p.ammoStock).toBe(basicStockCapacity(p));
+    expect(p.depot.proyectil).toBe(basicStockCapacity(p));
     expect(p.ammoAuto).toBe(true);
     expect(p.production.dique_lunar).toEqual([]);
     expect(back.research.navegacion_warp).toBe(0);

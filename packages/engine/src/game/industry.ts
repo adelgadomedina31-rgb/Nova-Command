@@ -3,26 +3,28 @@
  * mantenimiento. Lo llama `advance` en cada tramo, después de las minas.
  */
 import { BUILDINGS, type ResourceId } from "../data/buildings";
-import { GOODS, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
+import { GOODS, MUNITION_LINE, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
 import { TECH_BONUS, TECHS, type TechId } from "../data/research";
 import { population, type GameState, type Planet } from "./state";
 import { advance } from "./economy";
-import { storeBasicAmmo } from "./army";
+import { depotOf, storeSupply } from "./army";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
 
 /** Lo que hay de un recurso o un bien en un asentamiento. */
 export function stockOf(p: Planet, item: ItemId): number {
-  if (item === "municion") return p.ammoStock ?? 0;
+  const line = MUNITION_LINE[item as GoodId];
+  if (line) return depotOf(p)[line];
   return isGood(item) ? p.goods?.[item] ?? 0 : p.resources[item as ResourceId];
 }
 
 /** Suma (o resta, con n negativo) un recurso o un bien a un asentamiento. */
 export function addStock(p: Planet, item: ItemId, n: number) {
-  if (item === "municion") {
-    if (n > 0) storeBasicAmmo(p, n);
-    else p.ammoStock = Math.max(0, (p.ammoStock ?? 0) + n);
+  const line = MUNITION_LINE[item as GoodId];
+  if (line) {
+    if (n > 0) storeSupply(p, line, n);
+    else depotOf(p)[line] = Math.max(0, depotOf(p)[line] + n);
     return;
   }
   if (isGood(item)) {
