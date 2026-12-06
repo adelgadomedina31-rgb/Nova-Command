@@ -21,6 +21,7 @@ export * from "./game/industry";
 export * from "./game/market";
 export * from "./data/goods";
 export * from "./data/ammo";
+export * from "./data/weapons";
 export * from "./game/save";
 export * from "./ai/economyBot";
 export * from "./ai/militaryBot";

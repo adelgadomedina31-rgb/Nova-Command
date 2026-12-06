@@ -13,7 +13,8 @@
  */
 import { RESOURCES, type Resources } from "../data/buildings";
 import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, BASIC_AMMO, MAGAZINE_PER_LEVEL } from "../data/ammo";
-import { AMMO_TYPES } from "../data/damage";
+import { AMMO_TYPES, ammoFamilies } from "../data/damage";
+import { familyOf, usesAmmoFamily } from "../data/weapons";
 import { SHIP_CLASSES } from "../data/ships";
 import { PRODUCTION_BY_ID, isAmmoLot } from "../data/production";
 import { TECHS, type TechId } from "../data/research";
@@ -461,14 +462,20 @@ export function setAmmoAuto(state: GameState, planetId: string, on: boolean): bo
 }
 
 /** Disparos de cañón por ronda de una nave (cuánta munición mueve). */
-export const kineticShotsPerRound = (classId: string) =>
-  SHIP_CLASSES[classId]?.weapons.filter((w) => w.type === "cinetico" && !w.round1Only).reduce((a, w) => a + w.shots, 0) ?? 0;
+export const kineticShotsPerRound = (classId: string, type?: string) => {
+  const fams = type && AMMO_TYPES[type] ? ammoFamilies(AMMO_TYPES[type]!) : null;
+  return (
+    SHIP_CLASSES[classId]?.weapons
+      .filter((w) => usesAmmoFamily(familyOf(w)) && !w.round1Only && (!fams || fams.includes(familyOf(w))))
+      .reduce((a, w) => a + w.shots, 0) ?? 0
+  );
+};
 
-/** Cargas que caben en las naves (dos batallas completas de cañón). */
-export function fleetAmmoCapacity(ships: Record<string, number>, damaged: { id: string }[] = []): number {
+/** Cargas que caben en las naves (dos batallas completas); con `type`, solo en las armas que usan ese tipo. */
+export function fleetAmmoCapacity(ships: Record<string, number>, damaged: { id: string }[] = [], type?: string): number {
   let n = 0;
-  for (const [id, k] of Object.entries(ships)) n += k * kineticShotsPerRound(id) * BASIC_AMMO.perShotSlot;
-  for (const d of damaged) n += kineticShotsPerRound(d.id) * BASIC_AMMO.perShotSlot;
+  for (const [id, k] of Object.entries(ships)) n += k * kineticShotsPerRound(id, type) * BASIC_AMMO.perShotSlot;
+  for (const d of damaged) n += kineticShotsPerRound(d.id, type) * BASIC_AMMO.perShotSlot;
   return n;
 }
 
@@ -484,9 +491,14 @@ export function battleAmmoType(capacity: number, basic: number, special: number,
   return basic > 0 ? "escasa" : "agotada";
 }
 
-/** Gasta la munición de una batalla: primero la especial, luego la básica. */
-export function spendAmmo(shots: number, basic: number, special: number): { basic: number; special: number; usedBasic: number; usedSpecial: number } {
-  const usedSpecial = Math.min(special, shots);
+/**
+ * Gasta la munición de una batalla: la especial en las ráfagas de su familia
+ * (`specialShots`, todas si no se dice), la básica en el resto.
+ */
+export function spendAmmo(
+  shots: number, basic: number, special: number, specialShots = shots,
+): { basic: number; special: number; usedBasic: number; usedSpecial: number } {
+  const usedSpecial = Math.min(special, specialShots, shots);
   const usedBasic = Math.min(basic, shots - usedSpecial);
   return { basic: basic - usedBasic, special: special - usedSpecial, usedBasic, usedSpecial };
 }
@@ -498,8 +510,16 @@ export function ammoStored(p: Planet, withQueue = false): number {
   return n;
 }
 
-/** ¿Lleva la clase algún arma que use munición (cinética)? */
-export const usesAmmo = (classId: string) => SHIP_CLASSES[classId]?.weapons.some((w) => w.type === "cinetico") ?? false;
+/** ¿Lleva la clase algún arma que use munición? */
+export const usesAmmo = (classId: string) => SHIP_CLASSES[classId]?.weapons.some((w) => usesAmmoFamily(familyOf(w))) ?? false;
+
+/** ¿Lleva la clase algún arma de las que usan este tipo de munición? */
+export const usesAmmoType = (classId: string, type: string) => {
+  const a = AMMO_TYPES[type];
+  if (!a) return false;
+  const fams = ammoFamilies(a);
+  return SHIP_CLASSES[classId]?.weapons.some((w) => fams.includes(familyOf(w))) ?? false;
+};
 
 /** Cargas que gasta un grupo de naves en una batalla (1 por punto de tamaño; los cazas, 1 por cada 10). */
 export function ammoNeed(ships: Record<string, number>): number {

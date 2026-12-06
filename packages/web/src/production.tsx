@@ -6,7 +6,7 @@
 import { useState } from "react";
 import {
   AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, BASIC_AMMO, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  ammoChoices, ammoStored, basicAmmoAway, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
+  ammoChoices, ammoFamilies, ammoStored, basicAmmoAway, basicRefillPerHour, basicStockCapacity, canProduce, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   type FacilityId, type GameState, type Planet, type ShipClass,
@@ -257,7 +257,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
 
       <section className="panel">
         <div className="card-head">
-          <div className="lbl">Munición básica (cañones)</div>
+          <div className="lbl">Munición básica (todas las armas)</div>
           <div className="level">{num(stock)} / {num(cap)} cargas</div>
         </div>
         <div className="bar ammo">
@@ -275,9 +275,9 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
                 : "Reposición en pausa."}
         </div>
         <div className="small muted">
-          Las flotas cargan de aquí al salir (dos batallas de cañón por nave) y devuelven lo que no disparan. Cada disparo de cañón gasta una
-          carga; si una flota se queda sin munición, sus cañones disparan a ráfagas cortas y hacen mucho menos daño. Láser, plasma y misiles no
-          gastan munición. Lo que vuelve nunca pasa del máximo: el excedente se desmonta y devuelve su ferrita y su silicio. Fabricarla es
+          Las flotas cargan de aquí al salir (lo justo para dos batallas) y devuelven lo que no disparan. Cada ráfaga de cualquier arma
+          (cañones, riel, láseres, plasma, iónicos, misiles y torpedos) gasta una carga; si una flota se queda sin munición, todas sus armas
+          disparan a medio gas y hacen mucho menos daño. Lo que vuelve nunca pasa del máximo: el excedente se desmonta y devuelve su ferrita y su silicio. Fabricarla es
           lento; si te falta, cómprala en el Mercado (o vende la que te sobre).
         </div>
         {cap > 0 && (
@@ -291,15 +291,41 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
       <h2 className="branch">
         Munición especial <span className="lvl-chip">polvorín {num(ammoStored(planet))} / {num(magazineCapacity(planet))}</span>
       </h2>
-      <div className="muted small group-text">Por lotes de {AMMO_LOT} cargas. Se elige al enviar una flota o para las defensas del planeta.</div>
-      <div className="cards">
-        {AMMO_RECIPES.map((r) => (
-          <AmmoCard key={r.lotId} id={r.lotId} game={game} planet={planet} act={act} ratio={ratio} />
-        ))}
+      <div className="muted small group-text">
+        Por lotes de {AMMO_LOT} cargas. Cada tipo sirve a una familia de armas; se elige al enviar una flota o para las defensas del planeta.
       </div>
+      {AMMO_GROUPS.map((g) => {
+        const list = AMMO_RECIPES.filter((r) => ammoGroup(r.type) === g.id);
+        if (list.length === 0) return null;
+        return (
+          <div key={g.id}>
+            <h3 className="sub-branch">{g.name}</h3>
+            <div className="cards">
+              {list.map((r) => (
+                <AmmoCard key={r.lotId} id={r.lotId} game={game} planet={planet} act={act} ratio={ratio} />
+              ))}
+            </div>
+          </div>
+        );
+      })}
     </>
   );
 }
+
+/** Grupos de la munición especial, por las armas que la usan. */
+const AMMO_GROUPS: { id: string; name: string }[] = [
+  { id: "proyectil", name: "Cañones y antiaéreas (proyectiles)" },
+  { id: "riel", name: "Cañones de riel" },
+  { id: "laser", name: "Láseres (células de enfoque)" },
+  { id: "plasma", name: "Plasma (cargas)" },
+  { id: "ionico", name: "Cañones iónicos (células)" },
+  { id: "misil", name: "Misiles y bombas (cabezas)" },
+  { id: "torpedo", name: "Torpedos" },
+];
+const ammoGroup = (type: string) => {
+  const f = ammoFamilies(AMMO_TYPES[type]!);
+  return f.includes("proyectil") ? "proyectil" : f[0]!;
+};
 
 function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act; ratio: number }) {
   const { id, game, planet, act } = props;
@@ -316,12 +342,13 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
     a.penetration > 0 && `penetración ${Math.round(a.penetration * 100)} %`,
     a.accuracy !== 0 && `puntería ${a.accuracy > 0 ? "+" : ""}${Math.round(a.accuracy * 100)} %`,
     a.vsHull && `×${a.vsHull} contra casco`,
+    a.vsShield && `×${a.vsShield} contra escudos`,
     a.damageType && "daño explosivo",
   ].filter(Boolean);
   return (
     <div className={`card ${lock ? "locked" : ""}`}>
       <div className="card-head">
-        <div className="card-title">Munición {a.name.toLowerCase()}</div>
+        <div className="card-title">{a.name}</div>
         <div className="level">{num(planet.ammo[r.type] ?? 0)} cargas</div>
       </div>
       <div className="muted small">{r.role}</div>

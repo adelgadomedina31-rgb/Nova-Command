@@ -705,3 +705,15 @@ input { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .moves *, .moves *::before, .moves *::after { animation: none !important; transition: none !important; }
 }
+
+/* ───────────── Combate realista: informes y munición por arma ───────────── */
+.sub-branch { font-size: 13px; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 8px; font-weight: 600; }
+.fire-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0 4px; }
+.fire-sum > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #0b1222; }
+.tbl.rounds th.grp { text-align: center; border-bottom: 1px solid var(--line2); }
+.tbl td.warn { color: var(--warn); }
+@media (max-width: 640px) { .fire-sum { grid-template-columns: 1fr; } }
+.sides.stack { grid-template-columns: 1fr; }
+.nowrap { white-space: nowrap; }
+.repdetail, .reports > *, .sides > * { min-width: 0; }
+@media (max-width: 640px) { .tbl.rounds th, .tbl.rounds td { padding-left: 5px; padding-right: 5px; } }

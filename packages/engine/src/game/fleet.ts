@@ -18,13 +18,14 @@ import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT } from "../data/ammo";
 import type { Doctrine } from "../data/terrain";
 import {
   ammoStored, armyNextEvent, battleAmmoType, battleXp, classCount, crewOf, defenseAmmoFor, diluteCrew, fleetAmmoCapacity, garrisonOfficer, giveCrewXp,
-  giveOfficerXp, magazineCapacity, officerBusy, officerNc, processArmyAt, releaseOfficer, spendAmmo,
+  giveOfficerXp, magazineCapacity, officerBusy, officerNc, processArmyAt, releaseOfficer, spendAmmo, usesAmmoType,
 } from "./army";
 import { PIRATE_TIERS, PIRATES } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES } from "../data/ships";
 import { COMBAT, resolveBattle } from "../combat/battle";
-import type { BattleResult, FleetInput, ShipGroupInput, SideInput } from "../combat/types";
+import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
+import { AMMO_TYPES, ammoFamilies } from "../data/damage";
 import { createRng } from "../rng";
 import { advance, energyBalance, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
 import { allocate, nextPrio, reprioritize } from "./orders";
@@ -650,11 +651,13 @@ export function planMission(
   if (armed && orders.ammo && orders.ammo !== "estandar") {
     if (!AMMO_BY_TYPE[orders.ammo]) return { ok: false, reason: "Munición desconocida" };
     const have = Math.floor(p.ammo?.[orders.ammo] ?? 0);
-    ammoCharges = Math.floor(orders.ammoCharges ?? Math.min(ammoCapacity, have));
+    const room = fleetAmmoCapacity(chosen, [], orders.ammo); // solo las armas de su familia
+    ammoCharges = Math.floor(orders.ammoCharges ?? Math.min(room, have));
     if (ammoCharges < 0) return { ok: false, reason: "Cantidad de munición no válida" };
     if (ammoCapacity > 0 && have === 0) return { ok: false, reason: "No hay munición de ese tipo en el polvorín" };
+    if (!Object.keys(chosen).some((id) => usesAmmoType(id, orders.ammo!))) return { ok: false, reason: "Ninguna nave de la flota usa esa munición" };
     if (ammoCharges > have) return { ok: false, reason: `Faltan ${ammoCharges - have} cargas de esa munición en el polvorín` };
-    if (ammoCharges > ammoCapacity) return { ok: false, reason: `En las naves caben ${ammoCapacity} cargas` };
+    if (ammoCharges > room) return { ok: false, reason: `En las armas que la usan caben ${room} cargas` };
   }
   const wantBasic = Math.max(0, Math.min(ammoCapacity - ammoCharges, Math.floor(orders.basicCharges ?? ammoCapacity - ammoCharges)));
   const basicCharges = Math.max(0, Math.min(wantBasic, Math.floor((p.ammoStock ?? 0) - (orders.goods?.municion ?? 0))));
@@ -860,10 +863,13 @@ export function missionAmmoType(m: Mission): string | undefined {
   return type === "estandar" ? undefined : type;
 }
 
-/** Gasta la munición de los disparos de cañón de una batalla y dice cuánta. */
-function burnAmmo(m: Mission, shots: number): NonNullable<BattleReport["ammoUsed"]> | undefined {
+/** Gasta la munición de las ráfagas de una batalla y dice cuánta. */
+function burnAmmo(m: Mission, side: SideResult): NonNullable<BattleReport["ammoUsed"]> | undefined {
+  const shots = side.kineticShots ?? 0;
   if (shots <= 0) return undefined;
-  const r = spendAmmo(shots, m.basicLoaded ?? 0, m.ammoLoaded ?? 0);
+  const fams = m.ammo && AMMO_TYPES[m.ammo] ? ammoFamilies(AMMO_TYPES[m.ammo]!) : [];
+  const specialShots = fams.reduce((a, f) => a + (side.ammoShots?.[f] ?? 0), 0);
+  const r = spendAmmo(shots, m.basicLoaded ?? 0, m.ammoLoaded ?? 0, side.ammoShots ? specialShots : shots);
   m.basicLoaded = r.basic;
   m.ammoLoaded = r.special;
   return { shots, basic: r.usedBasic, special: r.usedSpecial, type: r.usedSpecial > 0 ? m.ammo : undefined };
@@ -1018,7 +1024,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   };
   const defender = nestFleet(nest, "defensa", nest.ships, true);
   const battle = resolveBattle({ attacker, defender, terrainId: nest.terrainId, seed: battleSeed(state, m.id * 7 + t % 997) });
-  const ammoUsed = burnAmmo(m, battle.atacante.kineticShots ?? 0);
+  const ammoUsed = burnAmmo(m, battle.atacante);
 
   const mine = survivors(battle.atacante);
   m.ships = mine.ships;
@@ -1249,7 +1255,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
     terrainId: body?.kind === "asteroide" ? "asteroides" : "abierto",
     seed: battleSeed(state, m.id * 47 + 11),
   });
-  const ammoUsed = burnAmmo(m, battle.defensor.kineticShots ?? 0);
+  const ammoUsed = burnAmmo(m, battle.defensor);
   const mine = survivors(battle.defensor);
   m.ships = mine.ships;
   m.damaged = mine.damaged;
@@ -1326,7 +1332,7 @@ function tradeArrive(state: GameState, m: Mission, t: number) {
       terrainId: "abierto",
       seed: battleSeed(state, m.id * 61 + 19),
     });
-    ammoUsed = burnAmmo(m, battle.defensor.kineticShots ?? 0);
+    ammoUsed = burnAmmo(m, battle.defensor);
     const mine = survivors(battle.defensor);
     m.ships = mine.ships;
     m.damaged = mine.damaged;

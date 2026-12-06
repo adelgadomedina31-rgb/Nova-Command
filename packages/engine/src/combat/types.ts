@@ -1,4 +1,5 @@
 import type { DamageType, ShieldType } from "../data/damage";
+import type { WeaponFamily } from "../data/weapons";
 import type { Doctrine } from "../data/terrain";
 
 export interface SkillLevel {
@@ -59,6 +60,16 @@ export interface RoundSnapshot {
   round: number;
   atacante: { points: number; ships: number; morale: number };
   defensor: { points: number; ships: number; morale: number };
+  /** Fuego de cada bando en la ronda (proyectiles, impactos y daño hecho). */
+  fire?: Record<SideKey, { shots: number; hits: number; damage: number }>;
+}
+
+/** Fuego de una familia de armas en toda la batalla (proyectiles, impactos y daño a escudo y casco). */
+export interface FireStats {
+  shots: number;
+  hits: number;
+  shield: number;
+  hull: number;
 }
 
 export interface ClassLosses {
@@ -78,8 +89,12 @@ export interface SideResult {
   byClass: Record<string, ClassLosses>;
   /** Supervivientes con casco por debajo del 100 %, para reparar. */
   damaged: { classId: string; hullFraction: number }[];
-  /** Disparos de armas cinéticas (gastan munición), contando los encadenados. */
+  /** Ráfagas de armas que gastan munición (una carga cada una), contando las encadenadas. */
   kineticShots?: number;
+  /** Ráfagas que gastan munición, por familia. */
+  ammoShots?: Partial<Record<WeaponFamily, number>>;
+  /** Fuego por familia de armas. */
+  fire?: Partial<Record<WeaponFamily, FireStats>>;
 }
 
 export interface BattleResult {

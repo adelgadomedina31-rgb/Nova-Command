@@ -5,10 +5,10 @@ import {
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
-  GOODS, ITEMS, ITEM_NAMES, stockOf, type GoodId, type Goods, type ItemId,
+  GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
-import { clock, duration, num } from "./format";
+import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
@@ -352,13 +352,17 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
 
       {combat && v && v.ammoCapacity > 0 && (
         <div className="orders">
-          <div className="lbl">Munición de los cañones · caben {num(v.ammoCapacity)} cargas</div>
+          <div className="lbl">Munición de las armas · caben {num(v.ammoCapacity)} cargas</div>
           <label className="field">
             <span>Especial</span>
             <select className="sel" value={orders.ammo} onChange={(e) => { setOrders({ ...orders, ammo: e.target.value }); setSpecial(""); }}>
               {ammoChoices().map((a) => (
-                <option key={a.type} value={a.type} disabled={a.type !== "estandar" && (planet.ammo[a.type] ?? 0) <= 0}>
-                  {a.type === "estandar" ? "Ninguna (solo básica)" : `${a.name} (${num(planet.ammo[a.type] ?? 0)} en el polvorín)`}
+                <option
+                  key={a.type}
+                  value={a.type}
+                  disabled={a.type !== "estandar" && ((planet.ammo[a.type] ?? 0) <= 0 || !Object.keys(ships).some((id) => usesAmmoType(id, a.type)))}
+                >
+                  {a.type === "estandar" ? "Ninguna (solo básica)" : `${a.name} · ${ammoFamilies(AMMO_TYPES[a.type]!).map((f) => FAMILIES[f].name.toLowerCase()).join(", ")} (${num(planet.ammo[a.type] ?? 0)})`}
                 </option>
               ))}
             </select>
@@ -569,11 +573,20 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {b && me && them && (
         <>
           <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
-          <div className="lbl mt">Rondas</div>
+          <FireSummary me={me} them={them} />
+          <div className="lbl mt">Ronda a ronda</div>
           <div className="tblwrap">
-            <table className="tbl">
+            <table className="tbl rounds">
               <thead>
-                <tr><th>Ronda</th><th>Tus naves</th><th>Tu moral</th><th>Enemigo</th><th>Su moral</th></tr>
+                <tr>
+                  <th rowSpan={2}>Ronda</th>
+                  <th colSpan={4} className="grp">Tus fuerzas</th>
+                  <th colSpan={4} className="grp">Enemigo</th>
+                </tr>
+                <tr>
+                  <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
+                  <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
+                </tr>
               </thead>
               <tbody>
                 {b.rounds.map((x) => (
@@ -581,14 +594,24 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
                     <td>{x.round === 0 ? "Inicio" : x.round}</td>
                     <td>{x[meKey].ships}</td>
                     <td>{Math.round(x[meKey].morale)}</td>
+                    <td className="mono nowrap">{x.fire ? `${num(x.fire[meKey].hits)} / ${num(x.fire[meKey].shots)}` : "—"}</td>
+                    <td className="mono">{x.fire ? compact(x.fire[meKey].damage) : "—"}</td>
                     <td>{x[themKey].ships}</td>
                     <td>{Math.round(x[themKey].morale)}</td>
+                    <td className="mono nowrap">{x.fire ? `${num(x.fire[themKey].hits)} / ${num(x.fire[themKey].shots)}` : "—"}</td>
+                    <td className="mono">{x.fire ? compact(x.fire[themKey].damage) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="sides">
+          {(me.fire || them.fire) && (
+            <div className="sides stack">
+              <FireTable title="Tu fuego por armas" side={me} />
+              <FireTable title="Fuego enemigo" side={them} />
+            </div>
+          )}
+          <div className="sides stack">
             <Losses title="Tus fuerzas" side={me} />
             <Losses title="Enemigo" side={them} />
           </div>
@@ -599,7 +622,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       )}
       {r.ammoUsed && (
         <div className="small">
-          Munición: {num(r.ammoUsed.shots)} disparos de cañón · gastadas {num(r.ammoUsed.basic)} básicas
+          Munición: {num(r.ammoUsed.shots)} ráfagas · gastadas {num(r.ammoUsed.basic)} cargas básicas
           {r.ammoUsed.special > 0 ? ` y ${num(r.ammoUsed.special)} ${AMMO_TYPES[r.ammoUsed.type ?? ""]?.name.toLowerCase() ?? "especiales"}` : ""}
           {r.ammoUsed.shots > r.ammoUsed.basic + r.ammoUsed.special ? " · se quedaron sin munición" : ""}
         </div>
@@ -638,6 +661,67 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
   );
 }
 
+const fireTotals = (side: SideResult) => {
+  const t = { shots: 0, hits: 0, shield: 0, hull: 0 };
+  for (const f of Object.values(side.fire ?? {})) {
+    t.shots += f!.shots;
+    t.hits += f!.hits;
+    t.shield += f!.shield;
+    t.hull += f!.hull;
+  }
+  return t;
+};
+const pct = (a: number, b: number) => (b > 0 ? `${Math.round((100 * a) / b)} %` : "—");
+
+/** Resumen del intercambio de fuego: cuánto se disparó, cuánto acertó y cuánto daño hizo cada lado. */
+function FireSummary({ me, them }: { me: SideResult; them: SideResult }) {
+  if (!me.fire && !them.fire) return null;
+  const a = fireTotals(me);
+  const b = fireTotals(them);
+  return (
+    <div className="fire-sum">
+      <div>
+        <div className="lbl">Tu fuego</div>
+        <div><b className="mono">{num(a.shots)}</b> disparos · <b className="mono">{num(a.hits)}</b> impactos <span className="nowrap">({pct(a.hits, a.shots)})</span></div>
+        <div className="small muted">Daño: {compact(a.shield)} a escudos · {compact(a.hull)} a cascos</div>
+      </div>
+      <div>
+        <div className="lbl">Fuego enemigo</div>
+        <div><b className="mono">{num(b.shots)}</b> disparos · <b className="mono">{num(b.hits)}</b> impactos <span className="nowrap">({pct(b.hits, b.shots)})</span></div>
+        <div className="small muted">Daño: {compact(b.shield)} a escudos · {compact(b.hull)} a cascos</div>
+      </div>
+    </div>
+  );
+}
+
+function FireTable({ title, side }: { title: string; side: SideResult }) {
+  const rows = Object.entries(side.fire ?? {}).filter(([, f]) => f!.shots > 0) as [WeaponFamily, NonNullable<SideResult["fire"]>[WeaponFamily]][];
+  if (rows.length === 0) return <div><div className="lbl">{title}</div><div className="small muted">No disparó.</div></div>;
+  return (
+    <div>
+      <div className="lbl">{title}</div>
+      <div className="tblwrap">
+        <table className="tbl">
+          <thead>
+            <tr><th>Armas</th><th>Disparos</th><th>Aciertos</th><th>A escudos</th><th>A cascos</th></tr>
+          </thead>
+          <tbody>
+            {rows.map(([fam, f]) => (
+              <tr key={fam}>
+                <td>{FAMILIES[fam].name}</td>
+                <td className="mono">{num(f!.shots)}</td>
+                <td className="mono nowrap">{num(f!.hits)} <span className="muted">({pct(f!.hits, f!.shots)})</span></td>
+                <td className="mono">{compact(f!.shield)}</td>
+                <td className="mono">{compact(f!.hull)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function Losses({ title, side }: { title: string; side: SideResult }) {
   return (
     <div>
@@ -645,14 +729,16 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
       <div className="tblwrap">
         <table className="tbl">
           <thead>
-            <tr><th>Unidad</th><th>Inicio</th><th>Perdidas</th><th>Quedan</th></tr>
+            <tr><th>Unidad</th><th>Inicio</th><th>Destruidas</th><th>Inutilizadas</th><th>Perdidas huyendo</th><th>Quedan</th></tr>
           </thead>
           <tbody>
             {Object.entries(side.byClass).map(([id, c]) => (
               <tr key={id}>
                 <td><span className="uname"><UnitIcon id={id} />{shipName(id)}</span></td>
                 <td>{c.destroyed + c.disabled + c.lostInRetreat + c.survived}</td>
-                <td className={c.destroyed + c.lostInRetreat > 0 ? "bad" : ""}>{c.destroyed + c.lostInRetreat}</td>
+                <td className={c.destroyed > 0 ? "bad" : ""}>{c.destroyed}</td>
+                <td className={c.disabled > 0 ? "warn" : ""}>{c.disabled}</td>
+                <td className={c.lostInRetreat > 0 ? "bad" : ""}>{c.lostInRetreat}</td>
                 <td>{c.survived + c.disabled}</td>
               </tr>
             ))}
