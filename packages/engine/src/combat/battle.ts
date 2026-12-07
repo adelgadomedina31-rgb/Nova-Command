@@ -793,6 +793,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     atacante: summarize(att, winner === "defensor"),
     defensor: summarize(def, winner === "atacante"),
     debris: debris([att, def], winner),
+    names: { atacante: input.attacker.name, defensor: input.defender.name },
   };
 }
 

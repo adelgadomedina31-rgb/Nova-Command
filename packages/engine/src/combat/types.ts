@@ -166,4 +166,6 @@ export interface BattleResult {
   atacante: SideResult;
   defensor: SideResult;
   debris: { ferrita: number; silicio: number };
+  /** Nombre de cada bando (para batallas entre NPC, donde no hay "tus fuerzas"). */
+  names?: { atacante: string; defensor: string };
 }

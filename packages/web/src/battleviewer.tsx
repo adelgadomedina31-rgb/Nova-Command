@@ -84,7 +84,7 @@ function Column({ title, side, counts, lost, hp, mine }: { title: string; side: 
 /** Visor de batalla: la batalla ronda a ronda, con trazadores, explosiones y fases. */
 export function BattleViewer({ report }: { report: BattleReport }) {
   const b = report.battle!;
-  const meKey: SideKey = report.playerSide === "atacante" ? "atacante" : "defensor";
+  const meKey: SideKey = report.playerSide === "defensor" ? "defensor" : "atacante";
   const themKey: SideKey = meKey === "atacante" ? "defensor" : "atacante";
   const tl = useMemo(() => ({ atacante: timeline(b.atacante, b.rounds, "atacante"), defensor: timeline(b.defensor, b.rounds, "defensor") }), [b]);
   const last = b.rounds.length - 1;
@@ -113,10 +113,14 @@ export function BattleViewer({ report }: { report: BattleReport }) {
   };
   const lostMe = r.lost?.[meKey] ?? {};
   const lostThem = r.lost?.[themKey] ?? {};
-  const meLeft = report.playerSide === "atacante";
+  // Sin playerSide es una batalla entre NPC: cada bando lleva su nombre y ninguno es "tus fuerzas".
+  const npc = !report.playerSide;
+  const meLeft = npc || report.playerSide === "atacante";
+  const title = (k: SideKey) => (npc ? b.names?.[k] ?? (k === "atacante" ? "Atacante" : "Defensor") : k === meKey ? "Tus fuerzas" : "Enemigo");
+  const fireTitle = (k: SideKey) => (npc ? `Fuego de ${title(k)}` : k === meKey ? "Tu fuego" : "Fuego enemigo");
   const finished = step === last;
   return (
-    <div className="bviewer">
+    <div className={`bviewer ${npc ? "npc" : ""}`}>
       <div className="bv-top">
         <div className="bv-phase">
           <span className="bv-round mono">{step === 0 ? "INICIO" : `RONDA ${r.round}`}</span>
@@ -136,19 +140,19 @@ export function BattleViewer({ report }: { report: BattleReport }) {
         ))}
       </div>
       <div className="bv-field" key={step}>
-        <Column title={meLeft ? "Tus fuerzas" : "Enemigo"} side={meLeft ? b[meKey] : b[themKey]} counts={tl[meLeft ? meKey : themKey][step]!} lost={meLeft ? lostMe : lostThem} hp={pts(meLeft ? meKey : themKey)} mine={meLeft} />
+        <Column title={title(meLeft ? meKey : themKey)} side={meLeft ? b[meKey] : b[themKey]} counts={tl[meLeft ? meKey : themKey][step]!} lost={meLeft ? lostMe : lostThem} hp={pts(meLeft ? meKey : themKey)} mine={meLeft} />
         <div className="bv-space" aria-hidden>
           {step > 0 && tracers("atacante").map((t) => <i key={`a${t.i}`} className={`tracer ${meLeft ? "ltr mine" : "ltr them"}`} style={{ top: `${t.top}%`, animationDelay: `${t.delay}s` }} />)}
           {step > 0 && tracers("defensor").map((t) => <i key={`d${t.i}`} className={`tracer ${meLeft ? "rtl them" : "rtl mine"}`} style={{ top: `${t.top}%`, animationDelay: `${t.delay}s` }} />)}
           {step > 0 && ((r.intercepted?.atacante ?? 0) + (r.intercepted?.defensor ?? 0)) > 0 && <span className="bv-flak">✶ defensa de punto</span>}
         </div>
-        <Column title={meLeft ? "Enemigo" : "Tus fuerzas"} side={meLeft ? b[themKey] : b[meKey]} counts={tl[meLeft ? themKey : meKey][step]!} lost={meLeft ? lostThem : lostMe} hp={pts(meLeft ? themKey : meKey)} mine={!meLeft} />
+        <Column title={title(meLeft ? themKey : meKey)} side={meLeft ? b[themKey] : b[meKey]} counts={tl[meLeft ? themKey : meKey][step]!} lost={meLeft ? lostThem : lostMe} hp={pts(meLeft ? themKey : meKey)} mine={!meLeft} />
       </div>
       {step > 0 && r.fire && (
         <div className="bv-stats">
           {([meKey, themKey] as SideKey[]).map((k) => (
             <div key={k} className={k === meKey ? "mine" : "them"}>
-              <b>{k === meKey ? "Tu fuego" : "Fuego enemigo"}</b>
+              <b>{fireTitle(k)}</b>
               <span className="mono">{num(r.fire![k].hits)} / {num(r.fire![k].shots)} impactos · {compact(r.fire![k].damage)} daño</span>
               {(r.intercepted?.[k] ?? 0) > 0 && <span className="small">✶ {num(r.intercepted![k])} misiles derribados</span>}
               {((r.repaired?.[k]?.hull ?? 0) + (r.repaired?.[k]?.shield ?? 0)) > 0 && (

@@ -783,10 +783,15 @@ export function ReportsView({ game, act, rerender, focus }: { game: GameState; a
 
 function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete: () => void }) {
   const b = r.battle;
-  const me = b ? (r.playerSide === "atacante" ? b.atacante : b.defensor) : null;
-  const them = b ? (r.playerSide === "atacante" ? b.defensor : b.atacante) : null;
-  const meKey = r.playerSide === "atacante" ? "atacante" : "defensor";
+  // Sin playerSide es una batalla entre NPC (vista de lejos): cada bando con su nombre.
+  const npc = !r.playerSide;
+  const meKey = r.playerSide === "defensor" ? "defensor" : "atacante";
   const themKey = meKey === "atacante" ? "defensor" : "atacante";
+  const me = b ? b[meKey] : null;
+  const them = b ? b[themKey] : null;
+  const sideName = (k: "atacante" | "defensor") => b?.names?.[k] ?? (k === "atacante" ? "Atacante" : "Defensor");
+  const meT = npc ? sideName(meKey) : "Tus fuerzas";
+  const themT = npc ? sideName(themKey) : "Enemigo";
   return (
     <section className="panel repdetail">
       <div className="card-head">
@@ -808,16 +813,16 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
             </div>
           )}
           <BattleViewer report={r} />
-          <FireSummary me={me} them={them} />
-          <CombatExtras me={me} them={them} />
+          <FireSummary me={me} them={them} names={npc ? [meT, themT] : undefined} />
+          {!npc && <CombatExtras me={me} them={them} />}
           <div className="lbl mt">Ronda a ronda</div>
           <div className="tblwrap">
             <table className="tbl rounds">
               <thead>
                 <tr>
                   <th rowSpan={2}>Ronda</th>
-                  <th colSpan={4} className="grp">Tus fuerzas</th>
-                  <th colSpan={4} className="grp">Enemigo</th>
+                  <th colSpan={4} className="grp">{meT}</th>
+                  <th colSpan={4} className="grp">{themT}</th>
                   <th rowSpan={2}></th>
                 </tr>
                 <tr>
@@ -846,13 +851,13 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
           </div>
           {(me.fire || them.fire) && (
             <div className="sides stack">
-              <FireTable title="Tu fuego por armas" side={me} />
-              <FireTable title="Fuego enemigo" side={them} />
+              <FireTable title={npc ? `Fuego de ${meT}` : "Tu fuego por armas"} side={me} />
+              <FireTable title={npc ? `Fuego de ${themT}` : "Fuego enemigo"} side={them} />
             </div>
           )}
           <div className="sides stack">
-            <Losses title="Tus fuerzas" side={me} />
-            <Losses title="Enemigo" side={them} />
+            <Losses title={meT} side={me} />
+            <Losses title={themT} side={them} />
           </div>
           {(b.debris.ferrita > 0 || b.debris.silicio > 0) && (
             <div className="small">Escombros: <Amts res={b.debris} /> (recógelos con recicladores).</div>
@@ -919,19 +924,19 @@ const fireTotals = (side: SideResult) => {
 const pct = (a: number, b: number) => (b > 0 ? `${Math.round((100 * a) / b)} %` : "—");
 
 /** Resumen del intercambio de fuego: cuánto se disparó, cuánto acertó y cuánto daño hizo cada lado. */
-function FireSummary({ me, them }: { me: SideResult; them: SideResult }) {
+function FireSummary({ me, them, names }: { me: SideResult; them: SideResult; names?: [string, string] }) {
   if (!me.fire && !them.fire) return null;
   const a = fireTotals(me);
   const b = fireTotals(them);
   return (
     <div className="fire-sum">
       <div>
-        <div className="lbl">Tu fuego</div>
+        <div className="lbl">{names ? `Fuego de ${names[0]}` : "Tu fuego"}</div>
         <div><b className="mono">{num(a.shots)}</b> disparos · <b className="mono">{num(a.hits)}</b> impactos <span className="nowrap">({pct(a.hits, a.shots)})</span></div>
         <div className="small muted">Daño: {compact(a.shield)} a escudos · {compact(a.hull)} a cascos</div>
       </div>
       <div>
-        <div className="lbl">Fuego enemigo</div>
+        <div className="lbl">{names ? `Fuego de ${names[1]}` : "Fuego enemigo"}</div>
         <div><b className="mono">{num(b.shots)}</b> disparos · <b className="mono">{num(b.hits)}</b> impactos <span className="nowrap">({pct(b.hits, b.shots)})</span></div>
         <div className="small muted">Daño: {compact(b.shield)} a escudos · {compact(b.hull)} a cascos</div>
       </div>
