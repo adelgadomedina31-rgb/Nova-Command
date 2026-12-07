@@ -920,7 +920,7 @@ function SalvageTable({ r }: { r: BattleReport }) {
 }
 
 /** Naves de la misión agrupadas por tipo (militar, transporte, minería…) y por clase de casco. */
-function ShipPicker({ ids, available, sel, setSel }: {
+export function ShipPicker({ ids, available, sel, setSel }: {
   ids: string[]; available: Record<string, number>; sel: Record<string, string>; setSel: (s: Record<string, string>) => void;
 }) {
   const groups = SHIP_CATS.map((c) => ({

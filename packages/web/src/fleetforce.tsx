@@ -16,7 +16,7 @@ import { HullChip } from "./production";
 import { UnitIcon, unitIcon } from "./res";
 import { unitName } from "./army";
 import { FAMILY_COLOR } from "./ammo-ui";
-import { DOCTRINE_TEXT } from "./military";
+import { DOCTRINE_TEXT, ShipPicker } from "./military";
 import { FormationPicker, slotsOf } from "./formations";
 
 const ROLE_ICON: Record<SlotRole, string> = { militar: "⚔", logistico: "⛽", transporte: "📦", minero: "⛏" };
@@ -259,11 +259,10 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
   const [doctrine, setDoctrine] = useState<Doctrine>(group?.doctrine ?? "asalto");
   const [formation, setFormation] = useState(group?.formation ?? "linea_cerrada");
   const [err, setErr] = useState("");
-  const ids = Object.keys(available).sort((a, b) => "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[b]!)) - "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[a]!)) || unitName(a).localeCompare(unitName(b)));
+  const ids = Object.keys(available);
   const chosen = Object.fromEntries(Object.entries(sel).filter(([, n]) => n > 0));
   const flagOptions = Object.keys(chosen).filter((id) => slotRole(id));
   const flag = flagOptions.includes(flagship) ? flagship : "";
-  const setN = (id: string, n: number) => setSel({ ...sel, [id]: Math.max(0, Math.min(available[id] ?? 0, Math.floor(n) || 0)) });
   return (
     <div className="modal-scrim" onClick={onClose}>
       <section className="modal fg-editor" role="dialog" aria-modal="true" aria-label="Flota organizada" onClick={(e) => e.stopPropagation()}>
@@ -278,22 +277,9 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
           <div className="fg-pick">
             <div className="lbl">Naves</div>
             {ids.length === 0 && <div className="small muted">No hay naves atracadas aquí.</div>}
-            {ids.map((id) => {
-              const n = sel[id] ?? 0;
-              return (
-                <div key={id} className={`srow ${n > 0 ? "on" : ""}`}>
-                  <HullChip id={id} />
-                  {unitIcon(id) && <UnitIcon id={id} size={24} />}
-                  <span className="sname">{unitName(id)}<span className="muted small"> · {slotRole(id) ? SLOT_ROLE_NAMES[slotRole(id)!].one : "sin puesto"} · hay {num(available[id]!)}</span></span>
-                  <div className="stepper">
-                    <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
-                    <input type="number" min={0} max={available[id]} inputMode="numeric" value={n} onChange={(e) => setN(id, Number(e.target.value))} aria-label={unitName(id)} />
-                    <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
-                    <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
-                  </div>
-                </div>
-              );
-            })}
+            <ShipPicker ids={ids} available={available}
+              sel={Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, String(v)]))}
+              setSel={(next) => setSel(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, Math.max(0, Math.min(available[k] ?? 0, Math.floor(Number(v)) || 0))])))} />
           </div>
           <div className="fg-side">
             <label className="field">
