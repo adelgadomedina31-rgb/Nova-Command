@@ -1,8 +1,19 @@
 import { advance, deserialize, serialize, SCHEMA_VERSION, type GameState } from "@nova/engine";
 import { cloudPossible, connectCloud, deviceId, type CloudDoc, type CloudSlot } from "./cloud";
+import { connectSupabase, supabaseConfigured } from "./supabase";
 import { packGame, unpackGame } from "./transfer";
 
-export type SyncStatus = "local" | "conectando" | "nube" | "sin-cuenta";
+/**
+ * local: sin nube posible. conectando: buscando la partida. nube: guardando en la nube.
+ * sin-cuenta: dentro de claude.ai sin cuenta. sin-login: hay Supabase pero el jugador no ha entrado.
+ */
+export type SyncStatus = "local" | "conectando" | "nube" | "sin-cuenta" | "sin-login";
+export type CloudBackend = "claude" | "supabase" | null;
+
+/** Entre dos subidas a la nube pasan al menos estos ms (salvo acciones importantes y al salir). */
+const MIN_GAP_MS = 20_000;
+
+const pickBackend = (): CloudBackend => (cloudPossible() ? "claude" : supabaseConfigured() ? "supabase" : null);
 
 /** Marca de tiempo con la que se comparan dos copias de la misma partida. */
 export const stamp = (g: GameState) => g.actedAt ?? g.now;
@@ -27,8 +38,12 @@ export async function openCloudDoc(doc: CloudDoc): Promise<GameState | null> {
  * motor con el reloj.
  */
 export class GameSync {
-  status: SyncStatus = cloudPossible() ? "conectando" : "local";
+  readonly backend: CloudBackend = pickBackend();
+  status: SyncStatus = this.backend ? "conectando" : "local";
   lastSync: number | null = null;
+  /** true si la última subida falló (sin conexión): se reintenta sola. */
+  failing = false;
+  private lastPushAt = 0;
   readonly device = deviceId();
   private slot: CloudSlot | null = null;
   private pushed = 0;
@@ -47,10 +62,13 @@ export class GameSync {
 
   /** Conecta con la nube (como mucho `timeoutMs`) y devuelve la copia guardada allí. */
   async connect(timeoutMs = 8000): Promise<CloudDoc | null> {
-    if (this.status === "local") return null;
-    const slot = await Promise.race([connectCloud(), new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
+    if (!this.backend) return null;
+    this.status = "conectando";
+    const open = this.backend === "claude" ? connectCloud() : connectSupabase().catch(() => null);
+    const slot = await Promise.race([open, new Promise<null>((r) => setTimeout(() => r(null), timeoutMs))]);
     if (!slot) {
-      this.status = "sin-cuenta";
+      this.slot = null;
+      this.status = this.backend === "claude" ? "sin-cuenta" : "sin-login";
       this.emit();
       return null;
     }
@@ -68,16 +86,41 @@ export class GameSync {
     }
   }
 
-  /** Sube la partida si tiene órdenes que la nube no tiene (con un pequeño retraso). */
+  /** Al cerrar sesión: deja de subir a la nube (la partida sigue en el navegador). */
+  disconnect() {
+    window.clearTimeout(this.timer);
+    this.timer = undefined;
+    this.slot = null;
+    this.pushed = 0;
+    this.status = this.backend === "claude" ? "sin-cuenta" : this.backend ? "sin-login" : "local";
+    this.emit();
+  }
+
+  /**
+   * Sube la partida si tiene órdenes que la nube no tiene. Con delayMs 0 (acción
+   * importante) sube ya; si no, espera un poco y como mucho sube una vez cada
+   * 20 s, juntando todas las órdenes de ese rato en una sola escritura.
+   */
   schedule(g: GameState, delayMs = 4000) {
     if (!this.slot) return;
-    window.clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => void this.push(g), delayMs);
+    if (delayMs === 0) {
+      window.clearTimeout(this.timer);
+      this.timer = undefined;
+      void this.push(g);
+      return;
+    }
+    if (this.timer !== undefined) return; // ya hay una subida en camino: llevará también esta orden
+    const wait = Math.max(delayMs, this.lastPushAt + MIN_GAP_MS - Date.now());
+    this.timer = window.setTimeout(() => {
+      this.timer = undefined;
+      void this.push(g);
+    }, wait);
   }
 
   /** Sube ya (al cerrar la pestaña o pasar a segundo plano). */
   flush(g: GameState) {
     window.clearTimeout(this.timer);
+    this.timer = undefined;
     void this.push(g);
   }
 
@@ -88,14 +131,18 @@ export class GameSync {
       return;
     }
     this.busy = true;
+    this.lastPushAt = Date.now();
     const actedAt = stamp(g);
     try {
       const code = await packGame(serialize(g));
       await this.slot.save({ schemaVersion: g.schemaVersion, createdAt: g.createdAt, actedAt, savedAt: Date.now(), device: this.device, code });
       this.pushed = Math.max(this.pushed, actedAt);
       this.lastSync = Date.now();
+      this.failing = false;
     } catch {
-      /* se reintenta con la próxima orden */
+      // sin conexión: se reintenta en un rato (y con la próxima orden)
+      this.failing = true;
+      if (this.timer === undefined) this.schedule(g, MIN_GAP_MS);
     } finally {
       this.busy = false;
       this.emit();

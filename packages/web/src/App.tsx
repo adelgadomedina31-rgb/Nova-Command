@@ -8,6 +8,9 @@ import {
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
+import type { CloudDoc } from "./cloud";
+import { ChooseGameScreen, LoginScreen, NewPasswordScreen, OtherTabScreen, useTabLock } from "./account";
+import { onPasswordRecovery, signOut, signedInEmail } from "./supabase";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
 import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, queueLabel, type Act, type GoToKind } from "./common";
@@ -52,19 +55,68 @@ function readLocal(json: string | null): GameState | null {
   }
 }
 
+const SKIP_LOGIN_KEY = "nova-command/sin-cuenta";
+const skippedLogin = () => {
+  try {
+    return localStorage.getItem(SKIP_LOGIN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+const setSkippedLogin = (on: boolean) => {
+  try {
+    if (on) localStorage.setItem(SKIP_LOGIN_KEY, "1");
+    else localStorage.removeItem(SKIP_LOGIN_KEY);
+  } catch {
+    /* sin almacén */
+  }
+};
+
+type Choice = { local: GameState; doc: CloudDoc };
+
 export function App() {
   const [boot, setBoot] = useState<Boot | null>(null);
   const [incoming, setIncoming] = useState<string | null>(() => codeFromHash());
+  /** Sube en uno para volver a cargar la partida (al entrar, al salir o al recuperar la pestaña). */
+  const [bootKey, setBootKey] = useState(0);
+  const [login, setLogin] = useState(false);
+  const [recovery, setRecovery] = useState(false);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [otherTab, setOtherTab] = useState(false);
+  const reboot = useCallback(() => {
+    setBoot(null);
+    setBootKey((k) => k + 1);
+  }, []);
   const adopt = useCallback((g: GameState) => {
     void storage.save(SLOT_KEY, serialize(g));
     setBoot(wake(g, "nube"));
   }, []);
 
+  // Vuelta desde el correo de "nueva contraseña".
   useEffect(() => {
-    if (incoming) return; // primero se decide qué hacer con el código del enlace
+    if (sync.backend !== "supabase") return;
+    let off: (() => void) | undefined;
+    void onPasswordRecovery(() => setRecovery(true)).then((fn) => (off = fn));
+    return () => off?.();
+  }, []);
+
+  useEffect(() => {
+    if (incoming || recovery) return; // primero se decide qué hacer con el código del enlace
+    let live = true;
     (async () => {
       const local = readLocal(await storage.load(SLOT_KEY));
       const doc = await sync.connect();
+      if (!live) return;
+      if (sync.status === "sin-login" && !skippedLogin()) {
+        setLogin(true);
+        return;
+      }
+      setLogin(false);
+      // Con cuenta de Supabase: si la partida de aquí es otra distinta, el jugador elige.
+      if (sync.backend === "supabase" && doc && local && doc.createdAt !== local.createdAt) {
+        setChoice({ local, doc });
+        return;
+      }
       if (doc && (!local || doc.actedAt > stamp(local))) {
         const g = await openCloudDoc(doc);
         if (g) {
@@ -76,8 +128,21 @@ export function App() {
       setBoot(wake(local));
       sync.schedule(local, 500); // si la nube no tiene esta partida (o la tiene más vieja), se sube
     })();
-  }, [incoming]);
+    return () => {
+      live = false;
+    };
+  }, [incoming, recovery, bootKey]);
 
+  if (recovery)
+    return (
+      <NewPasswordScreen
+        onDone={() => {
+          clearHash();
+          setRecovery(false);
+          reboot();
+        }}
+      />
+    );
   if (incoming)
     return (
       <ImportScreen
@@ -92,6 +157,46 @@ export function App() {
         }}
       />
     );
+  if (login)
+    return (
+      <LoginScreen
+        canSkip={boot?.game ? "Volver al juego sin cuenta" : "Jugar sin cuenta (solo en este navegador)"}
+        onDone={() => {
+          setSkippedLogin(false);
+          setLogin(false);
+          clearHash();
+          reboot();
+        }}
+        onSkip={() => {
+          setSkippedLogin(true);
+          setLogin(false);
+          reboot();
+        }}
+      />
+    );
+  if (choice)
+    return (
+      <ChooseGameScreen
+        local={choice.local}
+        cloud={choice.doc}
+        onPick={(which) => {
+          const c = choice;
+          setChoice(null);
+          void (async () => {
+            if (which === "nube") {
+              const g = await openCloudDoc(c.doc);
+              if (g) return adopt(g);
+            }
+            const g = c.local;
+            g.actedAt = Date.now(); // la de aquí pasa a ser la más nueva y sustituye a la de la cuenta
+            await saveGame(storage, SLOT, g);
+            sync.schedule(g, 0);
+            setBoot(wake(g));
+          })();
+        }}
+      />
+    );
+  if (otherTab) return <OtherTabScreen onTake={() => { setOtherTab(false); reboot(); }} />;
   if (!boot)
     return <div className="loading">{sync.status === "conectando" ? "Buscando tu partida en la nube…" : "Cargando…"}</div>;
   if (!boot.game)
@@ -113,6 +218,13 @@ export function App() {
       away={boot.away}
       from={boot.from}
       onAdopt={adopt}
+      onOtherTab={() => setOtherTab(true)}
+      onLogin={() => setLogin(true)}
+      onLogout={async () => {
+        await signOut();
+        sync.disconnect();
+        setSkippedLogin(true);
+      }}
       onLoad={(g) => {
         g.actedAt = Date.now();
         void saveGame(storage, SLOT, g);
@@ -228,6 +340,10 @@ function Game(props: {
   onLoad: (g: GameState) => void;
   /** Llega de la nube una partida jugada después en otro dispositivo. */
   onAdopt: (g: GameState) => void;
+  /** Otra pestaña de este navegador abrió la partida. */
+  onOtherTab: () => void;
+  onLogin: () => void;
+  onLogout: () => Promise<void>;
 }) {
   const gameRef = useRef(props.initial);
   const [, setTick] = useState(0);
@@ -272,8 +388,15 @@ function Game(props: {
 
   const save = useCallback(() => void saveGame(storage, SLOT, gameRef.current), []);
 
-  const { onAdopt } = props;
+  const { onAdopt, onOtherTab } = props;
   useEffect(() => sync.watch(() => gameRef.current, onAdopt), [onAdopt]);
+  // Otra pestaña toma la partida: esta guarda lo suyo y se aparta.
+  const lostTab = useCallback(() => {
+    void saveGame(storage, SLOT, gameRef.current);
+    sync.flush(gameRef.current);
+    onOtherTab();
+  }, [onOtherTab]);
+  useTabLock(lostTab);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -407,7 +530,7 @@ function Game(props: {
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
-          {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} />}
+          {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
         </div>
         <aside className="side">
           {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
@@ -1036,8 +1159,25 @@ function useSyncStatus() {
   return sync;
 }
 
-function GamePanel({ game, onReset, onLoad }: { game: GameState; onReset: () => void; onLoad: (g: GameState) => void }) {
+function GamePanel({
+  game,
+  onReset,
+  onLoad,
+  onLogin,
+  onLogout,
+}: {
+  game: GameState;
+  onReset: () => void;
+  onLoad: (g: GameState) => void;
+  onLogin: () => void;
+  onLogout: () => Promise<void>;
+}) {
   const s = useSyncStatus();
+  const [email, setEmail] = useState<string | null>(null);
+  useEffect(() => {
+    if (s.backend === "supabase" && s.status === "nube") void signedInEmail().then(setEmail);
+    else setEmail(null);
+  }, [s.backend, s.status]);
   const [confirm, setConfirm] = useState(false);
   const [code, setCode] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -1076,7 +1216,30 @@ function GamePanel({ game, onReset, onLoad }: { game: GameState; onReset: () => 
       </div>
 
       <div className={`sync-box ${s.status}`}>
-        {s.status === "nube" && (
+        {s.status === "nube" && s.backend === "supabase" && (
+          <>
+            <b>Guardada en tu cuenta{email ? ` (${email})` : ""}.</b> Entra con el mismo correo en el móvil u otro ordenador y
+            seguirás aquí mismo. Se guarda sola cada poco, al hacer cosas importantes y al cerrar.{" "}
+            {s.failing ? (
+              <span className="bad">Sin conexión: se guarda en este dispositivo y se subirá al volver internet.</span>
+            ) : s.lastSync ? (
+              <span className="muted">Última sincronización: {clock(s.lastSync)}.</span>
+            ) : null}
+            <div className="row">
+              <button className="btn ghost" onClick={() => void onLogout()}>Cerrar sesión</button>
+            </div>
+          </>
+        )}
+        {s.status === "sin-login" && (
+          <>
+            <b>Sin cuenta:</b> la partida solo está en este navegador. Entra (o crea una cuenta con tu correo) para guardarla en
+            la nube y jugar desde cualquier ordenador o móvil.
+            <div className="row">
+              <button className="btn pri" onClick={onLogin}>Entrar o crear cuenta</button>
+            </div>
+          </>
+        )}
+        {s.status === "nube" && s.backend !== "supabase" && (
           <>
             <b>Guardada en la nube.</b> Abre este mismo enlace con tu cuenta de Claude en el móvil u otro ordenador y seguirás
             aquí mismo. {s.lastSync ? <span className="muted">Última sincronización: {clock(s.lastSync)}.</span> : null}

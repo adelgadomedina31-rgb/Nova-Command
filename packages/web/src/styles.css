@@ -1560,3 +1560,10 @@ input { font: inherit; }
 .fg-save { position: sticky; bottom: -16px; margin-bottom: -16px; padding-bottom: 12px; background: var(--panel-solid); padding-top: 8px; border-top: 1px solid var(--line); }
 .have-pill { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-family: var(--mono); color: #9fb6dc; background: #4ea1ff12; border: 1px solid #4ea1ff2e; vertical-align: 1px; white-space: nowrap; }
 .srow.on .have-pill { color: #cfe0ff; border-color: #4ea1ff66; }
+
+/* Cuenta (Supabase) */
+.sync-box.sin-login { border-color: rgba(240, 180, 80, 0.45); }
+.sync-box .row { margin-top: 8px; }
+.account-form { display: flex; flex-direction: column; gap: 10px; }
+.choose-game { display: flex; flex-direction: column; gap: 10px; }
+.choose-game .sync-box { margin: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
