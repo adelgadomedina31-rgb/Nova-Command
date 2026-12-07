@@ -15,6 +15,12 @@ import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, Sid
 /** Constantes de equilibrio (todas en un sitio para ajustarlas con el simulador). */
 export const COMBAT = {
   maxRounds: 6,
+  /** Armas caras (M, L, torpedos y bombas) no disparan a blancos con menos de esta probabilidad de acierto. */
+  holdFireBelow: 0.2,
+  /** Lo que conservan de su puntería contra cazas: torpedos y bombas, armas L y armas M. */
+  vsFighter: { torpedo: 0.12, L: 0.4, M: 0.75 },
+  /** Munición con esta puntería extra o más cuenta como guiada (recupera la mitad contra cazas). */
+  guidedAccuracy: 0.12,
   baseAccuracy: 0.65,
   accuracyPerLevel: 0.07,
   minAccuracy: 0.15,
@@ -89,7 +95,8 @@ interface Unit {
   fleet: number;
   cls: ShipClass;
   ep: number;
-  ammo: AmmoType;
+  /** Munición especial que lleva (una por familia de armas) o la escasez forzada. */
+  ammo: AmmoType[];
   hull: number;
   /** Casco máximo (con la tecnología de blindaje). */
   maxHull: number;
@@ -117,11 +124,12 @@ interface FleetState {
   multiplier: number; // recalculado cada ronda
   /** Munición básica que le queda por línea (undefined: sin límite, como los piratas). */
   supply?: Supplies;
-  /** Cargas de munición especial que le quedan (undefined: sin límite). */
-  special?: number;
+  /** Cargas de munición especial que le quedan: bolsa común o por tipo (undefined: sin límite). */
+  special?: number | Record<string, number>;
   /** Lo que ha gastado esta flota. */
   used: Supplies;
   specialUsed: number;
+  specialByType: Record<string, number>;
   /** Helio-3 en los tanques (undefined: sin límite) y lo gastado. */
   fuel?: number;
   fuelUsed: number;
@@ -150,6 +158,8 @@ interface SideState {
   pd: number;
   intercepted: number;
   missilesFaced: number;
+  /** Ráfagas que no se dispararon por no tener un blanco al que pudieran acertar. */
+  heldFire: number;
   roundIntercepted: number;
   repaired: { hull: number; shield: number };
   roundRepaired: { hull: number; shield: number };
@@ -190,8 +200,11 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     for (const g of f.groups) {
       const cls = SHIP_CLASSES[g.classId];
       if (!cls) throw new Error(`Clase de nave desconocida: ${g.classId}`);
-      const ammo = AMMO_TYPES[g.ammo ?? "estandar"];
-      if (!ammo) throw new Error(`Munición desconocida: ${g.ammo}`);
+      const ammo = (Array.isArray(g.ammo) ? g.ammo : [g.ammo ?? "estandar"]).map((id) => {
+        const a = AMMO_TYPES[id];
+        if (!a) throw new Error(`Munición desconocida: ${id}`);
+        return a;
+      }).filter((a) => a.id !== "estandar");
       const maxHull = cls.hull * (1 + (input.bonus?.hull ?? 0));
       for (let i = 0; i < g.count; i++) {
         units.push({
@@ -206,7 +219,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
   const fleets: FleetState[] = input.fleets.map((f) => ({
     input: f, nc: level(f.commander), multiplier: 1,
     supply: f.supply ? { ...emptySupplies(), ...f.supply } : undefined,
-    special: f.specialCharges, used: emptySupplies(), specialUsed: 0,
+    special: typeof f.specialCharges === "object" ? { ...f.specialCharges } : f.specialCharges, used: emptySupplies(), specialUsed: 0, specialByType: {},
     fuel: f.fuel, fuelUsed: 0, fled: false, stranded: false,
   }));
   const maxNc = Math.max(0, ...fleets.map((f) => f.nc));
@@ -214,7 +227,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     key, input, fleets, units,
     morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
     retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
-    pd: 0, intercepted: 0, missilesFaced: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
+    pd: 0, intercepted: 0, missilesFaced: 0, heldFire: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
   };
   side.startPoints = points(units);
   return side;
@@ -312,7 +325,8 @@ export function weaponFamily(w: Weapon): WeaponFamily {
 /** Probabilidad de acertar un disparo de un arma a un blanco (puntería × lo que no esquiva). */
 export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAcc = 0): number {
   const p = clamp(base + ammoAcc, COMBAT.minAccuracy, COMBAT.maxAccuracy);
-  return p * (1 - evasionOf(target) * (1 - trackingOf(w)));
+  const fam = weaponFamily(w);
+  return p * (1 - evasionOf(target) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, { ...AMMO_TYPES.estandar!, accuracy: ammoAcc }, target);
 }
 
 /**
@@ -320,17 +334,64 @@ export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAc
  * si no, la básica de su línea. Sin munición, el arma dispara a medio gas
  * (escasa) o casi nada (agotada). Gasta las cargas de la ráfaga.
  */
+/** La munición con la que dispararía una ráfaga, sin gastarla (para decidir si merece la pena). */
+function peekAmmo(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
+  const std = AMMO_TYPES.estandar!;
+  if (!usesAmmoFamily(fam)) return std;
+  const charges = SIZES[sizeOf(w)].charges;
+  const pool = s.fleets[u.fleet]!.special;
+  for (const a of u.ammo) {
+    if (a.id === "escasa" || a.id === "agotada") return a;
+    if (!ammoFamilies(a).includes(fam)) continue;
+    if (pool === undefined || (typeof pool === "number" ? pool >= charges : (pool[a.id] ?? 0) >= charges)) return a;
+  }
+  return std;
+}
+
+/**
+ * Lo mal que lo tienen las armas pesadas contra un caza: un torpedo lanzado
+ * de lejos casi nunca le da, y una torreta L no gira tan rápido. La munición
+ * guiada (puntería extra) recupera la mitad de lo perdido.
+ */
+export function vsFighterFactor(w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: ShipClass): number {
+  if (!target.tags.includes("caza")) return 1;
+  const size = sizeOf(w);
+  let k = fam === "torpedo" || fam === "bomba" ? COMBAT.vsFighter.torpedo : size === "L" ? COMBAT.vsFighter.L : size === "M" ? COMBAT.vsFighter.M : 1;
+  if (k < 1 && ammo.accuracy >= COMBAT.guidedAccuracy) k += (1 - k) * 0.5;
+  return k;
+}
+
+/** Probabilidad de que un proyectil de esta ráfaga acierte a este blanco. */
+function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: Unit, terrain: Terrain): number {
+  const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
+  return base * (1 - evasionOf(target.cls) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, ammo, target.cls);
+}
+
+/** ¿Es un arma cara que no se dispara en vano? (las M y L, torpedos y bombas; las S antiaéreas disparan siempre). */
+const disciplined = (w: Weapon, fam: WeaponFamily) => fam === "torpedo" || fam === "bomba" || sizeOf(w) !== "S";
+
 function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
-  const a = u.ammo;
   const std = AMMO_TYPES.estandar!;
   if (!usesAmmoFamily(fam)) return std;
   const charges = SIZES[sizeOf(w)].charges;
   const f = s.fleets[u.fleet]!;
-  if (a.id === "escasa" || a.id === "agotada") return a;
-  if (a.id !== "estandar" && ammoFamilies(a).includes(fam) && (f.special === undefined || f.special >= charges)) {
-    if (f.special !== undefined) f.special -= charges;
+  const forced = u.ammo.find((a) => a.id === "escasa" || a.id === "agotada");
+  if (forced) return forced;
+  for (const a of u.ammo) {
+    if (!ammoFamilies(a).includes(fam)) continue;
+    const pool = f.special;
+    if (pool === undefined) {
+      // sin límite
+    } else if (typeof pool === "number") {
+      if (pool < charges) continue;
+      f.special = pool - charges;
+    } else {
+      if ((pool[a.id] ?? 0) < charges) continue;
+      pool[a.id] = pool[a.id]! - charges;
+    }
     s.specialUsed += charges;
     f.specialUsed += charges;
+    f.specialByType[a.id] = (f.specialByType[a.id] ?? 0) + charges;
     return a;
   }
   const line = supplyOf(fam)!;
@@ -365,9 +426,7 @@ function applyShot(
 ): { hit: boolean; shield: number; hull: number } {
   const miss = { hit: false, shield: 0, hull: 0 };
   const targetShieldBonus = shieldBonusFor(targetBonus, target.cls);
-  const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
-  const p = base * (1 - evasionOf(target.cls) * (1 - trackingOf(w)));
-  if (!rng.chance(p)) return miss;
+  if (!rng.chance(hitP(shooter, w, fam, ammo, target, terrain))) return miss;
   const type = ammo.damageType ?? w.type;
   const cover = (targetIsDefender ? terrain.defenderCover : 0) + terrain.sharedCover;
   let dmg = w.damage * ammo.damage * mult * (1 - cover) * (1 + (bonus?.damage?.[type] ?? 0)) * vsMultiplier(w, target.cls);
@@ -608,6 +667,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const targetIsDefender = s === att;
       const enemy = enemyOf(s);
       const aim = new Map<Weapon, Aim>();
+      const worthAim = new Map<Weapon, { key: string; aim: Aim }>();
       for (const shooter of shootersOf(s)) {
         if (initiative && s !== order[0] && shooter.hull <= 0) continue; // cayó antes de poder disparar
         const mult = s.fleets[shooter.fleet]!.multiplier * ROWS[shooter.row].damage * (shooter.sub.armas ? 0.5 : 1);
@@ -630,8 +690,26 @@ export function resolveBattle(input: BattleInput): BattleResult {
             let again = true;
             while (again && chain < COMBAT.maxChain) {
               again = false;
-              const target = pickTarget(rng, aimFor(aim, candidates, w, frontAlive[enemy.key]));
+              let target = pickTarget(rng, aimFor(aim, candidates, w, frontAlive[enemy.key]));
               if (!target) break;
+              // Disciplina de fuego: un arma cara no gasta munición en un blanco al que casi no puede dar.
+              if (disciplined(w, fam)) {
+                const peek = peekAmmo(s, shooter, w, fam);
+                if (hitP(shooter, w, fam, peek, target, terrain) < COMBAT.holdFireBelow) {
+                  const key = `${candidates.length}:${peek.id}`;
+                  let worth = worthAim.get(w);
+                  if (!worth || worth.key !== key) {
+                    const ok = candidates.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
+                    worth = { key, aim: aimFor(new Map(), ok, w, frontAlive[enemy.key]) };
+                    worthAim.set(w, worth);
+                  }
+                  target = pickTarget(rng, worth.aim);
+                  if (!target) {
+                    s.heldFire++;
+                    break;
+                  }
+                }
+              }
               if (usesAmmoFamily(fam)) {
                 s.kineticShots++; // una carga por ráfaga
                 s.ammoShots[fam] = (s.ammoShots[fam] ?? 0) + 1;
@@ -793,6 +871,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     atacante: summarize(att, winner === "defensor"),
     defensor: summarize(def, winner === "atacante"),
     debris: debris([att, def], winner),
+    names: { atacante: input.attacker.name, defensor: input.defender.name },
   };
 }
 
@@ -865,7 +944,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     ammoShots: { ...s.ammoShots },
     supplyUsed: { ...s.supplyUsed },
     specialUsed: s.specialUsed,
-    fleetUsed: s.fleets.map((f) => ({ supply: { ...f.used }, special: f.specialUsed })),
+    fleetUsed: s.fleets.map((f) => ({ supply: { ...f.used }, special: f.specialUsed, byType: { ...f.specialByType } })),
     fire: Object.fromEntries(
       Object.entries(s.fire).map(([f, v]) => [f, { shots: v!.shots, hits: v!.hits, shield: Math.round(v!.shield), hull: Math.round(v!.hull) }]),
     ),
@@ -873,6 +952,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     fled: s.fleets.map((f, i) => (f.fled ? i : -1)).filter((i) => i >= 0),
     intercepted: s.intercepted,
     missilesFaced: s.missilesFaced,
+    heldFire: s.heldFire,
     subsystems: Object.keys(s.subsystems).length > 0 ? s.subsystems : undefined,
     repaired: s.repaired.hull + s.repaired.shield > 0 ? { hull: Math.round(s.repaired.hull), shield: Math.round(s.repaired.shield) } : undefined,
     rows: Object.fromEntries(s.units.filter((u) => !u.cls.immobile).map((u) => [u.cls.id, u.row])),

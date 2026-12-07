@@ -195,7 +195,19 @@ export function releaseOfficer(state: GameState, officerId: number | null | unde
   const rng = createRng((state.seed ^ Math.imul(salt + 13, 0x27d4eb2d)) >>> 0);
   if (rng.chance(OFFICERS.lossChance)) {
     state.officers.splice(state.officers.indexOf(o), 1);
-    pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured: rng.chance(0.4) });
+    const captured = rng.chance(0.4);
+    pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured });
+    // Cautivo: lo guarda el nido activo más cercano a su base (rescate pagando o asaltando el nido).
+    if (captured && state.world) {
+      const base = state.planets.find((p) => p.id === o.planetId)?.coords ?? state.planets[0]!.coords;
+      const nests = state.nests.filter((n) => n.destroyedAt === null && !n.gone);
+      const d = (c: { galaxy: number; system: number }) => (c.galaxy === base.galaxy ? Math.abs(c.system - base.system) : 1000 + c.system);
+      const holder = nests.sort((x, y) => d(x.coords) - d(y.coords))[0];
+      if (holder) {
+        o.missionId = null;
+        state.world.captives.push({ officer: o, nestId: holder.id, at, ransom: Math.round(1500 * 1.6 ** (officerExp(o).level - 1)) });
+      }
+    }
   }
 }
 
@@ -591,6 +603,111 @@ export function dockSupply(p: Planet, loaded: Partial<Supplies> | undefined) {
     aboard[l] += fits;
     storeSupply(p, l, n - fits);
   }
+}
+
+// ───────────── Munición especial a bordo de las naves atracadas ─────────────
+
+export const specialAboardOf = (p: Planet): Record<string, number> => (p.specialAboard ??= {});
+
+/** Cargas de un tipo de munición especial que caben en las naves atracadas. */
+export const dockedSpecialCapacity = (p: Planet, type: string) => fleetAmmoCapacity(dockedShips(p), p.damaged ?? [], type);
+
+/** Hueco libre en el polvorín de munición especial. */
+export const magazineFree = (p: Planet) => Math.max(0, magazineCapacity(p) - ammoStored(p));
+
+/** La parte de la munición especial a bordo que va en las naves que salen. */
+export function specialForDeparture(p: Planet, ships: Record<string, number>, damaged: { id: string }[], type: string): number {
+  const have = specialAboardOf(p)[type] ?? 0;
+  if (have <= 0) return 0;
+  const room = fleetAmmoCapacity(ships, damaged, type);
+  const all = dockedSpecialCapacity(p, type);
+  if (room <= 0 || all <= 0) return 0;
+  return Math.min(room, Math.floor((have * room) / all));
+}
+
+/**
+ * Lo que ya no cabe a bordo (porque salieron o se perdieron naves) baja al
+ * polvorín: físicamente tiene que ir a algún sitio.
+ */
+export function fitSpecialAboard(p: Planet) {
+  const aboard = specialAboardOf(p);
+  for (const [type, n] of Object.entries(aboard)) {
+    const extra = n - dockedSpecialCapacity(p, type);
+    if (extra > 0) {
+      aboard[type] = n - extra;
+      p.ammo[type] = (p.ammo[type] ?? 0) + extra;
+    }
+    if ((aboard[type] ?? 0) <= 0) delete aboard[type];
+  }
+}
+
+/**
+ * Una flota atraca con su munición especial: se queda a bordo, o baja al
+ * polvorín si el asentamiento lo tiene así (lo que no quepa en el polvorín
+ * se queda a bordo).
+ */
+export function dockSpecial(p: Planet, loads: Record<string, number> | undefined) {
+  if (!loads) return;
+  const aboard = specialAboardOf(p);
+  for (const [type, n] of Object.entries(loads)) {
+    if (n <= 0) continue;
+    let keep = n;
+    if (p.specialToMagazine) {
+      const down = Math.min(keep, magazineFree(p));
+      p.ammo[type] = (p.ammo[type] ?? 0) + down;
+      keep -= down;
+    }
+    if (keep > 0) aboard[type] = (aboard[type] ?? 0) + keep;
+  }
+  fitSpecialAboard(p);
+}
+
+/** Descarga al polvorín la munición especial de a bordo (todo o un tipo), sin pasar de lo que cabe. */
+export function unloadSpecial(state: GameState, planetId: string, type?: string): { ok: true; value: number } | { ok: false; reason: string } {
+  const p = getPlanet(state, planetId);
+  const aboard = specialAboardOf(p);
+  const types = type ? [type] : Object.keys(aboard);
+  let free = magazineFree(p);
+  if (free <= 0) return { ok: false, reason: "El polvorín está lleno" };
+  let moved = 0;
+  for (const t of types) {
+    const n = Math.min(aboard[t] ?? 0, free);
+    if (n <= 0) continue;
+    aboard[t] = (aboard[t] ?? 0) - n;
+    if (aboard[t]! <= 0) delete aboard[t];
+    p.ammo[t] = (p.ammo[t] ?? 0) + n;
+    free -= n;
+    moved += n;
+  }
+  if (moved <= 0) return { ok: false, reason: "No hay munición especial a bordo" };
+  return { ok: true, value: moved };
+}
+
+/** Recarga un tipo de munición especial en las naves atracadas, desde el polvorín, hasta lo que caben. */
+export function reloadSpecial(state: GameState, planetId: string, type: string): { ok: true; value: number } | { ok: false; reason: string } {
+  const p = getPlanet(state, planetId);
+  if (!AMMO_TYPES[type] || type === "estandar") return { ok: false, reason: "Munición desconocida" };
+  const aboard = specialAboardOf(p);
+  // Solo un tipo por familia de armas a bordo: el que se recarga desplaza al otro.
+  const want = Math.max(0, dockedSpecialCapacity(p, type) - (aboard[type] ?? 0));
+  const n = Math.min(want, Math.floor(p.ammo[type] ?? 0));
+  if (want <= 0) return { ok: false, reason: "Ya van llenas de esa munición" };
+  if (n <= 0) return { ok: false, reason: "No queda de esa munición en el polvorín" };
+  const slot = ammoFamilies(AMMO_TYPES[type]!)[0];
+  for (const t of Object.keys(aboard)) {
+    if (t !== type && AMMO_TYPES[t] && ammoFamilies(AMMO_TYPES[t]!)[0] === slot) {
+      p.ammo[t] = (p.ammo[t] ?? 0) + aboard[t]!;
+      delete aboard[t];
+    }
+  }
+  p.ammo[type] = (p.ammo[type] ?? 0) - n;
+  aboard[type] = (aboard[type] ?? 0) + n;
+  return { ok: true, value: n };
+}
+
+/** Elegir si la munición especial de las flotas que vuelven baja al polvorín. */
+export function setSpecialToMagazine(state: GameState, planetId: string, on: boolean) {
+  getPlanet(state, planetId).specialToMagazine = on || undefined;
 }
 
 /** Una nave nueva sale del astillero con su munición, la que haya en el depósito. */

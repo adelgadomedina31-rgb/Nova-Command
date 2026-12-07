@@ -10,9 +10,11 @@ import { createRng } from "../rng";
 import { emptySupplies, type Supplies } from "../data/weapons";
 import type { Formation } from "../data/formations";
 import type { ScanAdvice } from "./intel";
+import type { WorldState } from "../data/world";
+import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 14;
+export const SCHEMA_VERSION = 15;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -159,8 +161,12 @@ export interface Planet {
   depot: Supplies;
   /** Munición a bordo de las naves atracadas (se reabastece a mano, como reparar). */
   aboard: Supplies;
+  /** Munición especial a bordo de las naves atracadas, cargas por tipo (vuelve con ellas de las misiones). */
+  specialAboard?: Record<string, number>;
+  /** Al volver una flota, descargar su munición especial al polvorín (por defecto se queda a bordo). */
+  specialToMagazine?: boolean;
   /** Lo que gastaron en su último combate las flotas de este asentamiento (para reabastecer). */
-  lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string };
+  lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string; specialByType?: Record<string, number> };
   /** La fábrica repone sola el depósito básico (se puede pausar). */
   ammoAuto: boolean;
   /** Fase 5: bienes almacenados (raros y refinados). */
@@ -169,6 +175,8 @@ export interface Planet {
   refinery: RecipeId | null;
   /** Ritmo de la Planta de hélix en % (100 por defecto). */
   helixPct?: number;
+  /** La Planta de hélix también refina el helio-3 guardado en el tanque (no solo el recién extraído). */
+  helixFromStock?: boolean;
   /** Ritmo de la Planta de baterías en % (100 por defecto). Las baterías viven en `goods.bateria`. */
   batteryPct?: number;
   /** Defensa del planeta: flota defensora y órdenes para la flota atracada. */
@@ -247,11 +255,21 @@ export interface PirateNest {
   intel: PirateIntel | null;
   /** Destrucción total: ya no vuelve (otra banda se instala en otro sistema). */
   gone?: boolean;
+  /** Niebla de guerra: ya lo viste (incursión, sonda, señales). Si no, solo se ve dentro del alcance de tus sensores. */
+  seen?: boolean;
+  /** «Se busca»: recompensa extra por su jefe (crece con el daño que te hace; se cobra con la destrucción total). */
+  wanted?: number;
+  /** Perdió una guerra entre bandas: débil hasta entonces. */
+  weakUntil?: number;
+  /** Se está instalando (señales): con pocas naves y sin defensas hasta entonces. */
+  foundingUntil?: number;
+  /** Un jefe de élite lo refuerza: naves que se irán con él. */
+  elite?: { eventId: number; ships: Record<string, number> };
 }
 
 export type MissionKind =
   | "ataque" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "puesto" | "terraformacion"
-  | "mineria" | "despliegue" | "transporte" | "comercio";
+  | "mineria" | "despliegue" | "transporte" | "comercio" | "escolta";
 
 /** Qué hace una flota minera si aparecen piratas. */
 export type MiningStance = "huir" | "combatir";
@@ -280,7 +298,9 @@ export type MissionTarget =
   | { type: "orbita"; planetId: string }
   | { type: "sistema"; coords: Coords }
   | { type: "cuerpo"; coords: Coords; body: string }
-  | { type: "estacion"; stationId: string };
+  | { type: "estacion"; stationId: string }
+  /** Un suceso del universo vivo: el punto de encuentro y, en una batalla, el bando al que ayudas. */
+  | { type: "suceso"; eventId: number; coords: Coords; side?: "a" | "b" };
 
 /** Órdenes de un convoy de comercio: qué vender y qué comprar al llegar. */
 export interface TradeOrders {
@@ -314,8 +334,10 @@ export interface Mission {
   /** Fase 4: oficial al mando, doctrina y munición cargada. */
   officerId?: number | null;
   doctrine?: Doctrine;
+  /** Munición especial que lleva, cargas por tipo (una por familia de armas; se gastan en la batalla). */
+  ammoLoads?: Record<string, number>;
+  /** Antiguo (hasta v15): un solo tipo de munición especial. Ahora `ammoLoads`. */
   ammo?: string;
-  /** Cargas de munición especial que lleva (se gastan en la batalla). */
   ammoLoaded?: number;
   /** Antiguo (v10): cargas de munición básica. Ahora `loaded`. */
   basicLoaded?: number;
@@ -338,6 +360,8 @@ export interface Mission {
   routeId?: number;
   /** Cuándo empezó el tramo de vuelta (si no, al llegar): para dibujar el viaje. */
   legStart?: number;
+  /** Dónde está la flota si ya no está en su destino (escoltó un convoy hasta otro sistema). */
+  pos?: Coords;
 }
 
 export interface Raid {
@@ -349,12 +373,14 @@ export interface Raid {
   ships: Record<string, number>;
   launchAt: number;
   arriveAt: number;
+  /** Parte de una gran incursión (suceso). */
+  grandId?: number;
 }
 
 export interface BattleReport {
   id: number;
   at: number;
-  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion" | "mineria" | "transporte" | "despliegue" | "comercio";
+  kind: "ataque" | "defensa" | "espionaje" | "reciclaje" | "exploracion" | "colonizacion" | "terraformacion" | "mineria" | "transporte" | "despliegue" | "comercio" | "escolta" | "suceso";
   title: string;
   /** Lado del jugador en la batalla. */
   playerSide?: "atacante" | "defensor";
@@ -380,11 +406,24 @@ export interface BattleReport {
   /** Texto del resultado (fundación fallida, terraformación terminada…). */
   note?: string;
   /** Munición que gastó la flota del jugador: disparos de cañón y cargas de cada tipo. */
-  ammoUsed?: { shots: number; basic: number; special: number; type?: string; lines?: Supplies; left?: Supplies; planetId?: string };
+  ammoUsed?: { shots: number; basic: number; special: number; type?: string; byType?: Record<string, number>; lines?: Supplies; left?: Supplies; planetId?: string };
   /** Minería: mena traída o perdida. */
   mined?: Resources;
   /** Raros traídos (minería) o bienes de un convoy. */
   goods?: Goods;
+  /** Botín de bienes rescatado de los restos y almacenes del enemigo (hélix, munición, materiales): lo que subió a bordo o al planeta. */
+  salvage?: Goods;
+  /** Todo lo que había entre los restos y almacenes (aunque no cupiera en las bodegas). */
+  salvageFound?: Goods;
+  /** Lo que el enemigo te robó (recursos y bienes del planeta o de la carga de la flota). */
+  stolen?: Partial<Record<ItemId, number>>;
+  /** Pago en bienes que recibiste (escolta de una cisterna: hélix). */
+  received?: Goods;
+  /** Nido o suceso del informe (historial de cada nido). */
+  nestId?: string;
+  eventId?: number;
+  /** Batalla entre NPC que viste de lejos (no luchaste). */
+  npc?: boolean;
   /** Comercio: lo vendido y lo comprado (unidades), los créditos netos y la recompensa de contratos. */
   trade?: { sold: Partial<Record<ItemId, number>>; bought: Partial<Record<ItemId, number>>; credits: number; contracts: number };
   read: boolean;
@@ -434,7 +473,10 @@ export type GameEvent =
   | { at: number; type: "contrato_cumplido"; contractId: string; title: string; reward: number }
   | { at: number; type: "contrato_fallido"; contractId: string; title: string }
   | { at: number; type: "orden_completada"; orderId: number; item: ItemId; side: "compra" | "venta"; qty: number }
-  | { at: number; type: "creditos_agotados" };
+  | { at: number; type: "creditos_agotados" }
+  | { at: number; type: "suceso_nuevo"; eventId: number; title: string }
+  | { at: number; type: "suceso_fin"; eventId: number; title: string; outcome: string }
+  | { at: number; type: "rescate"; name: string };
 
 /** Una orden de compra o de venta a precio fijo en el mercado de la región de un puerto. */
 export interface MarketOrder {
@@ -534,6 +576,8 @@ export interface GameState {
   market: MarketState;
   contracts: Contract[];
   routes: Route[];
+  /** Universo vivo: sucesos, mundos NPC y oficiales cautivos. */
+  world: WorldState;
   /** Formaciones de flota (las de serie, editables, y las del jugador). Sin dato: las de serie. */
   formations?: Formation[];
   /**
@@ -557,6 +601,12 @@ export interface NewGameOptions {
   nowMs: number;
   /** Solo para pruebas y simuladores; por defecto, UNIVERSE_SPEED. */
   speed?: GameSpeed;
+  /**
+   * Universo vivo (sucesos y mundos NPC que actúan solos). Por defecto, encendido
+   * en la partida real y apagado en las de prueba (las que fijan `speed`), para
+   * que las pruebas de otras reglas no dependan de lo que pase alrededor.
+   */
+  livingWorld?: boolean;
   playerName?: string;
   planetName?: string;
 }
@@ -616,6 +666,7 @@ export function createGame(opts: NewGameOptions): GameState {
     market: { impact: {}, orders: [], lastTick: opts.nowMs },
     contracts: [],
     routes: [],
+    world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
   };
 }
 

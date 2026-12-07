@@ -11,6 +11,7 @@ import { FACILITIES } from "../data/production";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
 import { rollMoonSize } from "./colonies";
+import { createWorld } from "../data/worldgen";
 import { SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 import { PIRATES, PIRATE_NAMES } from "../data/pirates";
 import { createRng } from "../rng";
@@ -305,6 +306,15 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 14, planets, missions };
   },
+  // v14 → v15 (universo vivo): sucesos, mundos NPC y cautivos. Los nidos que ya
+  // conocías siguen a la vista (la niebla de guerra solo tapa los nuevos).
+  14: (raw) => {
+    const planets = raw.planets as Raw[];
+    const home = ((planets.find((p) => (p.kind ?? "planeta") === "planeta") ?? planets[0]) as Raw).coords as Coords;
+    const nests = ((raw.nests as Raw[]) ?? []).map((n) => ({ ...n, seen: true }));
+    const world = createWorld(raw.seed as number, home, raw.now as number, (raw.speed as number) ?? UNIVERSE_SPEED);
+    return { ...raw, schemaVersion: 15, nests, world };
+  },
 };
 
 export function serialize(state: GameState): string {
@@ -323,6 +333,8 @@ export function deserialize(json: string): GameState {
     v = raw.schemaVersion as number;
   }
   if (!Array.isArray(raw.planets) || typeof raw.now !== "number") throw new Error("Partida no válida");
+  // Edificios nuevos dentro de la misma versión: empiezan a nivel 0.
+  for (const p of raw.planets as Raw[]) p.buildings = { ...emptyBuildings(), ...(p.buildings as Raw) };
   return raw as unknown as GameState;
 }
 

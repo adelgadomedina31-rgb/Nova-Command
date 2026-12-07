@@ -47,7 +47,8 @@ export type TechId =
   // Fase 5: economía profunda.
   | "comercio"
   | "refinado"
-  | "reprocesado";
+  | "reprocesado"
+  | "catalisis_helix";
 
 export type TechBranch =
   | "Industria"
@@ -310,13 +311,19 @@ Object.assign(TECHS, {
     id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { quimica: 2 },
-    effect: "Nivel 1: Refinería (aleaciones). Nivel 2: componentes electrónicos. Nivel 3: combustible de salto. +10 % de producción de la refinería por nivel.",
+    effect: "Nivel 1: Refinería (aleaciones y hélix del tanque). Nivel 2: componentes electrónicos. +10 % de producción de la refinería por nivel.",
   }),
   reprocesado: t({
     id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
     baseCost: { ferrita: 1500, silicio: 1500, helio3: 500 }, costGrowth: 2, lab: 2,
     requires: { refinado: 1 },
     effect: "Reprocesar naves y defensas en la refinería devuelve el 50 % de su coste, +5 % por nivel (como mucho, el 80 %).",
+  }),
+  catalisis_helix: t({
+    id: "catalisis_helix", name: "Catálisis de hélix", branch: "Química y energía",
+    baseCost: { ferrita: 800, silicio: 1600, helio3: 1200 }, costGrowth: 1.8, lab: 2,
+    requires: { quimica: 3 },
+    effect: "Cada nivel: la Planta de hélix gasta 0,05 menos de helio-3 por unidad (de 1,25 hasta 1) y refina un 10 % más deprisa.",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 

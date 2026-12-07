@@ -60,6 +60,13 @@ export function ownerOf(state: GameState, c: Coords, bodyId: string): Planet | u
   return state.planets.find((p) => p.coords.galaxy === c.galaxy && p.coords.system === c.system && p.body === bodyId);
 }
 
+/** Un mundo NPC ocupa ese planeta (y sus lunas): no se puede colonizar. */
+function npcOwner(state: GameState, c: Coords, position: number, kind: string): string | null {
+  if (kind === "asteroide") return null;
+  const w = state.world?.worlds.find((x) => x.coords.galaxy === c.galaxy && x.coords.system === c.system && x.coords.position === position);
+  return w ? `Es de ${w.group} (${w.name}): los mundos independientes no se colonizan` : null;
+}
+
 export function habitability(state: GameState, c: Coords, body: Body): number {
   return state.terraform[bodyKey(c.galaxy, c.system, body.id)] ?? body.habitability;
 }
@@ -77,6 +84,8 @@ export function colonyCheck(state: GameState, c: Coords, bodyId: string): Settle
   if (!body) return { ok: false, reason: "Ese cuerpo no existe" };
   if (body.kind !== "planeta") return { ok: false, reason: "Solo se colonizan planetas; lunas y asteroides admiten puestos avanzados" };
   if (ownerOf(state, c, bodyId)) return { ok: false, reason: "Ya es tuyo" };
+  const npc = npcOwner(state, c, body.position, body.kind);
+  if (npc) return { ok: false, reason: npc };
   const t = PLANET_TYPES[body.type as PlanetType];
   const tech = state.research.terraformacion ?? 0;
   const hab = habitability(state, c, body);
@@ -95,6 +104,8 @@ export function outpostCheck(state: GameState, c: Coords, bodyId: string): Settl
   const body = findBody(sys, bodyId);
   if (!body) return { ok: false, reason: "Ese cuerpo no existe" };
   if (ownerOf(state, c, bodyId)) return { ok: false, reason: "Ya es tuyo" };
+  const npc = npcOwner(state, c, body.position, body.kind);
+  if (npc) return { ok: false, reason: npc };
   if (body.kind === "luna") {
     // Las lunas de tus planetas forman parte de la colonia.
     const parentOwned = !!ownerOf(state, c, body.parent!);

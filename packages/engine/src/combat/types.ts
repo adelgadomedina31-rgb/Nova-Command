@@ -12,8 +12,12 @@ export interface ShipGroupInput {
   classId: string;
   count: number;
   pilots: SkillLevel;
-  /** Munición elegida para armas cinéticas (por defecto "estandar"). */
-  ammo?: string;
+  /**
+   * Munición especial elegida (por defecto "estandar"). Con una lista, cada
+   * arma usa la de su familia (p. ej. perforante en los cañones y célula
+   * infrarroja en los láseres).
+   */
+  ammo?: string | string[];
   /** Casco inicial en fracción 0..1 (naves que ya llegan dañadas). */
   hullFraction?: number;
 }
@@ -27,8 +31,11 @@ export interface FleetInput {
   efficiency?: number;
   /** Munición básica a bordo por línea. Sin dato: sin límite (piratas, simulaciones). */
   supply?: Partial<Supplies>;
-  /** Cargas de la munición especial de los grupos. Sin dato: sin límite. */
-  specialCharges?: number;
+  /**
+   * Cargas de la munición especial de los grupos: un número (bolsa común) o
+   * cargas por tipo de munición. Sin dato: sin límite.
+   */
+  specialCharges?: number | Record<string, number>;
   /**
    * Capa de la defensa (asedio a un planeta o una base): 0 la flota defensora,
    * 1 la reserva, 2 la órbita (minas, escudos y defensas orbitales), 3 la
@@ -137,7 +144,7 @@ export interface SideResult {
   supplyUsed?: Supplies;
   specialUsed?: number;
   /** Lo mismo por flota (en el orden de la entrada). */
-  fleetUsed?: { supply: Supplies; special: number }[];
+  fleetUsed?: { supply: Supplies; special: number; byType?: Record<string, number> }[];
   /** Ráfagas que gastan munición, por familia. */
   ammoShots?: Partial<Record<WeaponFamily, number>>;
   /** Fuego por familia de armas. */
@@ -150,6 +157,8 @@ export interface SideResult {
   /** Misiles y torpedos enemigos que derribó su defensa de punto (y cuántos le lanzaron). */
   intercepted?: number;
   missilesFaced?: number;
+  /** Ráfagas de armas caras que no se dispararon por falta de un blanco al que pudieran acertar. */
+  heldFire?: number;
   /** Subsistemas dañados en sus naves grandes, por clase. */
   subsystems?: Record<string, { motores: number; armas: number; escudos: number }>;
   /** Lo que repararon sus naves de reparación en toda la batalla. */
@@ -166,4 +175,6 @@ export interface BattleResult {
   atacante: SideResult;
   defensor: SideResult;
   debris: { ferrita: number; silicio: number };
+  /** Nombre de cada bando (para batallas entre NPC, donde no hay "tus fuerzas"). */
+  names?: { atacante: string; defensor: string };
 }

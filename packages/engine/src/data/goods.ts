@@ -90,7 +90,7 @@ export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> =
 /** Extractor de recursos raros: unidades por hora a x1 del nivel 1 (P = factor · N · 1,1^N · peso). */
 export const RARE_FACTOR = 1.5;
 
-export type RecipeId = "aleaciones" | "componentes";
+export type RecipeId = "aleaciones" | "componentes" | "helix";
 
 export interface Recipe {
   id: RecipeId;
@@ -111,11 +111,24 @@ export const RECIPES: Record<RecipeId, Recipe> = {
     id: "componentes", inputs: { silicio: 4, iridio: 0.25 }, rate: 12, tech: { refinado: 2, electronica: 3 },
     description: "4 de silicio y un cuarto de iridio por componente.",
   },
+  helix: {
+    id: "helix", inputs: { helio3: 1.5 }, rate: 14, tech: { refinado: 1 },
+    description: "1,5 de helio-3 guardado por unidad de hélix. Rinde menos que la Planta de hélix, pero tira de las reservas del tanque y no del extractor.",
+  },
 };
 export const RECIPE_IDS = Object.keys(RECIPES) as RecipeId[];
 
 /** Planta de hélix: helio-3 que consume por hora a x1 (factor · N · 1,1^N) y cuánto helio-3 lleva cada unidad de hélix. */
-export const HELIX = { factor: 12, ratio: 1.25 };
+export const HELIX = { factor: 16, ratio: 1.25, minRatio: 1, catalysisRatio: 0.05, catalysisRate: 0.1 };
+
+/**
+ * Almacén de bienes: raros y refinados (aleaciones, componentes) tienen tope por
+ * tipo. Sin almacén caben `base`; cada nivel suma como los almacenes de recursos
+ * (una quinta parte). Con el tope lleno, el extractor de raros y la refinería
+ * se paran para ese bien. Lo que llega en una flota se guarda aunque se pase.
+ */
+export const STORED_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "aleaciones", "componentes"];
+export const GOODS_STORE = { base: 2000, share: 0.2 };
 
 /**
  * Baterías. Cada una guarda `energy` de energía (unidades por hora de juego) y

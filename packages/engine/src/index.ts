@@ -27,3 +27,6 @@ export * from "./ai/economyBot";
 export * from "./ai/militaryBot";
 export * from "./data/formations";
 export * from "./game/intel";
+export * from "./data/world";
+export * from "./data/worldgen";
+export * from "./game/world";

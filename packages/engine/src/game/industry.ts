@@ -6,7 +6,7 @@ import { BUILDINGS, type ResourceId } from "../data/buildings";
 import { GOODS, MUNITION_LINE, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
 import { TECH_BONUS, TECHS, type TechId } from "../data/research";
 import { population, type GameState, type Planet } from "./state";
-import { advance } from "./economy";
+import { advance, goodsCapacity } from "./economy";
 import { depotOf, storeSupply } from "./army";
 
 const HOUR = 3_600_000;
@@ -85,11 +85,16 @@ export function refineryRate(state: GameState, p: Planet, energyRatio: number): 
 export function industryStep(state: GameState, p: Planet, energyRatio: number, dtMs: number) {
   const h = dtMs / HOUR;
   if (h <= 0) return;
-  for (const [g, rate] of Object.entries(rareRates(state, p, energyRatio)) as [GoodId, number][]) addStock(p, g, rate * h);
+  // Con el tope del Almacén de bienes lleno, ese bien deja de producirse.
+  const room = (g: GoodId) => Math.max(0, goodsCapacity(p, g) - (p.goods?.[g] ?? 0));
+  for (const [g, rate] of Object.entries(rareRates(state, p, energyRatio)) as [GoodId, number][]) {
+    const n = Math.min(rate * h, room(g));
+    if (n > 0) addStock(p, g, n);
+  }
   const rate = refineryRate(state, p, energyRatio);
   if (rate <= 0) return;
   const recipe = RECIPES[p.refinery!];
-  let out = rate * h;
+  let out = Math.min(rate * h, room(recipe.id));
   for (const [item, need] of Object.entries(recipe.inputs) as [ItemId, number][]) out = Math.min(out, Math.max(0, stockOf(p, item)) / need);
   if (out <= 0) return;
   for (const [item, need] of Object.entries(recipe.inputs) as [ItemId, number][]) addStock(p, item, -out * need);

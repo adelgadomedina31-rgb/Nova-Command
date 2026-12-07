@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  magazineFree, unloadSpecial, reloadSpecial,
   AMMO_LOT, PILOT_RANKS, PRODUCTION_BY_ID, SCHEMA_VERSION, SHIP_CLASSES, VARIANTS, advance, ammoNeed, canProduce, classCount, courseCheck,
   createGame, crewOf, crewTrainingCheck, deserialize, enqueueCourse, enqueueCrewTraining, enqueueProduction, fleetLimits, fleetSpeed,
   officerExp, officerLimit, planMission, recallMission, recruitCheck, recruitOfficer, resolveBattle, sendMission, serialize,
@@ -177,17 +178,64 @@ describe("munición", () => {
     const m = sendMission(g, "p1", "ataque", target, { fragata: 4 }, T0, { ammo: "perforante", ammoCharges: 4 });
     if (!m.ok) throw new Error(m.reason);
     expect(p.ammo.perforante).toBe(6);
-    expect(m.value.ammoLoaded).toBe(4);
+    expect(m.value.ammoLoads).toEqual({ perforante: 4 });
     // La munición de a bordo sale con las naves.
     expect(m.value.loaded).toEqual(cap);
     expect(p.aboard).toEqual({ proyectil: 0, misil: 0, celda: 0 });
     recallMission(g, m.value.id, T0 + 1000);
     advance(g, T0 + 10 * HOUR);
-    expect(p.ammo.perforante).toBe(10);
+    // La especial vuelve a bordo, no al polvorín (eso es opcional).
+    expect(p.ammo.perforante).toBe(6);
+    expect(p.specialAboard?.perforante).toBe(4);
     expect(p.aboard).toEqual(cap);
+    // La siguiente salida usa primero la de a bordo.
+    const again = planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammoLoads: { perforante: 4 } });
+    if (!again.ok) throw new Error(again.reason);
+    expect(again.value.ammoRoom.perforante!.aboard).toBe(4);
+    // Descargarla al polvorín respeta su capacidad.
+    const free = magazineFree(p);
+    const un = unloadSpecial(g, "p1");
+    expect(un.ok).toBe(free > 0);
+    if (un.ok) expect(p.ammo.perforante).toBe(6 + Math.min(4, free));
+    // Y recargarla llena las armas que la usan, desde el polvorín.
+    const before = p.ammo.perforante!;
+    const re = reloadSpecial(g, "p1", "perforante");
+    if (!re.ok) throw new Error(re.reason);
+    expect(p.ammo.perforante).toBe(before - re.value);
+    expect(p.specialAboard?.perforante).toBeGreaterThan(0);
     // Sin cargas suficientes no se puede elegir.
     p.ammo.perforante = 1;
+    p.specialAboard = {};
     expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammo: "perforante", ammoCharges: 4 }).ok).toBe(false);
+  });
+
+  it("carga varias municiones especiales a la vez, una por tipo de arma, y cada arma usa la suya", () => {
+    const g = base();
+    const p = g.planets[0]!;
+    p.ships.destructor = 3;
+    p.ammo.perforante = 400;
+    p.ammo.infrarrojo = 400;
+    p.ammo.fragmentacion = 400;
+    p.ammoAuto = false;
+    expect(rearmFleet(g, "p1", 100).ok).toBe(true);
+    const target = { type: "nido" as const, nestId: g.nests[0]!.id };
+    // Dos del mismo tipo de arma (cañones) no pueden ir juntas.
+    const clash = planMission(g, "p1", "ataque", target, { destructor: 3 }, { ammoLoads: { perforante: 10, fragmentacion: 10 } });
+    expect(clash.ok).toBe(false);
+    const m = sendMission(g, "p1", "ataque", target, { destructor: 3 }, T0, { ammoLoads: { perforante: 120, infrarrojo: 90 } });
+    if (!m.ok) throw new Error(m.reason);
+    expect(m.value.ammoLoads).toEqual({ perforante: 120, infrarrojo: 90 });
+    expect(p.ammo.perforante).toBe(280);
+    expect(p.ammo.infrarrojo).toBe(310);
+    advance(g, T0 + 3 * 24 * HOUR);
+    const r = g.reports.find((x) => x.kind === "ataque" && x.ammoUsed);
+    expect(r?.ammoUsed?.byType?.perforante ?? 0).toBeGreaterThan(0);
+    expect(r?.ammoUsed?.byType?.infrarrojo ?? 0).toBeGreaterThan(0);
+    // Lo que no se gastó vuelve al polvorín.
+    if (!g.missions.some((x) => x.id === m.value.id)) {
+      expect(p.ammo.perforante).toBe(280);
+      expect(p.specialAboard?.perforante ?? 0).toBe(120 - r!.ammoUsed!.byType!.perforante!);
+    }
   });
 });
 

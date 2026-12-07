@@ -141,6 +141,21 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - **Armas**: "antiaérea" es un papel, no un arma. Las armas S siguen mejor (`SIZES[s].tracking`, `trackingOf`), las S de tiro directo son antiaéreas (`isAntiFighter`) y los cañones rotativos y láseres S hacen defensa de punto (`isPointDefense`). Familia `rotativo` en lugar de `antiaerea`. Cada variante lleva su propio armamento (`VARIANTS[].weapons`).
 - **Flota atracada** (`fleetdock.tsx`): resumen de fuerza y naves por tipo y clase.
 
+## Universo vivo (save v15)
+
+- **Estado**: `GameState.world` (`data/world.ts`): sucesos (`WorldEvent`), mundos NPC (`NpcWorld`, agrupados en `NPC_GROUPS`, sin reputación ni diplomacia), oficiales capturados (`captives`). Se crea con `createWorld` (`data/worldgen.ts`).
+- **Motor** (`game/world.ts`): `worldNextEvent`/`processWorldAt` dentro de `advance`, todo con semilla, así que corre igual sin conexión. Cada ~6 h de juego puede nacer un suceso (máx. 10 activos; los hostiles no salen los 3 primeros días de juego; la gran incursión no antes de 60). Tipos: convoyes mercantes, botín pirata, patrullas de la Vanguardia, mineros, mercader ambulante, colonos, reparación en el dique lunar, batallas cercanas, guerras entre bandas, pecios, bloqueo del mercado, señales de nido nuevo, jefe de élite, gran incursión.
+- **Misiones**: objetivo `{ type: "suceso", eventId, side }` y misión nueva `escolta`. `eventRoles` dice qué papeles hay y hasta cuándo; `eventMissionArrives` une la flota al suceso. Las batallas solo de NPC se guardan en el suceso, no en Informes.
+- **Piratas**: niebla de guerra (`PirateNest.seen`, `sensorRange`, señales), carteles «Se busca» (`wanted`), élite, rescate de oficiales, emboscadas a transportes y despliegues según la seguridad de la zona, y patrullas que salen al paso de las incursiones en zonas seguras.
+- `NewGameOptions.livingWorld`: activo por defecto en el juego; en las pruebas (con `speed`) va apagado salvo que se pida.
+- **Web**: `universe.tsx` (Piratas, Sucesos, Mundos vecinos, tráfico NPC en Movimientos); el grupo «Universo» del menú; marcadores y rutas NPC en el mapa de la Galaxia.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.
+
+### Hélix, almacén de bienes y botín detallado (save v15)
+
+- **Fuentes de hélix**: Planta de hélix (`HELIX.factor` 16) con `Planet.helixFromStock` para refinar también el helio-3 del tanque (gasto neto negativo en `perHour.helio3`; `advance` programa el suceso de tanque vacío); investigación `catalisis_helix` (`helixRatio`, `helixPlantCap`); receta `helix` en la Refinería (1,5 helio-3); minería en gigantes gaseosos (`MINING.mixGas`); convoyes cisterna (`TANKER`, `WorldEvent.tanker`, `rewardGoods` pagado en el planeta de la escolta); el mercader suele traer hélix.
+- **Almacén de bienes** (`almacen_bienes`): tope por bien para `STORED_GOODS` (`goodsCapacity`); `industryStep` deja de producir con el tope lleno. Lo que llega en flotas se guarda aunque se pase. `deserialize` rellena con 0 los edificios nuevos.
+- **Informes**: `salvage` (lo que subió), `salvageFound` (todo lo que había), `stolen` (recursos y bienes que te robaron), `received` (pago en bienes). Un saqueo pirata también se lleva hélix, baterías y bienes (`RAID_GOODS`); al rechazar una incursión se recupera lo de los restos en el planeta.

@@ -32,11 +32,12 @@ const KIND_ICON: Record<MissionKind, ReactNode> = {
   despliegue: sv(<path d="M4 12h13M13 7l5 5-5 5M20 4v16" />),
   transporte: sv(<><path d="M3 8l9-5 9 5v8l-9 5-9-5z" /><path d="M3 8l9 5 9-5M12 13v8" /></>),
   comercio: sv(<><circle cx="12" cy="12" r="8.5" /><path d="M14.8 9.2a3.2 3.2 0 1 0 0 5.6M8 11h5M8 13.5h5" /></>),
+  escolta: sv(<><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" /><path d="M9 12l2 2 4-4" /></>),
 };
 
 const KIND_CLASS: Record<MissionKind, string> = {
   ataque: "war", espionaje: "spy", reciclaje: "eco", exploracion: "spy", colonizacion: "civ", puesto: "civ", terraformacion: "civ",
-  mineria: "eco", despliegue: "war", transporte: "civ", comercio: "gold",
+  mineria: "eco", despliegue: "war", transporte: "civ", comercio: "gold", escolta: "war",
 };
 
 const ICON = {
@@ -52,6 +53,7 @@ const ICON = {
 function targetIcon(m: Mission): ReactNode {
   const t = m.target;
   if (t.type === "nido") return ICON.skull;
+  if (t.type === "suceso") return ICON.star;
   if (t.type === "estacion") return ICON.station;
   if (t.type === "sistema") return ICON.star;
   if (t.type === "cuerpo") return t.body.startsWith("a") ? ICON.rock : ICON.planet;
@@ -156,7 +158,8 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
         const fresh = rep && game.now - (m.legStart ?? m.arriveAt) < AFTERGLOW;
         const arriving = m.phase === "ida" && (m.kind === "ataque" || m.kind === "comercio") && m.arriveAt - game.now < 20_000;
         let event: "combate" | "mineria" | "terraformacion" | "comercio" | "llegando" | null = null;
-        if (m.phase === "orbita") event = m.kind === "mineria" ? "mineria" : "terraformacion";
+        const onEvent = m.target.type === "suceso";
+        if (m.phase === "orbita") event = onEvent ? null : m.kind === "mineria" ? "mineria" : "terraformacion";
         else if (fresh && rep?.battle) event = "combate";
         else if (fresh && rep?.trade) event = "comercio";
         else if (arriving && m.kind === "ataque") event = "llegando";
@@ -165,9 +168,11 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
             ? "De camino"
             : m.phase === "vuelta"
               ? `Volviendo${m.returnTo ? ` a ${name(m.returnTo)}` : ""}`
-              : m.kind === "mineria"
-                ? "Extrayendo"
-                : "En órbita, terraformando";
+              : onEvent
+                ? m.kind === "escolta" ? "Escoltando / de guardia" : "Esperando en el punto de encuentro"
+                : m.kind === "mineria"
+                  ? "Extrayendo"
+                  : "En órbita, terraformando";
         const target = targetName(game, m.target);
         return (
           <div key={m.id} className={`move ${KIND_CLASS[m.kind]}`}>
