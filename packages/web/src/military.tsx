@@ -920,8 +920,10 @@ function SalvageTable({ r }: { r: BattleReport }) {
 }
 
 /** Naves de la misión agrupadas por tipo (militar, transporte, minería…) y por clase de casco. */
-export function ShipPicker({ ids, available, sel, setSel }: {
+export function ShipPicker({ ids, available, sel, setSel, note }: {
   ids: string[]; available: Record<string, number>; sel: Record<string, string>; setSel: (s: Record<string, string>) => void;
+  /** Texto junto al nombre (por defecto «tienes N»). */
+  note?: (id: string) => string;
 }) {
   const groups = SHIP_CATS.map((c) => ({
     ...c,
@@ -949,7 +951,7 @@ export function ShipPicker({ ids, available, sel, setSel }: {
               <div key={id} className={`srow ${n > 0 ? "on" : ""}`}>
                 <HullChip id={id} />
                 {unitIcon(id) && <UnitIcon id={id} size={26} />}
-                <span className="sname">{shipName(id)}<span className="muted small"> · tienes {num(available[id]!)}</span></span>
+                <span className="sname">{shipName(id)}<span className="have-pill">{note ? note(id) : `${num(available[id]!)} disponibles`}</span></span>
                 <div className="stepper">
                   <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
                   <input type="number" min={0} max={available[id]} inputMode="numeric" value={sel[id] ?? "0"} onChange={(e) => setSel({ ...sel, [id]: e.target.value })} aria-label={shipName(id)} />

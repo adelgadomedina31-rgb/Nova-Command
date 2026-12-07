@@ -86,10 +86,10 @@ export function productionRequirements(p: Planet, unitId: string, research: Reco
   const d = PRODUCTION_BY_ID[unitId];
   if (!d) return [{ kind: "lugar", label: `Unidad desconocida: ${unitId}`, ok: false }];
   const lvl = p.buildings[d.facility] ?? 0;
-  const out: Requirement[] = [{ kind: "edificio", label: `${FACILITY_NAMES[d.facility]} ${d.level}`, ok: lvl >= d.level, have: lvl, need: d.level }];
+  const out: Requirement[] = [{ kind: "edificio", id: d.facility, label: `${FACILITY_NAMES[d.facility]} ${d.level}`, ok: lvl >= d.level, have: lvl, need: d.level }];
   for (const [t, n] of Object.entries(d.tech) as [TechId, number][]) {
     const have = research[t] ?? 0;
-    out.push({ kind: "tecnologia", label: `${TECHS[t].name} ${n}`, ok: have >= n, have, need: n });
+    out.push({ kind: "tecnologia", id: t, label: `${TECHS[t].name} ${n}`, ok: have >= n, have, need: n });
   }
   return out;
 }
@@ -485,15 +485,35 @@ export function fleetGroupsOf(state: GameState, planetId?: string): FleetGroup[]
 /** Misión en curso de una flota organizada (si ha salido). */
 export const groupMission = (state: GameState, groupId: number) => state.missions.find((m) => m.groupId === groupId);
 
-/** Naves de una flota organizada que están atracadas ahora (sanas y dañadas), y las que faltan. */
+/**
+ * Reparto de las naves atracadas entre las flotas del asentamiento que están
+ * en casa: cada nave pertenece a una sola flota. Se reparte en el orden de las
+ * flotas; si faltan naves (perdidas o enviadas sueltas), las últimas se quedan cortas.
+ */
+export function fleetAllocation(state: GameState, planetId: string): Record<number, Record<string, number>> {
+  const p = state.planets.find((x) => x.id === planetId);
+  const left = p ? dockedShips(p) : {};
+  const out: Record<number, Record<string, number>> = {};
+  for (const g of fleetGroupsOf(state, planetId)) {
+    if (groupMission(state, g.id)) continue;
+    const mine: Record<string, number> = {};
+    for (const [id, n] of Object.entries(g.ships)) {
+      const k = Math.min(n, left[id] ?? 0);
+      if (k > 0) { mine[id] = k; left[id]! -= k; }
+    }
+    out[g.id] = mine;
+  }
+  return out;
+}
+
+/** Naves de una flota organizada que están atracadas y son suyas ahora (sanas y dañadas), y las que faltan. */
 export function groupReady(state: GameState, g: FleetGroup): { ships: Record<string, number>; missing: Record<string, number> } {
-  const p = state.planets.find((x) => x.id === g.planetId);
+  const mine = fleetAllocation(state, g.planetId)[g.id] ?? {};
   const ships: Record<string, number> = {};
   const missing: Record<string, number> = {};
   for (const [id, n] of Object.entries(g.ships)) {
     if (n <= 0) continue;
-    const have = p ? (p.ships[id] ?? 0) + p.damaged.filter((d) => d.id === id).length : 0;
-    const k = Math.min(n, have);
+    const k = mine[id] ?? 0;
     if (k > 0) ships[id] = k;
     if (n > k) missing[id] = n - k;
   }
@@ -525,6 +545,63 @@ export function saveFleetGroup(state: GameState, g: Omit<FleetGroup, "id"> & { i
   if (i >= 0) list[i] = clean;
   else list.push(clean);
   return { ok: true, value: clean };
+}
+
+/** Naves atracadas del asentamiento (sanas y dañadas, sin contar las fijas). */
+export function dockedShips(p: Planet): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(p.ships)) if (n > 0 && !SHIP_CLASSES[id]?.immobile) out[id] = n;
+  for (const d of p.damaged) if (!SHIP_CLASSES[d.id]?.immobile) out[d.id] = (out[d.id] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * Naves atracadas que no están asignadas a ninguna flota organizada. Una nave
+ * pertenece a una sola flota: las flotas que están fuera no retienen nada aquí.
+ * `except` deja fuera del cálculo las flotas indicadas (las que se están editando).
+ */
+export function unassignedShips(state: GameState, planetId: string, except: number[] = []): Record<string, number> {
+  const p = state.planets.find((x) => x.id === planetId);
+  if (!p) return {};
+  const free = dockedShips(p);
+  for (const [gid, ships] of Object.entries(fleetAllocation(state, planetId))) {
+    if (except.includes(Number(gid))) continue;
+    for (const [id, n] of Object.entries(ships)) free[id] = (free[id] ?? 0) - n;
+  }
+  for (const id of Object.keys(free)) if (!(free[id]! > 0)) delete free[id];
+  return free;
+}
+
+/**
+ * Guarda de una vez el reparto de naves entre varias flotas del mismo
+ * asentamiento: la que se crea o edita y las que ceden o liberan naves. Una
+ * flota que se queda sin naves se disuelve. Todo o nada.
+ */
+export function saveFleetGroups(state: GameState, planetId: string, groups: (Omit<FleetGroup, "id"> & { id?: number })[]): FleetCheck<FleetGroup[]> {
+  const p = state.planets.find((x) => x.id === planetId);
+  if (!p) return { ok: false, reason: "Ese asentamiento no existe" };
+  const ids = groups.map((g) => g.id).filter((x): x is number => x != null);
+  if (ids.some((id) => groupMission(state, id))) return { ok: false, reason: "Una flota que está fuera no se puede repartir hasta que vuelva" };
+  const free = unassignedShips(state, planetId, ids);
+  const want: Record<string, number> = {};
+  for (const g of groups) for (const [id, n] of Object.entries(g.ships)) if (n > 0) want[id] = (want[id] ?? 0) + Math.floor(n);
+  for (const [id, n] of Object.entries(want)) {
+    if (n > (free[id] ?? 0)) return { ok: false, reason: `No hay tantas naves ${SHIP_CLASSES[id]?.name ?? id} sin flota: ${free[id] ?? 0} libres` };
+  }
+  const trial = structuredClone(state);
+  const saved: FleetGroup[] = [];
+  for (const g of groups) {
+    if (count(g.ships) === 0) {
+      if (g.id != null) deleteFleetGroup(trial, g.id);
+      continue;
+    }
+    const r = saveFleetGroup(trial, { ...g, planetId });
+    if (!r.ok) return { ok: false, reason: `${g.name.trim() || "Flota"}: ${r.reason}` };
+    saved.push(r.value);
+  }
+  state.fleetGroups = trial.fleetGroups;
+  state.nextId = trial.nextId;
+  return { ok: true, value: saved };
 }
 
 export function deleteFleetGroup(state: GameState, id: number): boolean {

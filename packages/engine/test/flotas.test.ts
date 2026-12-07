@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advance, createGame, deleteFleetGroup, fleetGroupsOf, fleetLimits, fleetPositions, groupReady, missionSlots, planMission, resolveBattle,
-  saveFleetGroup, sendFleets, sendMission, slotRole, type GameState,
+  saveFleetGroup, saveFleetGroups, sendFleets, unassignedShips, sendMission, slotRole, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -96,6 +96,32 @@ describe("flotas organizadas", () => {
     expect(saveFleetGroup(g, { planetId: "p1", name: "Sin insignia", flagship: "acorazado", ships: { fragata: 1 } }).ok).toBe(false);
     expect(saveFleetGroup(g, { planetId: "p1", name: "martillo", ships: { fragata: 1 } }).ok).toBe(false);
     expect(deleteFleetGroup(g, r.value.id)).toBe(true);
+  });
+
+  it("cada nave pertenece a una sola flota: el reparto mueve naves entre flotas y libera las sobrantes", () => {
+    const g = fleetGame();
+    const p = g.planets[0]!;
+    p.ships.fragata = 10;
+    p.ships.crucero = 1;
+    const a = saveFleetGroups(g, "p1", [{ planetId: "p1", name: "Alfa", flagship: "crucero", ships: { fragata: 6, crucero: 1 } }]);
+    expect(a.ok).toBe(true);
+    if (!a.ok) return;
+    const alfa = a.value[0]!;
+    expect(unassignedShips(g, "p1")).toEqual({ fragata: 4 });
+    // No se pueden coger más naves de las que quedan sin flota.
+    expect(saveFleetGroups(g, "p1", [{ planetId: "p1", name: "Beta", ships: { fragata: 5 } }]).ok).toBe(false);
+    // Beta se lleva 2 de Alfa más las 4 libres; Alfa libera el crucero.
+    const b = saveFleetGroups(g, "p1", [
+      { planetId: "p1", name: "Beta", ships: { fragata: 6 } },
+      { ...alfa, ships: { fragata: 4 }, flagship: undefined },
+    ]);
+    expect(b.ok).toBe(true);
+    expect(fleetGroupsOf(g, "p1").map((x) => [x.name, x.ships])).toEqual([["Alfa", { fragata: 4 }], ["Beta", { fragata: 6 }]]);
+    expect(unassignedShips(g, "p1")).toEqual({ crucero: 1 });
+    // Una flota que se queda sin naves se disuelve.
+    const beta = fleetGroupsOf(g, "p1")[1]!;
+    expect(saveFleetGroups(g, "p1", [{ ...beta, ships: { fragata: 10 } }, { ...alfa, ships: {} }]).ok).toBe(true);
+    expect(fleetGroupsOf(g, "p1").map((x) => x.name)).toEqual(["Beta"]);
   });
 
   it("varias flotas atacan juntas el mismo nido: llegan a la vez y combaten en la misma batalla", () => {

@@ -6,18 +6,26 @@
 import { useState } from "react";
 import {
   FAMILIES, FLAGSHIP_BONUS, SHIP_CLASSES, SLOT_PROFILES, SLOT_ROLES, SLOT_ROLE_NAMES, VERDICT_TEXT, deleteFleetGroup, fleetBrief, fleetGroupsOf, fleetLimits,
-  fleetPositions, flagshipBonus, groupMission, groupReady, hullClassOf, missionProfile, missionSlots, saveFleetGroup, slotRole,
+  fleetPositions, flagshipBonus, groupMission, groupReady, hullClassOf, missionProfile, missionSlots, saveFleetGroups, slotRole, unassignedShips, fleetAllocation,
   MISSION_NAMES, targetName,
   type Doctrine, type FleetGroup, type GameState, type MissionKind, type Planet, type ScanAdvice, type SlotRole, type WeaponFamily,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { duration, num } from "./format";
-import { HullChip } from "./production";
+import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory } from "./production";
 import { UnitIcon, unitIcon } from "./res";
 import { unitName } from "./army";
 import { FAMILY_COLOR } from "./ammo-ui";
 import { DOCTRINE_TEXT, ShipPicker } from "./military";
 import { FormationPicker, slotsOf } from "./formations";
+
+/** Orden de las naves en todas las listas de flotas: por tipo (militar, transporte…) y luego por clase S → XL. */
+const CAT_ORDER = Object.fromEntries(SHIP_CATS.map((c, i) => [c.id, i]));
+export function sortShipIds(ids: string[]): string[] {
+  const cat = (id: string) => CAT_ORDER[shipCategory(SHIP_CLASSES[id]?.variantOf ?? id)] ?? 9;
+  const cls = (id: string) => (SHIP_CLASSES[id] ? CLASS_ORDER[hullClassOf(SHIP_CLASSES[id]!)] : 9);
+  return [...ids].sort((a, b) => cat(a) - cat(b) || cls(a) - cls(b) || unitName(a).localeCompare(unitName(b)));
+}
 
 const ROLE_ICON: Record<SlotRole, string> = { militar: "⚔", logistico: "⛽", transporte: "📦", minero: "⛏" };
 
@@ -180,8 +188,7 @@ export function ForceCard({ ships, enemy, title, flagship, name }: { ships: Reco
 
 /** Naves de una flota, en fichas pequeñas. */
 export function ShipChips({ ships, flagship }: { ships: Record<string, number>; flagship?: string }) {
-  const rows = Object.entries(ships).filter(([, n]) => n > 0)
-    .sort((a, b) => "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[b[0]]!)) - "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[a[0]]!)));
+  const rows = sortShipIds(Object.keys(ships).filter((id) => ships[id]! > 0)).map((id) => [id, ships[id]!] as const);
   return (
     <div className="ship-chips">
       {rows.map(([id, n]) => (
@@ -206,6 +213,7 @@ export function FleetGroupsPanel({ game, planet, act }: { game: GameState; plane
         <div>
           <div className="lbl">Flotas organizadas de {planet.name}</div>
           <div className="small muted">Dales nombre y nave insignia y mándalas de un toque, solas o varias a la vez. Flotas de combate fuera: {out} / {lim.attackMissions}.</div>
+          {groups.length > 0 && <div className="small">Naves sin flota aquí: <b className="mono">{num(Object.values(unassignedShips(game, planet.id)).reduce((a, n) => a + n, 0))}</b></div>}
         </div>
         <button className="btn small pri" onClick={() => setEdit("nueva")}>+ Nueva flota</button>
       </div>
@@ -247,22 +255,78 @@ export function FleetGroupsPanel({ game, planet, act }: { game: GameState; plane
   );
 }
 
-/** Editor de una flota organizada. */
+type Ships = Record<string, number>;
+const total = (r: Ships) => Object.values(r).reduce((a, n) => a + n, 0);
+const same = (a: Ships, b: Ships) => Object.keys({ ...a, ...b }).every((k) => (a[k] ?? 0) === (b[k] ?? 0));
+
+/**
+ * Editor de una flota organizada con el reparto de naves del asentamiento:
+ * a la izquierda las naves sin flota, debajo las demás flotas (se abren aquí
+ * mismo para pasar naves a esta o liberarlas). Se guarda todo de una vez.
+ */
 export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: GameState; planet: Planet; act: Act; group?: FleetGroup; onClose: () => void }) {
-  const available: Record<string, number> = {};
-  for (const [id, n] of Object.entries(planet.ships)) if (n > 0 && !SHIP_CLASSES[id]?.immobile) available[id] = n;
-  for (const d of planet.damaged) available[d.id] = (available[d.id] ?? 0) + 1;
-  for (const [id, n] of Object.entries(group?.ships ?? {})) available[id] = Math.max(available[id] ?? 0, n);
-  const [name, setName] = useState(group?.name ?? `${fleetGroupsOf(game, planet.id).length + 1}ª Flota`);
-  const [sel, setSel] = useState<Record<string, number>>(() => ({ ...(group?.ships ?? {}) }));
+  const all = fleetGroupsOf(game, planet.id);
+  const others = all.filter((g) => g.id !== group?.id);
+  const editable = others.filter((g) => !groupMission(game, g.id));
+  const [name, setName] = useState(group?.name ?? `${all.length + 1}ª Flota`);
+  // Cada flota empieza con las naves que de verdad son suyas ahora (sin solaparse con otras).
+  const [alloc] = useState(() => fleetAllocation(game, planet.id));
+  const [sel, setSel] = useState<Ships>(() => ({ ...(group ? alloc[group.id] ?? {} : {}) }));
+  const [drafts, setDrafts] = useState<Record<number, Ships>>(() => Object.fromEntries(editable.map((g) => [g.id, { ...(alloc[g.id] ?? {}) }])));
+  const [open, setOpen] = useState<number | null>(null);
   const [flagship, setFlagship] = useState<string>(group?.flagship ?? "");
   const [doctrine, setDoctrine] = useState<Doctrine>(group?.doctrine ?? "asalto");
   const [formation, setFormation] = useState(group?.formation ?? "linea_cerrada");
   const [err, setErr] = useState("");
-  const ids = Object.keys(available);
+  // Naves sin flota = atracadas − las de las demás flotas (con los cambios hechos aquí) − las de esta.
+  const base = unassignedShips(game, planet.id, [...(group ? [group.id] : []), ...editable.map((g) => g.id)]);
+  const pool: Ships = { ...base };
+  for (const d of Object.values(drafts)) for (const [id, n] of Object.entries(d)) pool[id] = (pool[id] ?? 0) - n;
+  for (const [id, n] of Object.entries(sel)) pool[id] = (pool[id] ?? 0) - n;
+  const free = (id: string) => Math.max(0, pool[id] ?? 0);
+  const ids = sortShipIds(Object.keys({ ...pool, ...sel }).filter((id) => free(id) + (sel[id] ?? 0) > 0));
+  const avail: Ships = Object.fromEntries(ids.map((id) => [id, free(id) + (sel[id] ?? 0)]));
   const chosen = Object.fromEntries(Object.entries(sel).filter(([, n]) => n > 0));
   const flagOptions = Object.keys(chosen).filter((id) => slotRole(id));
   const flag = flagOptions.includes(flagship) ? flagship : "";
+  const thisName = name.trim() || "esta flota";
+  const changed = editable.filter((g) => !same(drafts[g.id]!, g.ships));
+
+  const move = (gid: number, id: string, k: number, toThis: boolean) => {
+    const d = drafts[gid]!;
+    const n = Math.max(0, Math.min(d[id] ?? 0, k));
+    if (!n) return;
+    setDrafts({ ...drafts, [gid]: { ...d, [id]: (d[id] ?? 0) - n } });
+    if (toThis) setSel({ ...sel, [id]: (sel[id] ?? 0) + n });
+  };
+  const moveAll = (gid: number, toThis: boolean) => {
+    const d = drafts[gid]!;
+    setDrafts({ ...drafts, [gid]: {} });
+    if (toThis) {
+      const next = { ...sel };
+      for (const [id, n] of Object.entries(d)) if (n > 0) next[id] = (next[id] ?? 0) + n;
+      setSel(next);
+    }
+  };
+  const save = () => {
+    if (total(chosen) === 0 && !group) return setErr("Elige al menos una nave para la nueva flota.");
+    const list = [
+      { id: group?.id, planetId: planet.id, name, flagship: flag || undefined, ships: chosen, doctrine, formation, officerId: group?.officerId },
+      ...changed.map((g) => {
+        const ships = Object.fromEntries(Object.entries(drafts[g.id]!).filter(([, n]) => n > 0));
+        return { ...g, ships, flagship: g.flagship && ships[g.flagship] ? g.flagship : undefined };
+      }),
+    ];
+    let reason = "";
+    act((x) => {
+      const r = saveFleetGroups(x, planet.id, list);
+      if (!r.ok) reason = r.reason;
+      return r.ok;
+    });
+    if (reason) setErr(reason);
+    else onClose();
+  };
+
   return (
     <div className="modal-scrim" onClick={onClose}>
       <section className="modal fg-editor" role="dialog" aria-modal="true" aria-label="Flota organizada" onClick={(e) => e.stopPropagation()}>
@@ -275,13 +339,61 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
         </div>
         <div className="fg-cols">
           <div className="fg-pick">
-            <div className="lbl">Naves</div>
-            {ids.length === 0 && <div className="small muted">No hay naves atracadas aquí.</div>}
-            <ShipPicker ids={ids} available={available}
-              sel={Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, String(v)]))}
-              setSel={(next) => setSel(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, Math.max(0, Math.min(available[k] ?? 0, Math.floor(Number(v)) || 0))])))} />
+            <div className="fg-step"><b>1</b> Naves sin flota <span className="muted small">· {num(Object.keys(pool).reduce((a, id) => a + free(id), 0))} libres · {num(total(chosen))} en {thisName}</span></div>
+            {ids.length === 0 ? (
+              <div className="fg-empty small">
+                {others.length > 0 ? "Todas las naves atracadas ya tienen flota. Abre una flota de abajo y pasa naves a esta o libéralas." : "No hay naves atracadas aquí."}
+              </div>
+            ) : (
+              <ShipPicker ids={ids} available={avail}
+                note={(id) => `${num(free(id))} sin flota${sel[id] ? ` · ${num(sel[id]!)} en esta` : ""}`}
+                sel={Object.fromEntries(Object.entries(sel).map(([k, v]) => [k, String(v)]))}
+                setSel={(next) => setSel(Object.fromEntries(Object.entries(next).map(([k, v]) => [k, Math.max(0, Math.min(avail[k] ?? 0, Math.floor(Number(v)) || 0))])))} />
+            )}
+            {others.length > 0 && (
+              <>
+                <div className="fg-step"><b>2</b> Tus otras flotas en {planet.name} <span className="muted small">· ábrelas para quitarles naves</span></div>
+                <div className="fg-others">
+                  {others.map((g) => {
+                    const away = groupMission(game, g.id);
+                    const d = drafts[g.id] ?? g.ships;
+                    const n = total(d);
+                    const diff = !away && !same(d, g.ships);
+                    const isOpen = open === g.id && !away;
+                    return (
+                      <div key={g.id} className={`fg-other ${isOpen ? "open" : ""} ${away ? "away" : ""}`}>
+                        <button className="fg-other-head" disabled={!!away} onClick={() => setOpen(isOpen ? null : g.id)} aria-expanded={isOpen}>
+                          <span className="fg-caret" aria-hidden>{away ? "·" : isOpen ? "▾" : "▸"}</span>
+                          <b>{g.name}</b>
+                          <span className="muted small">{num(n)} naves{g.flagship ? ` · ★ ${unitName(g.flagship)}` : ""}</span>
+                          {away ? <span className="fg-state away">Fuera · vuelve en {duration(away.returnAt - game.now)}</span>
+                            : n === 0 ? <span className="fg-state short">Se disolverá</span>
+                            : diff ? <span className="fg-state short">Cambiada</span> : null}
+                        </button>
+                        {isOpen && (
+                          <div className="fg-other-body">
+                            {n === 0 && <div className="small muted">Sin naves: al guardar, esta flota se disuelve.</div>}
+                            {sortShipIds(Object.keys(d).filter((id) => d[id]! > 0)).map((id) => (
+                              <MoveRow key={id} id={id} n={d[id]!} flag={id === g.flagship} target={thisName}
+                                onMove={(k) => move(g.id, id, k, true)} onFree={(k) => move(g.id, id, k, false)} />
+                            ))}
+                            {n > 0 && (
+                              <div className="row nomt">
+                                <button className="btn small" onClick={() => moveAll(g.id, true)}>Pasar todas a {thisName}</button>
+                                <button className="btn small ghost" onClick={() => moveAll(g.id, false)}>Liberar todas</button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
           <div className="fg-side">
+            <div className="fg-step"><b>{others.length > 0 ? 3 : 2}</b> Mando y órdenes</div>
             <label className="field">
               <span>Nave insignia</span>
               <select className="sel" value={flag} onChange={(e) => setFlagship(e.target.value)}>
@@ -296,7 +408,7 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
             <label className="field">
               <span>Doctrina por defecto</span>
               <select className="sel" value={doctrine} onChange={(e) => setDoctrine(e.target.value as Doctrine)}>
-                {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((d) => <option key={d} value={d}>{DOCTRINE_TEXT[d].name}</option>)}
+                {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((dd) => <option key={dd} value={dd}>{DOCTRINE_TEXT[dd].name}</option>)}
               </select>
             </label>
             <div className="field"><span>Formación por defecto</span>
@@ -309,21 +421,38 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
             <ForceCard ships={chosen} flagship={flag || undefined} name={name} />
           </div>
         </div>
-        {err && <div className="why small">{err}</div>}
-        <div className="row">
-          <button className="btn pri" onClick={() => {
-            let reason = "";
-            act((g) => {
-              const r = saveFleetGroup(g, { id: group?.id, planetId: planet.id, name, flagship: flag || undefined, ships: chosen, doctrine, formation });
-              if (!r.ok) reason = r.reason;
-              return r.ok;
-            });
-            if (reason) setErr(reason);
-            else onClose();
-          }}>{group ? "Guardar flota" : "Crear flota"}</button>
-          <span className="small muted">Las naves siguen atracadas: la flota es tu orden de batalla. Al enviarla salen las que estén aquí.</span>
+        <div className="fg-save">
+          {err && <div className="why small">{err}</div>}
+          <div className="row nomt">
+          <button className="btn pri" onClick={save}>{group ? "Guardar cambios" : "Crear flota"}</button>
+          <span className="small muted">
+            {changed.length > 0
+              ? `También se guardan los cambios en ${changed.map((g) => g.name).join(", ")}.`
+              : "Cada nave pertenece a una sola flota. Las naves siguen atracadas hasta que envías la flota."}
+          </span>
+          </div>
         </div>
       </section>
+    </div>
+  );
+}
+
+/** Una clase de nave dentro de otra flota: cuántas pasar a la flota que editas o dejar sin flota. */
+function MoveRow({ id, n, flag, target, onMove, onFree }: { id: string; n: number; flag: boolean; target: string; onMove: (k: number) => void; onFree: (k: number) => void }) {
+  const [k, setK] = useState(n);
+  const q = Math.max(1, Math.min(n, k));
+  return (
+    <div className="fg-move">
+      <HullChip id={id} />
+      {unitIcon(id) && <UnitIcon id={id} size={22} />}
+      <span className="sname">{flag && <span className="fg-star" title="Nave insignia">★ </span>}{unitName(id)} <b className="mono">×{num(n)}</b></span>
+      <div className="stepper">
+        <button className="btn small ghost" onClick={() => setK(q - 1)} aria-label="Menos">−</button>
+        <input type="number" min={1} max={n} inputMode="numeric" value={q} onChange={(e) => setK(Math.floor(Number(e.target.value)) || 1)} aria-label={`Cuántas ${unitName(id)}`} />
+        <button className="btn small ghost" onClick={() => setK(q + 1)} aria-label="Más">+</button>
+      </div>
+      <button className="btn small" onClick={() => onMove(q)} title={`Pasar ${q} a ${target}`}>→ A {target}</button>
+      <button className="btn small ghost" onClick={() => onFree(q)} title="Dejarlas sin flota">Liberar</button>
     </div>
   );
 }

@@ -10,7 +10,7 @@ import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
-import { CostLine, PctSlider, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, queueLabel, type Act, type GoToKind } from "./common";
 import { FleetView, RaidBanner, ReportsView } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
@@ -237,6 +237,27 @@ function Game(props: {
   const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem("nova-command/menu") === "plegado");
   const [navOpen, setNavOpen] = useState(false);
   const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
+  const [jump, setJump] = useState<Jump | null>(null);
+  // Centra en pantalla la tarjeta a la que lleva un requisito y la resalta un momento.
+  useEffect(() => {
+    if (!jump) return;
+    let tries = 0;
+    let timer = 0;
+    const find = () => {
+      const el = document.querySelector<HTMLElement>(`[data-goto="${jump.kind}:${jump.id}"]`);
+      if (!el) {
+        if (++tries < 20) timer = window.setTimeout(find, 50);
+        return;
+      }
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("goto-flash");
+      void el.offsetWidth;
+      el.classList.add("goto-flash");
+      timer = window.setTimeout(() => el.classList.remove("goto-flash"), 1900);
+    };
+    timer = window.setTimeout(find, 30);
+    return () => window.clearTimeout(timer);
+  }, [jump]);
   const [offline, setOffline] = useState(props.offline.length > 0 || props.away > 60_000 ? props.offline : null);
   const [toast, setToast] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(
@@ -306,6 +327,15 @@ function Game(props: {
     toReport: (id) => { setReportFocus(id); setTab("informes"); },
     toTab: (t) => setTab(t),
   };
+  const goTo = (kind: GoToKind, id: string) => {
+    if (kind === "tecnologia") {
+      // La investigación es de todo el imperio: desde una luna o un puesto se va al planeta natal.
+      if (!tabAllowed(planet, "investigacion")) setPlanetId(g.planets[0]!.id);
+      setTab("investigacion");
+    } else setTab("planeta");
+    setNavOpen(false);
+    setJump({ kind, id, n: Date.now() });
+  };
   const toggleNav = () => {
     const next = !navCollapsed;
     setNavCollapsed(next);
@@ -356,10 +386,11 @@ function Game(props: {
         </div>
       )}
 
+      <GoToCtx.Provider value={goTo}>
       <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
       <main className="layout">
         <div className="content">
-          {view === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
+          {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} />}
           {view === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
           {view === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
           {view === "defensa" && <DefenseView game={g} planet={planet} act={act} />}
@@ -384,6 +415,7 @@ function Game(props: {
         </aside>
       </main>
       </InfoProvider>
+      </GoToCtx.Provider>
 
       <QueueFab game={g} planet={planet} />
       {toast && <div className="toast">{toast}</div>}
@@ -392,6 +424,8 @@ function Game(props: {
     </div>
   );
 }
+
+type Jump = { kind: GoToKind; id: string; n: number };
 
 /* ───────────── Selector de planeta ───────────── */
 
@@ -521,8 +555,14 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
 
 const TRAIT_NAMES: Record<string, string> = { atmosfera: "Atmósfera", agua: "Agua líquida" };
 
-function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Planet; act: Act; jump?: Jump | null }) {
   const [cat, setCat] = useState("extraccion");
+  // Al llegar desde un requisito, abre la categoría donde está ese edificio.
+  useEffect(() => {
+    if (jump?.kind !== "edificio") return;
+    const c = CATEGORIES.find((x) => x.buildings.includes(jump.id as BuildingId));
+    if (c) setCat(c.id);
+  }, [jump?.n]);
   const used = usedFields(planet);
   // Solo las categorías con algo que se pueda construir en este tipo de asentamiento.
   const cats = CATEGORIES.map((c) => ({ ...c, buildings: c.buildings.filter((b) => !placementLock(planet, b)) })).filter(
@@ -771,7 +811,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const art = buildingArt(id, planet.kind);
   const info = useInfo();
   return (
-    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`}>
+    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`} data-goto={`edificio:${id}`}>
       {art && (
         <div className="card-art clickable" onClick={() => info({ kind: "edificio", id })}>
           <img src={art} alt="" loading="lazy" draggable={false} />
@@ -906,7 +946,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
   const short = shortageOf(game, planet, cost);
   const queued = game.researchQueue.filter((q) => q.tech === id).length;
   return (
-    <div className={`card ${lock ? "locked" : ""}`}>
+    <div className={`card ${lock ? "locked" : ""}`} data-goto={`tecnologia:${id}`}>
       <div className="card-head">
         <InfoTitle subject={{ kind: "tecnologia", id }}>{d.name}</InfoTitle>
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>
