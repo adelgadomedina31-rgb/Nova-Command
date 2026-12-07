@@ -24,7 +24,7 @@ const KIND_TEXT: Record<BattleReport["kind"], string> = {
 };
 const OUTCOME_TEXT: Record<BattleReport["outcome"], string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "Informe" };
 
-function ShipList({ ships, empty, planet }: { ships: Record<string, number>; empty?: string; planet?: Planet }) {
+export function ShipList({ ships, empty, planet }: { ships: Record<string, number>; empty?: string; planet?: Planet }) {
   const rows = Object.entries(ships).filter(([, n]) => n > 0);
   if (rows.length === 0) return <div className="muted small">{empty ?? "Nada."}</div>;
   return (
@@ -212,7 +212,7 @@ function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: 
   return Math.min(1, max);
 }
 
-const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
+export const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
   asalto: { name: "Asalto", text: "Ataque directo. Gana a flanqueo, pierde contra defensa y emboscada." },
   defensa: { name: "Defensa", text: "Línea cerrada. Fuerte contra asalto, floja contra flanqueo." },
   emboscada: { name: "Emboscada", text: "En asteroides o nebulosa, golpe inicial ×1,5 en la ronda 1. Muy fuerte contra asalto." },
@@ -222,7 +222,7 @@ const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
 const RES_NAMES: Record<keyof Resources, string> = { ferrita: "Ferrita", silicio: "Silicio", helio3: "Helio-3" };
 
 /** Barras de munición a bordo por línea (solo las que usan las armas). */
-function SupplyBars({ have, cap }: { have: Supplies; cap: Supplies }) {
+export function SupplyBars({ have, cap }: { have: Supplies; cap: Supplies }) {
   return (
     <div className="supply-bars">
       {SUPPLY_IDS.filter((l) => cap[l] > 0).map((l) => {

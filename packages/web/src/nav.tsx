@@ -8,7 +8,7 @@ import type { GameState, Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
-  | "flotas" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida";
+  | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida";
 
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 
@@ -67,6 +67,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
       title: "Flotas",
       items: [
         { id: "flotas", label: "Flotas", icon: "fleet" },
+        ...(kind === "planeta" ? [{ id: "guardia" as Tab, label: "Defensa planetaria", icon: "shield" as const }] : []),
         { id: "movimientos", label: "Movimientos", icon: "moves" },
         { id: "galaxia", label: "Galaxia", icon: "galaxy" },
       ],
@@ -104,6 +105,7 @@ export function SideNav(props: {
     if (id === "dique" && planet.production.dique_lunar.length > 0) return { kind: "dot" };
     if (id === "academia" && planet.academy.length > 0) return { kind: "dot" };
     if (id === "flotas" && game.raids.length > 0) return { kind: "alert" };
+    if (id === "guardia" && game.raids.some((r) => r.planetId === planet.id)) return { kind: "alert" };
     if (id === "movimientos" && game.missions.length > 0) return { kind: "count", n: game.missions.length };
     if (id === "informes" && unread > 0) return { kind: "count", n: unread };
     if (id === "mercado" && (game.market?.orders.length || game.contracts?.some((c) => c.status === "activo"))) return { kind: "dot" };

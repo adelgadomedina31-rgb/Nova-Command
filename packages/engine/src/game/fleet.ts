@@ -1848,6 +1848,7 @@ export function setGuard(state: GameState, planetId: string, patch: Partial<Plan
   if (patch.fuelPct !== undefined) g.fuelPct = Math.max(0, Math.min(100, Math.round(patch.fuelPct)));
   if (patch.doctrine) g.doctrine = patch.doctrine;
   if (patch.others) g.others = patch.others;
+  if (patch.formation) g.formation = patch.formation;
   return true;
 }
 

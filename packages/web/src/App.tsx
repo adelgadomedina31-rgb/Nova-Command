@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, SHIP_CLASSES, TECHS, advance, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  BUILDINGS, SHIP_CLASSES, TECHS, advance, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
@@ -20,6 +20,7 @@ import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { buildingArt, BUILDING_RES, EnergyIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
+import { GuardView } from "./defense";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
@@ -355,6 +356,7 @@ function Game(props: {
           {view === "dique" && <DockView game={g} planet={planet} act={act} />}
           {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
           {view === "flotas" && <FleetView game={g} planet={planet} act={act} />}
+          {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
           {view === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
           {view === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
           {view === "informes" && <ReportsView game={g} act={act} rerender={reportsRerender} />}
@@ -604,6 +606,10 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   }
   if (d.battery) return `Baterías ${num(batteryCapacity(planet))} → ${num(batteryCapacity(next))}`;
   if (d.stores) return `Capacidad ${num(storageCapacity(lvl))} → ${num(storageCapacity(lvl + 1))}`;
+  if (d.protects) {
+    const r = d.protects.resource;
+    return `A salvo de saqueos: ${num(bunkerCapacity(planet)[r])} → ${num(bunkerCapacity(next)[r])}`;
+  }
   if (id === "fabrica_robots") return `Obras ${10 * (lvl + 1)} % más rápidas · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
   if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
@@ -658,6 +664,13 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>
       </div>
       <div className="muted small">{d.description}</div>
+      {(planet.buildingDamage?.[id] ?? 0) > 0 && (
+        <div className="damage-note">
+          <span>💥 Dañado por bombardeo: rinde al {Math.round(100 - 100 * planet.buildingDamage![id]!)} %.</span>
+          <CostLine cost={buildingRepairCost(planet, id)} have={planet.resources} />
+          <button className="btn small pri" onClick={() => act((g, now) => repairBuilding(g, planet.id, id, now))}>Reparar</button>
+        </div>
+      )}
       {lock ? (
         <ReqList reqs={buildingRequirements(planet, id, game.research)} />
       ) : (
@@ -800,6 +813,8 @@ function describe(e: GameEvent): string {
       return `¡Incursión pirata de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
     case "nido_reaparece":
       return `Reapareció un nido pirata más fuerte: ${e.nestName}`;
+    case "nido_nuevo":
+      return `Una banda pirata nueva se instaló en [${e.coords.galaxy}:${e.coords.system}:${e.coords.position}]: ${e.nestName} (nivel ${e.tier})`;
     case "colonia_fundada":
       return e.kind === "luna" ? `Luna ocupada: ${e.name}` : `${SETTLEMENT_NAMES[e.kind]} fundado${e.kind === "puesto" ? "" : "a"}: ${e.name}`;
     case "yacimiento_agotado":
