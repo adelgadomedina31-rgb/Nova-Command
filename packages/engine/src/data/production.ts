@@ -128,6 +128,13 @@ for (const [baseId, specs] of Object.entries(VARIANTS)) {
   }
 }
 
+// Naves de reparación.
+PRODUCTION.push(
+  { id: "nave_taller", facility: "astillero_pequeno", level: 6, tech: { ingenieria_estructural: 4, electronica: 3, materiales_compuestos: 1 }, role: "Reparación M: sus drones reparan 450 de casco por ronda en las naves dañadas de la flota, en plena batalla." },
+  { id: "proyector_escudos", facility: "astillero_mediano", level: 2, tech: { escudos: 4, electronica: 4 }, role: "Reparación M: proyecta 900 de escudo extra por ronda sobre la primera línea (hasta +50 % de cada nave)." },
+  { id: "nodriza_reparacion", facility: "astillero_mediano", level: 6, tech: { escudos: 6, materiales_compuestos: 4, logistica_flota: 2 }, role: "Reparación L: repara 1.800 de casco y proyecta 1.800 de escudo por ronda. Trae antiaéreas." },
+);
+
 // Munición: lotes de la Fábrica de munición.
 for (const r of AMMO_RECIPES) PRODUCTION.push({ id: r.lotId, facility: "fabrica_municion", level: r.factory, tech: r.tech, role: r.role });
 

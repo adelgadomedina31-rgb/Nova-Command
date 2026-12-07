@@ -101,7 +101,9 @@ describe("combustible", () => {
     const base = planMission(g, "p1", "ataque", target, { fragata: 4 });
     if (!base.ok) throw new Error(base.reason);
     const v = base.value;
-    expect(v.fuel).toBe(v.fuelNeed);
+    // Ida y vuelta más la reserva de combate (maniobras y un salto para huir), si hay helio-3.
+    expect(v.combatReserve).toBeGreaterThan(0);
+    expect(v.fuel).toBe(Math.min(v.tank, Math.max(v.fuelNeed, Math.min(v.fuelNeed + v.combatReserve, Math.floor(p.resources.helio3)))));
     expect(v.drift).toBe(false);
     expect(v.tank).toBe(fuelTank({ fragata: 4 }));
     expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { fuel: v.fuelOneWay - 1 }).ok).toBe(false);

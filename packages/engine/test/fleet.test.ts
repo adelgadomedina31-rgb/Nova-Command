@@ -135,7 +135,10 @@ describe("límites de flota y viajes", () => {
 describe("piratas", () => {
   it("hay tres nidos cerca del planeta natal, del más débil al más fuerte", () => {
     const g = createGame({ seed: 3, nowMs: T0, speed: 1 });
-    expect(g.nests.map((n) => n.tier)).toEqual([1, 2, 3]);
+    expect(g.nests.slice(0, 3).map((n) => n.tier)).toEqual([1, 2, 3]);
+    // Y otros repartidos por la galaxia, de varias clases.
+    expect(g.nests.length).toBe(3 + PIRATES.extraNests);
+    expect(new Set(g.nests.map((n) => n.boss)).size).toBe(g.nests.length);
     const home = g.planets[0]!.coords;
     expect(g.nests[0]!.coords.system).toBe(home.system);
     for (const n of g.nests) expect(n.nextRaidAt).toBeGreaterThanOrEqual(T0 + PIRATES.protectionDays * DAY);
@@ -174,11 +177,16 @@ describe("piratas", () => {
       expect(r.loot!.ferrita).toBeGreaterThan(0);
       const left = (p.ships.caza_ligero ?? 0) + p.damaged.length;
       expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(left * 100);
-      expect(n1.debris.ferrita).toBeGreaterThan(0);
+      // Escombros, salvo que los piratas huyeran antes de caer (en un asedio su flota puede escapar).
+      const fled = Object.values(r.battle!.defensor.byClass).some((c) => (c.escaped ?? 0) > 0);
+      if (!fled) expect(n1.debris.ferrita).toBeGreaterThan(0);
+      // Destrucción total: el nido no vuelve; otra banda se instala en otro sistema, un nivel más fuerte.
+      expect(n1.gone).toBe(true);
+      const before = g.nests.length;
       advance(g, T0 + 3 * HOUR + PIRATES.respawnH * HOUR);
-      expect(n1.destroyedAt).toBeNull();
-      expect(n1.tier).toBe(2);
-      expect(n1.name.startsWith("Nido de")).toBe(true);
+      expect(g.nests.includes(n1)).toBe(false);
+      expect(g.nests.length).toBe(before);
+      expect(g.nests[g.nests.length - 1]!.tier).toBeGreaterThanOrEqual(2);
     }
     expect(wins).toBeGreaterThanOrEqual(14);
   });
@@ -292,7 +300,7 @@ describe("guardado y campaña", () => {
     delete raw.planets[0].buildings.hangar;
     const back = deserialize(JSON.stringify(raw));
     expect(back.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(back.nests).toHaveLength(3);
+    expect(back.nests).toHaveLength(3 + PIRATES.extraNests);
     expect(back.planets[0]!.buildings.hangar).toBe(0);
     expect(back.planets[0]!.production.hangar).toEqual([]);
     advance(back, T0 + DAY);

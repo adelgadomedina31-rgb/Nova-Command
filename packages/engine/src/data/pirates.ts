@@ -39,9 +39,82 @@ export const PIRATE_TIERS: PirateTier[] = [
     ships: { caza_ligero: 18, fragata: 4, fragata_escolta: 1 }, defenses: { centinela: 5, enjambre: 3, avispa: 2 },
     loot: { ferrita: 45000, silicio: 28000, helio3: 10000 }, bounty: 6000, raidsFromDay: 21,
   },
+  {
+    tier: 4, name: "Bastión", pilots: 2, commander: 3,
+    ships: { caza_ligero: 24, interceptor: 8, fragata: 6, fragata_escolta: 3, destructor: 2 },
+    defenses: { centinela: 6, enjambre: 4, avispa: 4, bastion: 2, abrojo: 10 },
+    loot: { ferrita: 120000, silicio: 80000, helio3: 30000 }, bounty: 15000, raidsFromDay: 28,
+  },
+  {
+    tier: 5, name: "Ciudadela", pilots: 3, commander: 4,
+    ships: { caza_ligero: 30, interceptor: 16, fragata: 10, fragata_escolta: 6, destructor: 5, crucero: 2 },
+    defenses: { centinela: 8, enjambre: 6, avispa: 6, bastion: 4, halcon: 2, abrojo: 20, egida: 1 },
+    loot: { ferrita: 300000, silicio: 200000, helio3: 80000 }, bounty: 40000, raidsFromDay: 35,
+  },
 ];
 
-export const PIRATE_NAMES = ["Krell", "Varga", "Ossin", "Morrow", "Tesk", "Halden", "Quor", "Brisa Negra"];
+/**
+ * Clases de banda pirata. Cambian el tamaño de la flota y de las defensas, el
+ * botín y lo a menudo que atacan. Cada nido tiene una clase y un nivel.
+ */
+export type NestTypeId = "contrabandistas" | "saqueadores" | "corsarios" | "senor_guerra";
+
+export interface NestType {
+  id: NestTypeId;
+  name: string;
+  description: string;
+  ships: number;
+  defenses: number;
+  loot: number;
+  /** Multiplica las horas entre incursiones (menos = más a menudo). */
+  raidEvery: number;
+  /** Cazas extra por cada fragata (bandas de cazas rápidos). */
+  fighters?: number;
+  /** Objetivos de sus incursiones y su peso. */
+  objectives: Partial<Record<AttackObjective, number>>;
+}
+
+export const NEST_TYPES: Record<NestTypeId, NestType> = {
+  contrabandistas: {
+    id: "contrabandistas", name: "Contrabandistas", description: "Bandas rápidas de cazas. Pocas defensas, mucho botín escondido y saqueos frecuentes.",
+    ships: 0.8, defenses: 0.5, loot: 1.5, raidEvery: 0.7, fighters: 2, objectives: { saqueo: 1 },
+  },
+  saqueadores: {
+    id: "saqueadores", name: "Saqueadores", description: "La banda pirata típica: flota y defensas equilibradas. Sobre todo saquean.",
+    ships: 1, defenses: 1, loot: 1, raidEvery: 1, objectives: { saqueo: 0.75, bombardeo: 0.25 },
+  },
+  corsarios: {
+    id: "corsarios", name: "Corsarios", description: "Más naves de línea y oficiales con experiencia. Les gusta destrozar defensas.",
+    ships: 1.35, defenses: 0.8, loot: 0.9, raidEvery: 1.1, objectives: { saqueo: 0.5, destruir_defensas: 0.3, bombardeo: 0.2 },
+  },
+  senor_guerra: {
+    id: "senor_guerra", name: "Señor de la guerra", description: "Una fortaleza: el doble de defensas, botín enorme y ataques raros pero destructivos.",
+    ships: 1.1, defenses: 2.2, loot: 2, raidEvery: 1.5, objectives: { saqueo: 0.4, bombardeo: 0.4, destruir_defensas: 0.2 },
+  },
+};
+export const NEST_TYPE_IDS = Object.keys(NEST_TYPES) as NestTypeId[];
+
+/**
+ * Objetivo de un ataque a un planeta o a un nido. La destrucción total solo
+ * vale contra piratas: el nido desaparece para siempre (otra banda se instala
+ * en otro sistema más adelante).
+ */
+export type AttackObjective = "saqueo" | "destruir_defensas" | "bombardeo" | "destruccion_total";
+
+export const OBJECTIVES: Record<AttackObjective, { name: string; text: string; onlyNests?: boolean }> = {
+  saqueo: { name: "Saqueo", text: "Vencer a la flota y las defensas y llevarse el botín que quepa en las bodegas. El nido sigue en pie y se rearma." },
+  destruir_defensas: { name: "Destruir defensas", text: "Arrasar las defensas: no se reconstruyen solas. Sin botín." },
+  bombardeo: { name: "Bombardeo", text: "Bombardear instalaciones y almacenes: destruye parte de lo guardado y retrasa sus incursiones." },
+  destruccion_total: {
+    name: "Destrucción total", onlyNests: true,
+    text: "Borrar el nido del mapa: botín, recompensa y ya no vuelve. Otra banda se instalará en otro sistema.",
+  },
+};
+
+export const PIRATE_NAMES = [
+  "Krell", "Varga", "Ossin", "Morrow", "Tesk", "Halden", "Quor", "Brisa Negra", "Dagon", "Sable Rojo", "Mirk", "Ulva",
+  "Corvo", "Rasko", "la Viuda", "Feral", "Torrent", "Ysolde", "Grimm", "Calavera", "Nox", "Hierro Viejo", "Sabbath", "Zarco",
+];
 
 export const PIRATES = {
   /** Protección de novato (días de partida a velocidad x1). */
@@ -57,6 +130,11 @@ export const PIRATES = {
   raidEveryH: 60,
   /** Fracción de las naves del nido que sale de incursión. */
   raidFraction: 0.5,
-  /** Fracción de cada recurso que se llevan si ganan (hasta llenar sus bodegas). */
-  raidLootFraction: 0.25,
+  /** Fracción de cada recurso que se llevan si ganan (hasta llenar sus bodegas). Los búnkeres protegen una parte. */
+  raidLootFraction: 0.4,
+  /** Nidos al empezar: los tres de siempre cerca del planeta natal y estos más repartidos por la galaxia. */
+  extraNests: 6,
+  /** Distancia en sistemas de los nidos repartidos (mín. y máx.). */
+  spreadMin: 6,
+  spreadMax: 60,
 };

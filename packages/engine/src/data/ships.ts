@@ -86,6 +86,11 @@ export interface ShipClass {
    * aguante más tiempo lejos de casa.
    */
   logistics?: { ammo?: { proyectil?: number; misil?: number; celda?: number }; fuel?: number; provisions?: number };
+  /**
+   * Nave de reparación: casco que reparan sus drones en las naves aliadas cada
+   * ronda y escudo extra que proyecta sobre las de primera línea (hasta +50 %).
+   */
+  repair?: { hull?: number; shield?: number };
 }
 
 export type HullClass = "S" | "M" | "L" | "XL";
@@ -573,3 +578,28 @@ for (const [baseId, specs] of Object.entries(VARIANTS)) {
 }
 
 export const totalCost = (c: ShipClass) => c.cost.ferrita + c.cost.silicio + c.cost.helio3;
+
+// ───────────── Naves de reparación (combate espacial) ─────────────
+
+Object.assign(SHIP_CLASSES, {
+  nave_taller: ship({
+    id: "nave_taller", name: "Nave taller (reparación de casco)", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 6,
+    hull: 2400, shield: 200, shieldType: "deflector", speed: 8000,
+    weapons: [{ name: "Torreta 20 mm", size: "S", damage: 6, shots: 2, type: "cinetico", prefers: ["caza"] }],
+    cost: { ferrita: 14000, silicio: 9000, helio3: 2000 }, supplyDays: 25, combatant: false, cargo: 2000, fuel: 50,
+    repair: { hull: 450 },
+  }),
+  proyector_escudos: ship({
+    id: "proyector_escudos", name: "Proyector de escudos", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 6,
+    hull: 1800, shield: 600, shieldType: "disipador", speed: 8500,
+    weapons: [], cost: { ferrita: 10000, silicio: 14000, helio3: 3000 }, supplyDays: 25, combatant: false, cargo: 500, fuel: 55,
+    repair: { shield: 900 },
+  }),
+  nodriza_reparacion: ship({
+    id: "nodriza_reparacion", name: "Nodriza de reparación", tags: ["apoyo", "grande"], hullClass: "L", sizePoints: 0, signature: 14,
+    hull: 9000, shield: 1200, shieldType: "reactivo", speed: 6000,
+    weapons: [{ name: "Antiaérea", size: "S", damage: 18, shots: 4, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } }],
+    cost: { ferrita: 50000, silicio: 40000, helio3: 10000 }, supplyDays: 40, combatant: false, cargo: 6000, fuel: 120,
+    repair: { hull: 1800, shield: 1800 },
+  }),
+} satisfies Record<string, ShipClass>);

@@ -125,3 +125,29 @@ export function supplyOf(f: WeaponFamily): SupplyId | null {
 
 export type Supplies = Record<SupplyId, number>;
 export const emptySupplies = (): Supplies => ({ proyectil: 0, misil: 0, celda: 0 });
+
+// ───────────── Alcance ─────────────
+
+/**
+ * Alcance de un arma. Al acercarse a un planeta o a una base, primero solo
+ * llegan las de largo alcance (riel, torpedos, misiles medianos y pesados y la
+ * artillería L), luego las de alcance medio (láser, plasma, iónicos y cañones
+ * M) y al final todas (cañones ligeros, antiaéreas, micromisiles, bombas y minas).
+ */
+export type WeaponRange = "largo" | "medio" | "corto";
+
+export const RANGE_NAMES: Record<WeaponRange, string> = { largo: "largo alcance", medio: "alcance medio", corto: "corto alcance" };
+
+export function rangeOf(w: Weapon): WeaponRange {
+  const f = familyOf(w);
+  const s = sizeOf(w);
+  if (f === "antiaerea" || f === "mina" || f === "bomba") return "corto";
+  if (f === "riel" || f === "torpedo") return "largo";
+  if (f === "misil") return s === "S" ? "corto" : "largo";
+  if (s === "L") return "largo";
+  if (s === "S") return "corto";
+  return "medio";
+}
+
+/** Alcances que disparan en cada paso de la aproximación (después, todos). */
+export const APPROACH_STEPS: WeaponRange[][] = [["largo"], ["largo", "medio"]];

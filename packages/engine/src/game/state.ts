@@ -1,6 +1,6 @@
 import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type BuildingId, type PlanetTrait, type ResourceId, type Resources } from "../data/buildings";
 import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
-import { PIRATE_NAMES, PIRATE_TIERS, PIRATES } from "../data/pirates";
+import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
 import type { Doctrine } from "../data/terrain";
@@ -8,9 +8,11 @@ import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId } from "../data/goods";
 import { createRng } from "../rng";
 import { emptySupplies, type Supplies } from "../data/weapons";
+import type { Formation } from "../data/formations";
+import type { ScanAdvice } from "./intel";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -80,6 +82,31 @@ export interface DamagedShip {
   hull: number;
 }
 
+/** Qué hacen las naves atracadas que no forman la flota defensora cuando llega un ataque. */
+export type DockedOrder = "atracada" | "reserva" | "huir" | "luna";
+
+/**
+ * Defensa del planeta: qué naves forman la flota defensora, con cuánta
+ * munición y helio-3 salen a combatir, y qué hace el resto de la flota atracada.
+ */
+export interface PlanetGuard {
+  /** Toda la flota de combate atracada, una selección o ninguna (solo defensas). */
+  mode: "todas" | "seleccion" | "ninguna";
+  /** Selección: cuántas de cada clase (como máximo las que haya atracadas). */
+  ships: Record<string, number>;
+  /** Munición con la que sale la flota defensora (% de lo que cabe): se completa desde el depósito al sonar la alarma. */
+  ammoPct: number;
+  /** Helio-3 en los tanques (% de lo que cabe): se carga del planeta al sonar la alarma; lo que sobra vuelve. */
+  fuelPct: number;
+  doctrine: Doctrine;
+  /** Orden para el resto de naves atracadas (también las civiles). */
+  others: DockedOrder;
+  /** Formación de la flota defensora. */
+  formation?: string;
+}
+
+export const defaultGuard = (): PlanetGuard => ({ mode: "todas", ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla" });
+
 export interface Planet {
   id: string;
   name: string;
@@ -142,6 +169,12 @@ export interface Planet {
   goods: Goods;
   /** Receta de la refinería (null: parada). */
   refinery: RecipeId | null;
+  /** Defensa del planeta: flota defensora y órdenes para la flota atracada. */
+  guard?: PlanetGuard;
+  /** Defensas derribadas (no se pierden del todo): no combaten hasta repararlas en el Centro de defensa. */
+  wrecked?: Record<string, number>;
+  /** Daño de los edificios por bombardeo (0..1): rinden menos hasta repararlos. */
+  buildingDamage?: Partial<Record<BuildingId, number>>;
 }
 
 /**
@@ -190,6 +223,10 @@ export interface PirateIntel {
 export interface PirateNest {
   id: string;
   name: string;
+  /** Jefe de la banda (el nombre del nido es «Nivel de Jefe»). */
+  boss?: string;
+  /** Clase de banda (contrabandistas, saqueadores…). */
+  type?: NestTypeId;
   tier: number;
   coords: Coords;
   terrainId: string;
@@ -206,6 +243,8 @@ export interface PirateNest {
   nextRaidAt: number;
   /** Lo último que vio una sonda. */
   intel: PirateIntel | null;
+  /** Destrucción total: ya no vuelve (otra banda se instala en otro sistema). */
+  gone?: boolean;
 }
 
 export type MissionKind =
@@ -266,6 +305,12 @@ export interface Mission {
   phase: "ida" | "vuelta" | "orbita";
   /** Terraformación: próximo punto de habitabilidad. */
   tickAt?: number | null;
+  /** Ataque: qué busca (saqueo, destruir defensas, bombardeo o destrucción total de un nido). */
+  objective?: AttackObjective;
+  /** Formación de la flota en combate. */
+  formation?: string;
+  /** Helio-3 que gastó el viaje de ida (lo que queda en los tanques sirve para maniobrar, huir y volver). */
+  fuelOneWay?: number;
   /** Fase 4: oficial al mando, doctrina y munición cargada. */
   officerId?: number | null;
   doctrine?: Doctrine;
@@ -300,6 +345,8 @@ export interface Mission {
 export interface Raid {
   id: number;
   nestId: string;
+  /** Qué buscan (saqueo, bombardeo o destruir defensas). */
+  objective?: AttackObjective;
   planetId: string;
   ships: Record<string, number>;
   launchAt: number;
@@ -322,6 +369,12 @@ export interface BattleReport {
   defensesRebuilt?: Record<string, number>;
   /** Satélites solares destruidos en un ataque al planeta. */
   satellitesLost?: number;
+  /** Asedio a un planeta o un nido: capas, objetivo, flota defensora y lo que pasó al final. */
+  siege?: SiegeReport;
+  /** Espionaje: análisis de lo que vio la sonda y qué llevar. */
+  advice?: ScanAdvice;
+  /** Formaciones de los dos bandos (nombre). */
+  formations?: { atacante?: string; defensor?: string };
   /** Exploración: sistema que vio la sonda. */
   system?: { galaxy: number; system: number };
   /** Colonización o terraformación: cuerpo afectado. */
@@ -339,6 +392,29 @@ export interface BattleReport {
   read: boolean;
 }
 
+/** Detalle de un asedio para el informe. */
+export interface SiegeReport {
+  objective: AttackObjective;
+  /** Capas del defensor en orden (flota, reserva, órbita, superficie). */
+  layers: string[];
+  /** ¿Llegó el atacante a la fase final (saqueo o bombardeo)? */
+  breached: boolean;
+  /** Flota defensora: helio-3 cargado y gastado, munición repuesta al sonar la alarma. */
+  guard?: { ships: number; fuelLoaded: number; fuelUsed: number; ammoTopUp: number; fled: boolean; stranded: boolean };
+  /** Qué hizo el resto de la flota atracada y lo que perdió en los astilleros. */
+  docked?: { order: DockedOrder; ships: number; lost: Record<string, number>; note?: string };
+  /** Recursos a salvo en los búnkeres. */
+  bunkered?: Resources;
+  /** Edificios dañados por el bombardeo (daño total que les queda, 0..1). */
+  buildingsHit?: Partial<Record<BuildingId, number>>;
+  /** Defensas derribadas (por reparar). */
+  wrecked?: Record<string, number>;
+  /** Botín o bienes destruidos en el bombardeo. */
+  destroyed?: Resources;
+  /** Notas sueltas del final del asedio. */
+  notes?: string[];
+}
+
 export type GameEvent =
   | { at: number; type: "edificio_terminado"; planetId: string; building: BuildingId; level: number }
   | { at: number; type: "produccion_terminada"; planetId: string; unitId: string; count: number; repair: boolean }
@@ -349,6 +425,7 @@ export type GameEvent =
   | { at: number; type: "transporte_entregado"; planetId: string; cargo: Resources }
   | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
+  | { at: number; type: "nido_nuevo"; nestName: string; tier: number; coords: Coords }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
   | { at: number; type: "colonia_fundada"; planetId: string; name: string; kind: BodyOwnership }
   | { at: number; type: "yacimiento_agotado"; planetId: string }
@@ -459,6 +536,8 @@ export interface GameState {
   market: MarketState;
   contracts: Contract[];
   routes: Route[];
+  /** Formaciones de flota (las de serie, editables, y las del jugador). Sin dato: las de serie. */
+  formations?: Formation[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.
@@ -585,6 +664,9 @@ export const emptyMilitary = () => ({
   ammoAuto: true,
   goods: {} as Goods,
   refinery: null as RecipeId | null,
+  guard: defaultGuard(),
+  wrecked: {} as Record<string, number>,
+  buildingDamage: {} as Partial<Record<BuildingId, number>>,
 });
 
 export const emptyProduction = () =>
@@ -595,36 +677,85 @@ const NEST_PLACES: { dSystem: number; terrainId: string }[] = [
   { dSystem: 2, terrainId: "asteroides" },
   { dSystem: 5, terrainId: "nebulosa" },
 ];
+const NEST_TERRAINS = ["abierto", "asteroides", "nebulosa", "estrella"];
+const H = 3_600_000;
 
-/** Tres nidos piratas cerca del planeta natal: Guarida, Nido y Fortín. */
+/** Flota, defensas y botín de un nido recién instalado según su nivel y su clase. */
+export function nestBase(tier: number, type: NestTypeId = "saqueadores") {
+  const t = PIRATE_TIERS[Math.max(0, Math.min(PIRATE_TIERS.length, tier) - 1)]!;
+  const k = NEST_TYPES[type] ?? NEST_TYPES.saqueadores;
+  const scale = (r: Record<string, number>, f: number) => {
+    const out: Record<string, number> = {};
+    for (const [u, n] of Object.entries(r)) {
+      const v = Math.max(n > 0 ? 1 : 0, Math.round(n * f));
+      if (v > 0) out[u] = v;
+    }
+    return out;
+  };
+  const ships = scale(t.ships, k.ships);
+  if (k.fighters) ships.caza_ligero = (ships.caza_ligero ?? 0) + Math.round((ships.fragata ?? 0) * k.fighters);
+  return {
+    ships, defenses: scale(t.defenses, k.defenses),
+    loot: { ferrita: Math.round(t.loot.ferrita * k.loot), silicio: Math.round(t.loot.silicio * k.loot), helio3: Math.round(t.loot.helio3 * k.loot) } as Resources,
+  };
+}
+
+/** Un nido nuevo de un nivel y una clase en unas coordenadas. */
+export function makeNest(
+  id: string, tier: number, type: NestTypeId, boss: string, coords: Coords, terrainId: string, nowMs: number, raidsFrom: number, rngNext: number, speed: GameSpeed,
+): PirateNest {
+  const t = PIRATE_TIERS[tier - 1]!;
+  const k = NEST_TYPES[type];
+  const base = nestBase(tier, type);
+  return {
+    id, name: `${t.name} de ${boss}`, boss, type, tier, coords, terrainId,
+    ships: base.ships, defenses: base.defenses, loot: base.loot,
+    debris: { ferrita: 0, silicio: 0 },
+    growth: 1,
+    lastGrowthAt: Math.max(nowMs, raidsFrom),
+    destroyedAt: null,
+    respawnAt: null,
+    nextRaidAt: Math.max(nowMs, raidsFrom) + (rngNext * PIRATES.raidEveryH * k.raidEvery * H) / speed,
+    intel: null,
+  };
+}
+
+/**
+ * Nidos al empezar: los tres de siempre cerca del planeta natal (Guarida, Nido
+ * y Fortín, de saqueadores) y otros repartidos por la galaxia, de varias
+ * clases y niveles: cuanto más lejos, más fuertes.
+ */
 export function createNests(seed: number, home: Coords, nowMs: number, speed: GameSpeed): PirateNest[] {
   const rng = createRng(seed ^ 0x5eed);
   const names = [...PIRATE_NAMES];
-  const H = 3_600_000;
-  return PIRATE_TIERS.map((t, i) => {
+  const pick = () => names.splice(rng.int(names.length), 1)[0] ?? `Pirata ${rng.int(1000)}`;
+  const nests = PIRATE_TIERS.slice(0, 3).map((t, i) => {
     const raidsFrom = nowMs + (Math.max(PIRATES.protectionDays, t.raidsFromDay) * 24 * H) / speed;
     const place = NEST_PLACES[i]!;
-    const name = names.splice(rng.int(names.length), 1)[0]!;
+    const boss = pick();
     const system = Math.max(1, Math.min(499, home.system + place.dSystem));
     const position = place.dSystem === 0 ? (home.position <= 13 ? home.position + 2 : home.position - 2) : 1 + rng.int(15);
-    return {
-      id: `n${i + 1}`,
-      name: `${t.name} de ${name}`,
-      tier: t.tier,
-      coords: { galaxy: home.galaxy, system, position },
-      terrainId: place.terrainId,
-      ships: { ...t.ships },
-      defenses: { ...t.defenses },
-      loot: { ...t.loot },
-      debris: { ferrita: 0, silicio: 0 },
-      growth: 1,
-      lastGrowthAt: raidsFrom,
-      destroyedAt: null,
-      respawnAt: null,
-      nextRaidAt: raidsFrom + (rng.next() * PIRATES.raidEveryH * H) / speed,
-      intel: null,
-    };
+    return makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
   });
+  for (let i = 0; i < PIRATES.extraNests; i++) {
+    const n = spreadNest(rng, `n${i + 4}`, home, pick(), nowMs, speed);
+    nests.push(n);
+  }
+  return nests;
+}
+
+/** Un nido en un sistema al azar de la galaxia, a 6–60 sistemas: más lejos, más nivel. */
+export function spreadNest(rng: { next(): number; int(n: number): number }, id: string, home: Coords, boss: string, nowMs: number, speed: GameSpeed, minTier = 1): PirateNest {
+  const d = PIRATES.spreadMin + rng.int(PIRATES.spreadMax - PIRATES.spreadMin + 1);
+  const sign = rng.next() < 0.5 ? -1 : 1;
+  let system = home.system + sign * d;
+  if (system < 1 || system > 499) system = home.system - sign * d;
+  system = Math.max(1, Math.min(499, system));
+  const tier = Math.max(minTier, Math.min(PIRATE_TIERS.length, 1 + Math.floor((d / PIRATES.spreadMax) * (PIRATE_TIERS.length - 1) + rng.next() * 0.99)));
+  const type = NEST_TYPE_IDS[rng.int(NEST_TYPE_IDS.length)]!;
+  const t = PIRATE_TIERS[tier - 1]!;
+  const raidsFrom = nowMs + (Math.max(PIRATES.protectionDays, t.raidsFromDay) * 24 * H) / speed;
+  return makeNest(id, tier, type, boss, { galaxy: home.galaxy, system, position: 1 + rng.int(15) }, NEST_TERRAINS[rng.int(NEST_TERRAINS.length)]!, nowMs, raidsFrom, rng.next(), speed);
 }
 
 export function getPlanet(state: GameState, planetId: string): Planet {

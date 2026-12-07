@@ -30,6 +30,8 @@ function stats(c: ShipClass, game?: GameState): string {
   if (lg?.ammo) parts.push(`munición para la flota ${num(lg.ammo.proyectil ?? 0)} proy. / ${num(lg.ammo.misil ?? 0)} mis. / ${num(lg.ammo.celda ?? 0)} celdas`);
   if (lg?.fuel) parts.push(`helio-3 extra ${num(lg.fuel)}`);
   if (lg?.provisions) parts.push(`víveres ${num(lg.provisions)} días de nave`);
+  if (c.repair?.hull) parts.push(`repara ${num(c.repair.hull)} de casco por ronda`);
+  if (c.repair?.shield) parts.push(`proyecta ${num(c.repair.shield)} de escudo por ronda`);
   if (!c.immobile && c.supplyDays) parts.push(`autonomía ${c.supplyDays} días`);
   if (c.sizePoints && c.combatant && !c.immobile && !c.mining) parts.push(`tamaño ${c.sizePoints}`);
   if (c.section) parts.push(SECTION[c.section]!);
@@ -54,7 +56,7 @@ export function shipCategory(id: string): ShipCat {
   const c = SHIP_CLASSES[id]!;
   if (TRANSPORT.has(id)) return "transporte";
   if (c.mining) return "mineria";
-  if (c.logistics) return "logistica";
+  if (c.logistics || c.repair) return "logistica";
   if (c.combatant && !c.civil) return "militar";
   return "otras";
 }

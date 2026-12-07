@@ -93,6 +93,48 @@ export function usedFields(p: Planet): number {
   return used;
 }
 
+/** Lo que funciona de un edificio según el daño del bombardeo (1 = intacto). */
+export const intact = (p: Planet, id: BuildingId) => 1 - Math.min(1, Math.max(0, p.buildingDamage?.[id] ?? 0));
+
+/** Recursos a salvo de saqueos en los búnkeres del asentamiento. */
+export function bunkerCapacity(p: Planet): Resources {
+  const out = emptyResources();
+  for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
+    const pr = BUILDINGS[id]?.protects;
+    if (pr && lvl > 0) out[pr.resource] += Math.floor(pr.factor * curve(lvl) * intact(p, id));
+  }
+  return out;
+}
+
+/** Reparar un edificio bombardeado cuesta esta parte de su último nivel por cada 100 % de daño. */
+export const BUILDING_REPAIR_FRACTION = 0.25;
+
+export function buildingRepairCost(p: Planet, id: BuildingId): Resources {
+  const d = Math.min(1, p.buildingDamage?.[id] ?? 0);
+  const lvl = p.buildings[id] ?? 0;
+  if (d <= 0 || lvl <= 0) return emptyResources();
+  const c = buildCost(id, lvl);
+  const k = BUILDING_REPAIR_FRACTION * d;
+  return { ferrita: Math.ceil(c.ferrita * k), silicio: Math.ceil(c.silicio * k), helio3: Math.ceil(c.helio3 * k) };
+}
+
+/**
+ * Repara un edificio bombardeado (ningún edificio se pierde del todo): se paga
+ * al momento una parte de su coste y vuelve a rendir al 100 %.
+ */
+export function repairBuilding(state: GameState, planetId: string, id: BuildingId, nowMs: number): BuildCheck {
+  advance(state, nowMs);
+  const p = state.planets.find((x) => x.id === planetId);
+  if (!p) return { ok: false, reason: "Asentamiento desconocido" };
+  if (!(p.buildingDamage?.[id] ?? 0)) return { ok: false, reason: "Ese edificio no está dañado" };
+  const cost = buildingRepairCost(p, id);
+  const m = missingResources(p, cost);
+  if (m) return { ok: false, reason: m };
+  payCost(p, cost);
+  delete p.buildingDamage![id];
+  return { ok: true, cost, level: p.buildings[id] };
+}
+
 export interface EnergyBalance {
   produced: number;
   consumed: number;
@@ -143,7 +185,7 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
     if (lvl <= 0) continue;
     const d = BUILDINGS[id];
-    if (d.energyOut) produced += d.energyOut * curve(lvl) * bonus;
+    if (d.energyOut) produced += d.energyOut * curve(lvl) * bonus * intact(p, id);
     if (d.energyUse) consumed += d.energyUse * curve(lvl);
   }
   // Las defensas instaladas también consumen (poco) energía.
@@ -174,7 +216,7 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
     const d = BUILDINGS[id];
     if (d.produces) {
       const r = d.produces.resource;
-      perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0));
+      perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0)) * intact(p, id);
     }
   }
   const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
