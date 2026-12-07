@@ -36,8 +36,8 @@ export function SlotsExplainer({ planet, game }: { planet: Planet; game: GameSta
         <li><b>Sondas:</b> no ocupan puesto.</li>
       </ul>
       <p className="small">
-        Un escuadrón de hasta {lim.squadron} cazas ocupa un solo puesto militar. El reparto cambia con la misión: <b>{SLOT_PROFILES.combate.name}</b>,{" "}
-        {SLOT_PROFILES.combate.text.toLowerCase()} <b>{SLOT_PROFILES.extraccion.name}</b>, {SLOT_PROFILES.extraccion.text.toLowerCase()} Desplegar, transportar o
+        Un escuadrón de hasta {lim.squadron} cazas ocupa un solo puesto militar. El reparto cambia con la misión.{" "}
+        <b>{SLOT_PROFILES.combate.name}</b>: {SLOT_PROFILES.combate.text} <b>{SLOT_PROFILES.extraccion.name}</b>: {SLOT_PROFILES.extraccion.text} Desplegar, transportar o
         explorar no tienen límite. La <b>nave insignia</b> suma puestos de su tipo (casco M +{FLAGSHIP_BONUS.M}, L +{FLAGSHIP_BONUS.L}, XL +{FLAGSHIP_BONUS.XL}; las
         mineras, el doble). Suben con los astilleros y con Mando de escuadras, Intendencia y Coordinación minera; Estado mayor deja tener más flotas de combate fuera a la vez
         (ahora {lim.attackMissions}).
