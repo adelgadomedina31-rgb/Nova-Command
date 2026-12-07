@@ -42,7 +42,9 @@ export type BuildingId =
   // Búnkeres: recursos a salvo de saqueos.
   | "bunker_ferrita"
   | "bunker_silicio"
-  | "bunker_helio3";
+  | "bunker_helio3"
+  // Combustible: el helio-3 se refina en hélix.
+  | "planta_helix";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -110,7 +112,7 @@ export const BUILDINGS = {
     produces: { resource: "helio3", factor: 10 }, energyUse: 20,
     requires: { mina_ferrita: 3, central_termica: 2 },
     onlyOn: EVERYWHERE,
-    description: "Extrae helio-3: combustible e investigación.",
+    description: "Extrae helio-3, la materia prima del hélix (el combustible de las naves), de la investigación y de las naves avanzadas.",
   }),
   central_termica: def({
     id: "central_termica", name: "Central térmica", kind: "energia",
@@ -268,6 +270,12 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2500, silicio: 1500, helio3: 0 }, costGrowth: 1.7, protects: { resource: "helio3", factor: 1500 },
     requires: { tanque_helio3: 2, centro_defensa: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
     description: "Depósito criogénico enterrado: el helio-3 que guarda no se lo llevan, y siempre queda combustible para que la flota escape o vuelva.",
+  }),
+  planta_helix: def({
+    id: "planta_helix", name: "Planta de hélix", kind: "industria",
+    baseCost: { ferrita: 400, silicio: 200, helio3: 0 }, costGrowth: 1.5, energyUse: 10,
+    requires: { extractor_helio3: 1 }, onlyOn: EVERYWHERE, moonMax: [5, 8, 12],
+    description: "Refina el helio-3 recién extraído en hélix, el único combustible que queman las naves: 1,25 de helio-3 por unidad. Al mismo nivel que el extractor transforma casi todo; puedes bajar el ritmo para guardar helio-3 para obras.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

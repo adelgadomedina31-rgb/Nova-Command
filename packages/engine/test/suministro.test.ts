@@ -23,6 +23,7 @@ function ready(seed = 1): GameState {
   Object.assign(p.buildings, { hangar: 3, astillero_pequeno: 3, laboratorio: 3, central_termica: 15, fabrica_municion: 1, centro_defensa: 1 });
   Object.assign(g.research, { ingenieria_estructural: 2, balistica: 3, propulsion_combustion: 3, quimica: 2, escudos: 1, sensores: 1, electronica: 1 });
   p.resources = { ferrita: 900_000, silicio: 900_000, helio3: 300_000 };
+  p.goods = { ...p.goods, helix: 300_000 };
   return g;
 }
 
@@ -101,9 +102,9 @@ describe("combustible", () => {
     const base = planMission(g, "p1", "ataque", target, { fragata: 4 });
     if (!base.ok) throw new Error(base.reason);
     const v = base.value;
-    // Ida y vuelta más la reserva de combate (maniobras y un salto para huir), si hay helio-3.
+    // Ida y vuelta más la reserva de combate (maniobras y un salto para huir), si hay hélix.
     expect(v.combatReserve).toBeGreaterThan(0);
-    expect(v.fuel).toBe(Math.min(v.tank, Math.max(v.fuelNeed, Math.min(v.fuelNeed + v.combatReserve, Math.floor(p.resources.helio3)))));
+    expect(v.fuel).toBe(Math.min(v.tank, Math.max(v.fuelNeed, Math.min(v.fuelNeed + v.combatReserve, Math.floor(p.goods.helix ?? 0)))));
     expect(v.drift).toBe(false);
     expect(v.tank).toBe(fuelTank({ fragata: 4 }));
     expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { fuel: v.fuelOneWay - 1 }).ok).toBe(false);
@@ -118,18 +119,18 @@ describe("combustible", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.sonda = 1;
-    p.ammoAuto = false; // que la fábrica no gaste helio-3
+    p.ammoAuto = false; // que la fábrica no gaste nada
     const target = { type: "nido" as const, nestId: g.nests[0]!.id };
     const plan = planMission(g, "p1", "espionaje", target, { sonda: 1 });
     if (!plan.ok) throw new Error(plan.reason);
-    const he = p.resources.helio3;
+    const he = (p.goods.helix ?? 0);
     const load = Math.min(plan.value.tank, plan.value.fuelNeed + 3);
     const sent = sendMission(g, "p1", "espionaje", target, { sonda: 1 }, T0, { fuel: load });
     if (!sent.ok) throw new Error(sent.reason);
-    expect(he - p.resources.helio3).toBeCloseTo(load, 0);
-    const mid = p.resources.helio3;
+    expect(he - (p.goods.helix ?? 0)).toBeCloseTo(load, 0);
+    const mid = (p.goods.helix ?? 0);
     advance(g, sent.value.returnAt + 1);
-    expect(p.resources.helio3 - mid).toBeGreaterThanOrEqual(load - plan.value.fuelNeed);
+    expect((p.goods.helix ?? 0) - mid).toBeGreaterThanOrEqual(load - plan.value.fuelNeed);
   });
 });
 

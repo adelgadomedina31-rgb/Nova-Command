@@ -20,6 +20,7 @@ function trader(seed = 7): GameState {
   p.buildings.puerto_comercial = 1;
   p.buildings.central_termica = 20;
   p.resources = { ferrita: 1e6, silicio: 1e6, helio3: 1e6 };
+  p.goods = { ...p.goods, helix: 1e6 };
   return g;
 }
 
@@ -269,6 +270,7 @@ describe("convoyes, contratos y rutas", () => {
     const g = trader();
     const col = settle(g, "planeta", "arido", g.planets[0]!.coords.system + 3);
     col.resources = { ferrita: 60_000, silicio: 20_000, helio3: 5000 };
+    col.goods = { helix: 5000 };
     col.buildings.mina_ferrita = 15;
     col.buildings.central_termica = 15;
     col.ships = { carguero_ligero: 4 };

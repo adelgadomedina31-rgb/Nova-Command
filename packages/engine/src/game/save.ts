@@ -14,6 +14,7 @@ import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 import { PIRATES, PIRATE_NAMES } from "../data/pirates";
 import { createRng } from "../rng";
+import { HELIX } from "../data/goods";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -263,6 +264,24 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       nests.push(spreadNest(rng, `n${nextId++}`, home, boss, now, raw.speed as GameSpeed));
     }
     return { ...raw, schemaVersion: 12, planets, nests, nextId };
+  },
+  // v12 → v13 (hélix): el helio-3 deja de ser combustible; las naves queman hélix,
+  // que se refina en la Planta de hélix. Los asentamientos con extractor reciben la
+  // planta al mismo nivel, la mitad del helio-3 guardado pasa a hélix y el antiguo
+  // combustible de salto se convierte en hélix (en almacenes, misiones y mercados).
+  12: (raw) => {
+    const r = JSON.parse(JSON.stringify(raw).split('"combustible_salto"').join('"helix"')) as Raw;
+    const planets = (r.planets as Raw[]).map((p) => {
+      const b = { ...emptyBuildings(), ...(p.buildings as Raw) } as Record<string, number>;
+      b.planta_helix = b.planta_helix || b.extractor_helio3 || 0;
+      const res = { ...(p.resources as Record<string, number>) };
+      const goods = { ...((p.goods as Record<string, number>) ?? {}) };
+      const conv = Math.floor(Math.max(0, res.helio3 ?? 0) * 0.5 / HELIX.ratio);
+      res.helio3 = Math.max(0, (res.helio3 ?? 0) - conv * HELIX.ratio);
+      if (conv > 0) goods.helix = (goods.helix ?? 0) + conv;
+      return { ...p, buildings: b, resources: res, goods, helixPct: (p.helixPct as number) ?? 100, refinery: p.refinery === "helix" ? null : p.refinery };
+    });
+    return { ...r, schemaVersion: 13, planets };
   },
 };
 

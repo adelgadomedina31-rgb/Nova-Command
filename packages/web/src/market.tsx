@@ -373,7 +373,7 @@ function RoutesPanel({ game, planet, act }: { game: GameState; planet: Planet; a
             ))}
           </div>
           <label className="field">
-            <span>Dejar siempre de helio-3 (para el combustible)</span>
+            <span>Dejar siempre de helio-3</span>
             <input type="number" min={0} inputMode="numeric" value={keepHe} onChange={(e) => setKeepHe(e.target.value)} />
           </label>
           <label className="small row nomt"><input type="checkbox" checked={goods} onChange={(e) => setGoods(e.target.checked)} /> Llevar también raros y refinados</label>

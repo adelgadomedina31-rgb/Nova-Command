@@ -17,6 +17,7 @@ function ready(seed = 1): GameState {
   Object.assign(g.research, { terraformacion: 1, quimica: 3 });
   Object.assign(p.ships, { sonda: 3, colonizadora: 4, terraformadora: 1 });
   p.resources = { ferrita: 500_000, silicio: 500_000, helio3: 200_000 };
+  p.goods = { ...p.goods, helix: 1e6 };
   return g;
 }
 

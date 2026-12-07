@@ -17,8 +17,8 @@ import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./o
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
 import { refillDepot } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
-import { rareYieldOf } from "../data/goods";
-import { creditRates, industryStep, upkeepPenalty } from "./industry";
+import { HELIX, rareYieldOf } from "../data/goods";
+import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
 import { marketNextEvent, processMarketAt } from "./market";
 
 const HOUR = 3_600_000;
@@ -186,7 +186,7 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
     if (lvl <= 0) continue;
     const d = BUILDINGS[id];
     if (d.energyOut) produced += d.energyOut * curve(lvl) * bonus * intact(p, id);
-    if (d.energyUse) consumed += d.energyUse * curve(lvl);
+    if (d.energyUse) consumed += d.energyUse * curve(lvl) * (id === "planta_helix" ? helixShare(p) : 1);
   }
   // Las defensas instaladas también consumen (poco) energía.
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
@@ -196,9 +196,22 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
 }
 
+/** Ritmo de la Planta de hélix (0..1). */
+export const helixShare = (p: Planet) => Math.max(0, Math.min(100, p.helixPct ?? 100)) / 100;
+
+/** Cambia el ritmo de la Planta de hélix (0 a 100 %). */
+export function setHelixPct(state: GameState, planetId: string, pct: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  p.helixPct = Math.max(0, Math.min(100, Math.round(pct)));
+  return true;
+}
+
 export interface Rates {
   /** Producción por hora de reloj real (ya incluye la velocidad de la partida). */
   perHour: Resources;
+  /** Hélix refinado por hora (la Planta consume el helio-3 recién extraído: perHour.helio3 ya va neto). */
+  helix: number;
   energy: EnergyBalance;
 }
 
@@ -221,7 +234,16 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   }
   const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
   for (const r of RESOURCES) perHour[r] *= c.speed * penalty;
-  return { perHour, energy };
+  // Planta de hélix: refina el helio-3 que sale del extractor (no toca lo almacenado).
+  let helix = 0;
+  const pl = p.buildings.planta_helix ?? 0;
+  if (pl > 0 && !exhausted) {
+    const cap = HELIX.factor * curve(pl) * energy.ratio * helixShare(p) * c.speed * intact(p, "planta_helix");
+    const use = Math.max(0, Math.min(cap, perHour.helio3));
+    perHour.helio3 -= use;
+    helix = use / HELIX.ratio;
+  }
+  return { perHour, energy, helix };
 }
 
 // ───────────────────────────── Pagar al empezar ─────────────────────────────
@@ -406,6 +428,7 @@ export function advance(state: GameState, nowMs: number): GameState {
     state.planets.forEach((p, i) => {
       const before = p.deposit;
       integrate(p, rates[i]!, next - t);
+      if (rates[i]!.helix > 0) addStock(p, "helix", (rates[i]!.helix * (next - t)) / HOUR);
       industryStep(state, p, rates[i]!.energy.ratio, next - t);
       stepBattery(p, rates[i]!.energy, (next - t) / HOUR, state.speed);
       refillDepot(p, (next - t) / HOUR, state.speed);

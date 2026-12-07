@@ -6,7 +6,7 @@
  * `processFleetEventsAt`, así que todo funciona igual sin conexión.
  */
 import { BUILDINGS, RESOURCES, type BuildingId, type Resources } from "../data/buildings";
-import { GOODS, MUNITION_LINE, TRADE, rareYieldOf, type GoodId, type Goods } from "../data/goods";
+import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId } from "../data/goods";
 import { addGoods, addStock, goodsTotal, stockOf } from "./industry";
 import { aboardOf, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
@@ -417,6 +417,48 @@ export function fuelCost(ships: Record<string, number>, dist: number, research?:
   return Math.max(1, Math.ceil(f * (1 - saving)));
 }
 
+/** Bodegas de una flota, en volumen (ver `ITEM_VOLUME`). */
+export type Holds = Record<HoldId, number>;
+const SUPPLY_GOOD = { proyectil: "municion", misil: "misiles", celda: "celda_energia" } as const;
+
+/** Bodegas de una nave: carga general, tanques de carga (hélix) y pañol de munición. */
+export function shipHolds(id: string): Holds {
+  const c = SHIP_CLASSES[id];
+  const out: Holds = { general: 0, combustible: 0, municion: 0 };
+  if (!c) return out;
+  out.general = c.cargo ?? 0;
+  out.combustible = (c.holds?.combustible ?? 0) + (c.logistics?.fuel ?? 0) * ITEM_VOLUME.helix;
+  out.municion = c.holds?.municion ?? 0;
+  for (const l of SUPPLY_IDS) out.municion += (c.logistics?.ammo?.[l] ?? 0) * ITEM_VOLUME[SUPPLY_GOOD[l]];
+  return out;
+}
+
+export function holdsOf(ships: Record<string, number>, damaged: { id: string }[] = []): Holds {
+  const out: Holds = { general: 0, combustible: 0, municion: 0 };
+  const add = (id: string, n: number) => {
+    const h = shipHolds(id);
+    for (const k of ["general", "combustible", "municion"] as HoldId[]) out[k] += n * h[k];
+  };
+  for (const [id, n] of Object.entries(ships)) if (n > 0) add(id, n);
+  for (const d of damaged) add(d.id, 1);
+  return out;
+}
+
+/** Volumen que ocupa una carga en cada bodega. */
+export function loadVolumes(cargo: Resources | undefined, goods: Goods | undefined): Holds {
+  const out: Holds = { general: 0, combustible: 0, municion: 0 };
+  for (const r of RESOURCES) out.general += (cargo?.[r] ?? 0) * ITEM_VOLUME[r];
+  for (const g of GOODS) {
+    const n = goods?.[g] ?? 0;
+    if (n > 0) out[holdOf(g)] += n * ITEM_VOLUME[g];
+  }
+  return out;
+}
+
+/** Hélix de un asentamiento (el combustible de las naves). */
+export const fuelStock = (p: Planet) => stockOf(p, FUEL);
+
+/** Lo que cabe en la bodega de carga general (mena y materiales). */
 export function cargoCapacity(ships: Record<string, number>, damaged: DamagedShip[] = []): number {
   let c = 0;
   for (const [id, n] of Object.entries(ships)) c += n * (SHIP_CLASSES[id]!.cargo ?? 0);
@@ -510,9 +552,17 @@ export interface MissionPlan {
   /** Cuánto aguanta la flota lejos de casa (víveres y repuestos), en ms de reloj real. */
   autonomyMs: number;
   cargo: number;
+  /** Bodegas de la flota y lo que queda libre después del hélix y la munición del viaje (volumen). */
+  holds: Holds;
+  free: Holds;
   /** Minería: extracción por hora, bodega de mena y tiempo hasta llenarla. */
   mining?: { perHour: number; hold: number; fillMs: number; security: Security; pirateChance: number; escorts: number };
 }
+
+const hasHold = (id: string) => {
+  const h = shipHolds(id);
+  return h.general + h.combustible + h.municion > 0;
+};
 
 /** Naves que puede llevar cada misión (las demás no se ofrecen). */
 export function missionAllows(kind: MissionKind, id: string): boolean {
@@ -534,11 +584,11 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
     case "mineria":
       return isMiner(id) || isWarship(id) || id === "carguero_ligero" || isLogistics(id);
     case "transporte":
-      return (!c.combatant || !!c.civil) && (c.cargo ?? 0) > 0 && id !== "colonizadora";
+      return (!c.combatant || !!c.civil) && hasHold(id) && id !== "colonizadora";
     case "despliegue":
       return true;
     case "comercio":
-      return !isMiner(id) && id !== "sonda" && id !== "colonizadora" && id !== "terraformadora" && ((c.cargo ?? 0) > 0 || isWarship(id));
+      return !isMiner(id) && id !== "sonda" && id !== "colonizadora" && id !== "terraformadora" && (hasHold(id) || isWarship(id));
   }
 }
 
@@ -720,12 +770,12 @@ export function planMission(
   // Las flotas que pueden combatir llevan además una reserva para maniobrar y huir (si hay helio-3 en el planeta).
   const fights = kind === "ataque" || kind === "mineria" || kind === "comercio";
   const combatReserve = fights ? combatFuelReserve(chosen, state.research) : 0;
-  const haveFuel = Math.floor(getPlanet(state, planetId).resources.helio3);
+  const haveFuel = Math.floor(fuelStock(getPlanet(state, planetId)));
   const fuel = Math.floor(orders.fuel ?? Math.min(tank, Math.max(fuelNeed, Math.min(fuelNeed + combatReserve, haveFuel))));
   if (!(fuel >= 0)) return { ok: false, reason: "Combustible no válido" };
-  if (fuelOneWay > tank) return { ok: false, reason: `Demasiado lejos: la ida gasta ${fuelOneWay.toLocaleString("es")} de helio-3 y en los tanques caben ${tank.toLocaleString("es")}` };
-  if (fuel < fuelOneWay) return { ok: false, reason: `No llega: la ida necesita ${fuelOneWay.toLocaleString("es")} de helio-3` };
-  if (fuel > tank) return { ok: false, reason: `En los tanques caben ${tank.toLocaleString("es")} de helio-3` };
+  if (fuelOneWay > tank) return { ok: false, reason: `Demasiado lejos: la ida gasta ${fuelOneWay.toLocaleString("es")} de hélix y en los tanques caben ${tank.toLocaleString("es")}` };
+  if (fuel < fuelOneWay) return { ok: false, reason: `No llega: la ida necesita ${fuelOneWay.toLocaleString("es")} de hélix` };
+  if (fuel > tank) return { ok: false, reason: `En los tanques caben ${tank.toLocaleString("es")} de hélix` };
   const drift = fuel < fuelNeed;
   const healthy: Record<string, number> = {};
   for (const [id, n] of Object.entries(chosen)) {
@@ -733,6 +783,17 @@ export function planMission(
     if (h > 0) healthy[id] = h;
   }
   const cargo = cargoCapacity(healthy, damaged);
+  // Bodegas: mena y materiales en la de carga; el hélix y la munición, solo en tanques y pañoles de carga
+  // (naves de suministro y transportes L y XL). El hélix del viaje que no cabe en los tanques propios va en los de carga.
+  const holds = holdsOf(healthy, damaged);
+  const ownTank = Math.ceil(fuelTank(chosen, damaged, false));
+  const fuelInHold = Math.max(0, fuel - ownTank);
+  const ammoInHold = supplyInHolds(chosen, damaged, supply);
+  const free: Holds = {
+    general: holds.general,
+    combustible: Math.max(0, holds.combustible - fuelInHold * ITEM_VOLUME.helix),
+    municion: Math.max(0, holds.municion - ammoInHold),
+  };
 
   const load = orders.cargo ?? ZERO();
   const goodsLoad = orders.goods ?? {};
@@ -740,18 +801,25 @@ export function planMission(
   if (loadTotal > 0) {
     if (kind !== "transporte" && kind !== "despliegue" && kind !== "comercio") return { ok: false, reason: "Esta misión no lleva carga" };
     if (RESOURCES.some((r) => load[r] < 0) || GOODS.some((g) => (goodsLoad[g] ?? 0) < 0)) return { ok: false, reason: "Carga no válida" };
-    if (loadTotal > cargo) return { ok: false, reason: `La bodega es de ${cargo.toLocaleString("es")}` };
+    const vol = loadVolumes(load, goodsLoad);
+    if (vol.general > free.general) return { ok: false, reason: `La bodega de carga es de ${free.general.toLocaleString("es")} (mena y materiales)` };
+    if (vol.combustible > free.combustible)
+      return { ok: false, reason: holds.combustible <= 0 ? "El hélix solo viaja en naves de suministro, cisternas o transportes L y XL" : `En los tanques de carga caben ${Math.floor(free.combustible / ITEM_VOLUME.helix).toLocaleString("es")} de hélix` };
+    if (vol.municion > free.municion)
+      return { ok: false, reason: holds.municion <= 0 ? "La munición solo viaja en naves de suministro o transportes L y XL" : `El pañol de munición es de ${Math.floor(free.municion).toLocaleString("es")} de volumen` };
     for (const r of RESOURCES) {
-      const need = load[r] + (r === "helio3" ? fuel : 0);
-      if (p.resources[r] + 1e-9 < need) return { ok: false, reason: `No hay tanto ${r === "helio3" ? "helio-3" : r} (con el combustible)` };
+      if (p.resources[r] + 1e-9 < load[r]) return { ok: false, reason: `No hay tanto ${r === "helio3" ? "helio-3" : r}` };
     }
     for (const g of GOODS) {
-      if ((goodsLoad[g] ?? 0) > stockOf(p, g) + 1e-9) return { ok: false, reason: g === "municion" ? "No hay tanta munición en el depósito" : "No hay tantos bienes en el asentamiento" };
+      const need = (goodsLoad[g] ?? 0) + (g === FUEL ? fuel : 0);
+      if ((goodsLoad[g] ?? 0) > 0 && need > stockOf(p, g) + 1e-9)
+        return { ok: false, reason: g === FUEL ? "No hay tanto hélix (con el del viaje)" : MUNITION_LINE[g] ? "No hay tanta munición en el depósito" : "No hay tantos bienes en el asentamiento" };
     }
   }
   if (kind === "transporte" && loadTotal <= 0) return { ok: false, reason: "Elige qué llevar" };
-  if (kind === "comercio" && cargo <= 0) return { ok: false, reason: "Un convoy necesita bodega: lleva cargueros" };
-  if (p.resources.helio3 + 1e-9 < fuel) return { ok: false, reason: `Faltan ${Math.ceil(fuel - p.resources.helio3)} de helio-3 para el viaje` };
+  if (kind === "comercio" && holds.general + holds.combustible + holds.municion <= 0) return { ok: false, reason: "Un convoy necesita bodega: lleva cargueros" };
+  const fuelHave = fuelStock(p);
+  if (fuelHave + 1e-9 < fuel) return { ok: false, reason: `Faltan ${Math.ceil(fuel - fuelHave).toLocaleString("es")} de hélix para el viaje (refínalo en la Planta de hélix o cómpralo)` };
 
   if (kind === "mineria" && target.type === "cuerpo") {
     const cap = miningCapacity(state, healthy, damaged);
@@ -768,12 +836,12 @@ export function planMission(
     value: {
       ships: healthy, damaged, distance: leg.distance, travelMs: leg.ms,
       backMs: kind === "despliegue" ? 0 : drift ? driftMs(back.ms, fuel, fuelOneWay, fuelNeed) : back.ms,
-      fuel, fuelNeed, fuelOneWay, combatReserve, tank, drift, cargo, autonomyMs: fleetAutonomyMs(state, chosen, damaged), ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
+      fuel, fuelNeed, fuelOneWay, combatReserve, tank, drift, cargo, holds, free, autonomyMs: fleetAutonomyMs(state, chosen, damaged), ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
     },
   };
 }
 
-/** Envía una flota. Las naves salen del planeta y el helio-3 se paga al salir. */
+/** Envía una flota. Las naves salen del planeta y el hélix se paga al salir. */
 export function sendMission(
   state: GameState, planetId: string, kind: MissionKind, target: MissionTarget, ships: Record<string, number>, nowMs: number,
   orders: FleetOrders = {},
@@ -792,7 +860,7 @@ export function launchMission(
   const v = plan.value;
   for (const [id, n] of Object.entries(v.ships)) add(p.ships, id, -n);
   for (const d of v.damaged) p.damaged.splice(p.damaged.indexOf(d), 1);
-  p.resources.helio3 -= v.fuel;
+  addStock(p, FUEL, -v.fuel);
   const cargo = ZERO();
   const carries = kind === "transporte" || kind === "despliegue" || kind === "comercio";
   if (orders.cargo && carries) {
@@ -922,19 +990,27 @@ export function combatFuelReserve(ships: Record<string, number>, research?: Reco
   return Math.ceil(f * (COMBAT.fuelPerRound * SIEGE.maxRounds + COMBAT.fleeKm) * (1 - saving));
 }
 
-/** Helio-3 que cabe en los tanques de una flota. */
-export function fuelTank(ships: Record<string, number>, damaged: { id: string }[] = []): number {
+/** Hélix que cabe en los tanques de una flota (con `withHolds`, también en los tanques de carga). */
+export function fuelTank(ships: Record<string, number>, damaged: { id: string }[] = [], withHolds = true): number {
   let f = 0;
-  let extra = 0;
-  for (const [id, n] of Object.entries(ships)) {
-    f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
-    extra += n * (SHIP_CLASSES[id]?.logistics?.fuel ?? 0);
-  }
-  for (const d of damaged) {
-    f += SHIP_CLASSES[d.id]?.fuel ?? 0;
-    extra += SHIP_CLASSES[d.id]?.logistics?.fuel ?? 0;
-  }
+  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
+  for (const d of damaged) f += SHIP_CLASSES[d.id]?.fuel ?? 0;
+  const extra = withHolds ? holdsOf(ships, damaged).combustible / ITEM_VOLUME.helix : 0;
   return Math.ceil(f * FUEL_TANK_KM + extra);
+}
+
+/** Volumen de la munición de la flota que va en pañoles (lo que no cabe en las armas). */
+export function supplyInHolds(ships: Record<string, number>, damaged: { id: string }[], loaded: Supplies): number {
+  const cap = fleetSupplyCapacity(ships, damaged);
+  let vol = 0;
+  for (const l of SUPPLY_IDS) {
+    let hold = 0;
+    for (const [id, n] of Object.entries(ships)) hold += n * (SHIP_CLASSES[id]?.logistics?.ammo?.[l] ?? 0);
+    for (const d of damaged) hold += SHIP_CLASSES[d.id]?.logistics?.ammo?.[l] ?? 0;
+    const inWeapons = cap[l] - hold;
+    vol += Math.min(hold, Math.max(0, loaded[l] - inWeapons)) * ITEM_VOLUME[SUPPLY_GOOD[l]];
+  }
+  return vol;
 }
 
 /** Lo que rinden las naves cuando la flota se queda sin víveres ni repuestos. */
@@ -1723,8 +1799,8 @@ function land(state: GameState, m: Mission, dest: Planet, at: number) {
   // La munición de las naves se queda a bordo (sin reponer: eso se hace a mano, como reparar).
   dockSupply(dest, m.loaded);
   if (m.basicLoaded) storeSupply(dest, "proyectil", m.basicLoaded); // partidas antiguas
-  // El helio-3 que sobró en los tanques se descarga.
-  if (m.fuelLoaded !== undefined && m.fuelNeed !== undefined) dest.resources.helio3 += Math.max(0, m.fuelLoaded - m.fuelNeed);
+  // El hélix que sobró en los tanques se descarga.
+  if (m.fuelLoaded !== undefined && m.fuelNeed !== undefined) addStock(dest, FUEL, Math.max(0, m.fuelLoaded - m.fuelNeed));
   for (const r of RESOURCES) dest.resources[r] += m.cargo[r];
   unloadGoods(dest, m.goods);
 }
@@ -1829,7 +1905,7 @@ export const DOCKED_ORDER_TEXT: Record<DockedOrder, { name: string; text: string
     text: "No combate. Si la flota defensora y las defensas caen, las naves atracadas quedan indefensas en los astilleros y lo más probable es que se pierdan.",
   },
   reserva: { name: "Reserva", text: "Las naves de combate esperan y entran en cuanto cae la flota defensora. Las civiles se quedan atracadas." },
-  huir: { name: "Huir y volver", text: "Salen del sistema al sonar la alarma y vuelven cuando acaba la batalla. Pagan del planeta el helio-3 del salto; sin él, se quedan atracadas." },
+  huir: { name: "Huir y volver", text: "Salen del sistema al sonar la alarma y vuelven cuando acaba la batalla. Pagan del planeta el hélix del salto; sin él, se quedan atracadas." },
   luna: { name: "Refugiarse en la luna", text: "Se mudan a la luna del planeta (necesita dique lunar) y se quedan allí. Sin luna con dique, se quedan atracadas." },
 };
 
@@ -1904,7 +1980,7 @@ export function guardPreview(state: GameState, p: Planet) {
   const restAll = withDamaged(s.rest, s.restDamaged);
   const fleeCost = count(restAll) > 0 ? fuelCost(restAll, COMBAT.fleeKm * 1000, state.research) : 0;
   return {
-    guard: g, ships: all, count: count(all), tank, fuelWant, fuelHave: Math.floor(p.resources.helio3), cap, share, target,
+    guard: g, ships: all, count: count(all), tank, fuelWant, fuelHave: Math.floor(fuelStock(p)), cap, share, target,
     depot: { ...depotOf(p) }, rest: restAll, restCount: count(restAll), fleeCost, moon: refugeMoon(state, p),
   };
 }
@@ -1999,14 +2075,14 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (count(restAll) > 0) {
     if (order === "huir") {
       const cost = fuelCost(restAll, COMBAT.fleeKm * 1000, state.research);
-      if (p.resources.helio3 >= cost) {
-        p.resources.helio3 -= cost;
+      if (fuelStock(p) >= cost) {
+        addStock(p, FUEL, -cost);
         away = docked;
         docked = { ships: {}, damaged: [] };
-        notes.push(`El resto de la flota salió del sistema al sonar la alarma (${num0(cost)} de helio-3) y volvió al acabar.`);
+        notes.push(`El resto de la flota salió del sistema al sonar la alarma (${num0(cost)} de hélix) y volvió al acabar.`);
       } else {
         order = "atracada";
-        notes.push(`No había ${num0(cost)} de helio-3 para que huyera el resto de la flota: se quedó atracada.`);
+        notes.push(`No había ${num0(cost)} de hélix para que huyera el resto de la flota: se quedó atracada.`);
       }
     } else if (order === "luna") {
       const moon = refugeMoon(state, p);
@@ -2051,8 +2127,8 @@ function raidArrives(state: GameState, raidIdx: number) {
   // Helio-3: se carga del planeta al % elegido; lo que sobra vuelve.
   const loadFuel = (ships: Record<string, number>, damaged: DamagedShip[]) => {
     const want = Math.floor((fuelTank(ships, damaged) * g.fuelPct) / 100);
-    const f = Math.max(0, Math.min(want, Math.floor(p.resources.helio3)));
-    p.resources.helio3 -= f;
+    const f = Math.max(0, Math.min(want, Math.floor(fuelStock(p))));
+    addStock(p, FUEL, -f);
     return f;
   };
   const guardFuel = count(split.guard) + split.guardDamaged.length > 0 ? loadFuel(split.guard, split.guardDamaged) : 0;
@@ -2125,7 +2201,7 @@ function raidArrives(state: GameState, raidIdx: number) {
     const ri = roles.indexOf("reserve");
     const guardUsed = gi >= 0 ? fuelUsed[gi] ?? 0 : 0;
     const resUsed = ri >= 0 ? fuelUsed[ri] ?? 0 : 0;
-    p.resources.helio3 += Math.max(0, guardFuel - guardUsed) + Math.max(0, resFuel - resUsed);
+    addStock(p, FUEL, Math.max(0, guardFuel - guardUsed) + Math.max(0, resFuel - resUsed));
     if (gi >= 0)
       guardInfo = {
         ships: count(withDamaged(split.guard, split.guardDamaged)), fuelLoaded: guardFuel, fuelUsed: guardUsed, ammoTopUp: topUp,

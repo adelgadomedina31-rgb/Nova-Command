@@ -80,6 +80,7 @@ describe("flota defensora y flota atracada", () => {
     const p = g.planets[0]!;
     p.ships = { fragata: 6 };
     p.resources.helio3 = 50_000;
+    p.goods = { ...p.goods, helix: 1e6 };
     setGuard(g, "p1", { mode: "todas", fuelPct: 40, ammoPct: 100 });
     const prev = guardPreview(g, p);
     expect(prev.count).toBe(6);
@@ -98,6 +99,7 @@ describe("flota defensora y flota atracada", () => {
     p.ships = { fragata: 6, carguero_ligero: 3 };
     p.defenses = { centinela: 6, enjambre: 4 };
     p.resources.helio3 = 50_000;
+    p.goods = { ...p.goods, helix: 1e6 };
     setGuard(g, "p1", { mode: "seleccion", ships: { fragata: 2 }, others: "huir" });
     nextRaid(g);
     const he = p.resources.helio3;
