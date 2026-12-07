@@ -33,11 +33,11 @@ export interface AmmoType {
   vsHull?: number;
   /** Daño extra contra escudos. */
   vsShield?: number;
-  /** Armas que la usan. Sin lista: las de proyectil (cañones, antiaéreas y riel). */
+  /** Armas que la usan. Sin lista: las de proyectil (cañones, cañones rotativos y riel). */
   families?: WeaponFamily[];
 }
 
-const KINETIC: WeaponFamily[] = ["proyectil", "antiaerea", "riel"];
+const KINETIC: WeaponFamily[] = ["proyectil", "rotativo", "riel"];
 
 /** Tipos de munición de proyectil (documento: "Tipos dentro de una clase de proyectil"). */
 export const AMMO_TYPES: Record<string, AmmoType> = {

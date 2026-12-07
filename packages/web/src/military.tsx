@@ -19,6 +19,7 @@ import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./
 import { ScanPanel } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
+import { DockedFleet } from "./fleetdock";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -63,7 +64,7 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
     <>
       <section className="panel">
         <div className="lbl">Flota atracada en {planet.name}</div>
-        <ShipList ships={planet.ships} planet={planet} empty={planet.kind === "planeta" ? "No hay naves. Fabrícalas en el Astillero." : "No hay naves aquí."} />
+        <DockedFleet game={game} planet={planet} damagedBy={damagedBy} />
         {officers.length > 0 && (
           <div className="small mt">
             Oficiales con base aquí:{" "}
@@ -99,8 +100,8 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
           Defensas: {num(Object.values(planet.defenses).reduce((a, n) => a + n, 0))} (en Centro de defensa; disparan la munición del depósito).
         </div>
         <div className="small muted">
-          Límites: {lim.military} puestos de combate (una fragata o un escuadrón de {lim.squadron} cazas) · {lim.support} de apoyo
-          (cargueros, recicladores y mineras; las sondas no cuentan) · {lim.attackMissions} {lim.attackMissions === 1 ? "ataque" : "ataques"} a la vez.
+          Un puesto de combate es una fragata o un escuadrón de {lim.squadron} cazas; los de apoyo, cargueros, recicladores y mineras (las sondas no cuentan) ·{" "}
+          {lim.attackMissions} {lim.attackMissions === 1 ? "ataque" : "ataques"} a la vez.
         </div>
       </section>
 
@@ -113,7 +114,7 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
           <div className="lbl">Mover flota o recursos</div>
           <div className="small muted">
             Despliega naves en otro asentamiento (se quedan allí: los planetas y las lunas con dique lunar pueden recibirlas) o manda cargueros con
-            mena y materiales (los cargueros) o hélix y munición (naves de suministro y transportes L y XL), por ejemplo para que tus flotas repostan en una luna.
+            mena y materiales (los cargueros) o hélix y munición (cisternas, naves de munición y transportes L y XL), por ejemplo para que tus flotas repostan en una luna.
           </div>
           <div className="row">
             <select className="sel" value={dest?.id ?? ""} onChange={(e) => setMoveTo(e.target.value)} aria-label="Destino">
@@ -598,13 +599,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                   ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
                   : ` · vuelve en ${duration(v.travelMs + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
           {" "}· hélix <ItemAmt item="helix" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
-          {Number.isFinite(v.autonomyMs) && <> · autonomía {duration(v.autonomyMs)}</>}
           {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
-          {Number.isFinite(v.autonomyMs) && plan.kind !== "despliegue" && v.autonomyMs < v.travelMs + v.backMs + (v.mining?.fillMs ?? 0) && (
-            <div className="warn">
-              Se quedarán sin víveres antes de volver: rinden un 30 % menos en combate{plan.kind === "mineria" ? " y cortan la extracción" : ""}. Lleva naves de suministro.
-            </div>
-          )}
         </div>
       ) : (
         <div className="small why">{check.ok ? "" : check.reason}</div>
@@ -672,8 +667,8 @@ function ShipPicker({ ids, available, sel, setSel }: {
 
 const HOLD_TEXT: Record<HoldId, string> = {
   general: "Mena y materiales: ferrita, silicio, helio-3, raros y refinados.",
-  combustible: "Hélix. Solo en naves de suministro, cisternas y transportes L y XL. Ocupa el doble que la mena.",
-  municion: "Proyectiles, misiles y celdas. Solo en naves de suministro y transportes L y XL. Abulta más (un misil ocupa 6).",
+  combustible: "Hélix. Solo en cisternas, logística mixta y transportes L y XL. Ocupa el doble que la mena.",
+  municion: "Proyectiles, misiles y celdas. Solo en naves de munición, logística mixta y transportes L y XL. Abulta más (un misil ocupa 6).",
 };
 
 /** Carga por bodegas: cada cosa en la suya, con su volumen. */

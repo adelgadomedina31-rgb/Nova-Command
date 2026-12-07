@@ -5,25 +5,25 @@
 export const LORE: Record<string, string> = {
   // ───────────── Naves militares ─────────────
   caza_ligero:
-    "El caballo de batalla de todas las flotas desde la primera expansión. Un piloto, un reactor de combustión y cuatro cañones de 20 mm: no aguanta un impacto serio, pero en escuadrones de diez satura a cualquier nave que no lleve antiaéreas. Los veteranos dicen que un caza ligero se paga solo si se lleva por delante un carguero.",
+    "El caballo de batalla de todas las flotas desde la primera expansión. Un piloto, un reactor de combustión y cuatro cañones de 20 mm: no aguanta un impacto serio, pero en escuadrones de diez satura a cualquier nave que no lleve armas S. Los veteranos dicen que un caza ligero se paga solo si se lleva por delante un carguero.",
   interceptor:
     "Diseñado para cazar cazas. Su motor sobredimensionado y su ordenador de tiro le permiten encadenar ráfagas contra blancos pequeños y rápidos, y alcanzar a los cargueros que intentan huir. Es frágil: frente a una fragata bien armada dura poco.",
   caza_bombardero:
-    "Un caza con panza de bombardero. Lleva menos cañones que un caza ligero, pero sus cargas pesadas abren cascos de fragatas y castigan defensas ligeras. Necesita cobertura: sin escolta, las antiaéreas lo derriban antes de soltar la carga.",
+    "Un caza con panza de bombardero. Lleva menos cañones que un caza ligero, pero sus cargas pesadas abren cascos de fragatas y castigan defensas ligeras. Necesita cobertura: sin escolta, los cañones rotativos y los láseres de pulso lo derriban antes de soltar la carga.",
   fragata:
     "La nave más pequeña con tripulación de verdad. Un cañón principal de 120 mm, baterías ligeras y un par de lanzamisiles la convierten en la navaja suiza de las flotas jóvenes: lo bastante dura para escoltar convoyes y lo bastante barata para perder alguna.",
   fragata_escolta:
-    "Una fragata reconvertida para proteger a otras naves. Cambia potencia de fuego por antiaéreas y sensores, y se pega a cargueros y mineras para quitarles de encima cazas y misiles.",
+    "Una fragata reconvertida para proteger a otras naves. Cambia potencia de fuego por armas S (ocho cañones de 20 mm y micromisiles) y sensores, y se pega a cargueros y mineras para quitarles de encima cazas y misiles.",
   destructor:
-    "Nació para acabar con los enjambres de cazas. Doce antiaéreas, láseres ligeros y misiles hacen de cada destructor un paraguas para la flota. Contra cruceros se queda corto: su blindaje está pensado para metralla, no para artillería.",
+    "Nació para acabar con los enjambres de cazas. Doce cañones rotativos, cuatro láseres medios y misiles ligeros hacen de cada destructor un paraguas para la flota. Contra cruceros se queda corto: su blindaje está pensado para metralla, no para artillería.",
   crucero:
-    "El núcleo de una flota seria. Láseres pesados de largo alcance, una batería de 120 mm, misiles y veinte antiaéreas: dispara a todo y aguanta casi todo. Es caro y lento de construir, y cada uno perdido se nota durante semanas.",
+    "El núcleo de una flota seria. Láseres pesados de largo alcance, una batería de 120 mm, misiles y veinte cañones rotativos: dispara a todo y aguanta casi todo. Es caro y lento de construir, y cada uno perdido se nota durante semanas.",
   crucero_pesado:
     "Un crucero con cañones de riel de largo alcance. Empieza a disparar antes que nadie y castiga cruceros y naves grandes desde una distancia a la que pocos responden. Sus versiones especializadas cambian cañones por blindaje o por motores.",
   crucero_batalla:
     "Más rápido que un acorazado y mejor armado que un crucero. Persigue, alcanza y destroza. Su punto flaco es el blindaje: si lo atrapan en una pelea larga, pierde contra naves de línea más pesadas.",
   acorazado:
-    "Una montaña de blindaje con cañones de plasma. Ocho piezas pesadas hunden cualquier cosa de su tamaño y cuarenta antiaéreas mantienen lejos a los cazas. Lento, carísimo y casi imposible de abatir sin torpedos o artillería pesada.",
+    "Una montaña de blindaje con cañones de plasma. Ocho piezas pesadas hunden cualquier cosa de su tamaño y cuarenta cañones rotativos mantienen lejos a los cazas. Lento, carísimo y casi imposible de abatir sin torpedos o artillería pesada.",
   bombardero_linea:
     "Una nave de línea hecha para atacar planetas. Bajo su casco lleva bombas orbitales que pulverizan búnkeres, cañones y escudos de superficie. Contra flotas es un estorbo: hay que escoltarlo hasta la órbita.",
   dreadnought:
@@ -31,7 +31,7 @@ export const LORE: Record<string, string> = {
   portanaves:
     "Una base volante. Lanza oleadas de cazas propios, lleva su taller, sus pañoles y su hélix, y coordina a toda la flota desde el centro de la formación. Su armamento directo es modesto: su fuerza está en lo que lleva dentro.",
   titan:
-    "La nave más grande que se puede construir. Lanzas de plasma capaces de partir un acorazado, decenas de cañones pesados y ochenta antiaéreas. Hacerlo cuesta lo que una colonia entera y tarda meses: perderlo es una derrota que se recuerda.",
+    "La nave más grande que se puede construir. Lanzas de plasma capaces de partir un acorazado, decenas de cañones pesados y ochenta cañones rotativos. Hacerlo cuesta lo que una colonia entera y tarda meses: perderlo es una derrota que se recuerda.",
 
   // ───────────── Transporte ─────────────
   carguero_ligero:
@@ -53,11 +53,19 @@ export const LORE: Record<string, string> = {
 
   // ───────────── Logística y reparación ─────────────
   nave_suministro:
-    "La despensa de la flota. No lleva carga general: sus tanques guardan hélix y sus pañoles munición de las tres líneas, además de víveres y repuestos. Con ella, una flota aguanta muchos más días lejos de casa.",
+    "Un pañol volante: solo lleva munición de las tres líneas (proyectiles, misiles y celdas) para rearmar a la flota lejos de casa. Ni mena ni combustible: para el hélix está la cisterna.",
+  cisterna_ligera:
+    "Un tanque de hélix con motores. La cisterna más pequeña: acompaña a patrullas y escuadrones para que lleguen más lejos y puedan volver.",
   nave_suministro_media:
-    "Una nave de suministro de tamaño M con pañoles reforzados. Puede rearmar a un escuadrón entero de destructores y cruceros en plena campaña.",
+    "Una nave de munición de tamaño M con pañoles reforzados. Puede rearmar a un escuadrón entero de destructores y cruceros en plena campaña.",
   nodriza_logistica:
-    "Una base de suministro con motores. Lleva hélix, munición y víveres para una flota de línea completa durante semanas. Sin ella, las campañas lejanas son imposibles.",
+    "Una base de suministro con motores: la primera nave que lleva a la vez munición y hélix, en pañoles y tanques separados. Mantiene viva a una flota de línea en una campaña lejana.",
+  nave_arsenal:
+    "Un arsenal L: pañoles blindados de proa a popa con munición para una gran flota. Lenta y valiosa; los piratas saben que hundirla deja a una flota entera sin balas.",
+  cisterna_pesada:
+    "Una cisterna L, casi un depósito orbital con motores. Lleva el hélix que quema una flota de línea durante toda una campaña.",
+  nodriza_flota:
+    "La base volante de una flota de capitales. Pañoles y tanques del tamaño de un astillero: munición de las tres líneas y hélix para semanas. Lleva cañones rotativos y láseres de pulso para no ser presa fácil de los cazas.",
   cisterna:
     "Un depósito de hélix con alas. Solo lleva combustible, pero mucho: extiende el alcance de cualquier flota o reabastece una luna lejana.",
   nave_taller:
@@ -99,7 +107,7 @@ export const LORE: Record<string, string> = {
   centinela:
     "La torreta más barata del Centro de defensa: un cañón de 40 mm. Sola no hace nada; a cientos, absorbe disparos que irían a defensas más caras.",
   enjambre:
-    "Baterías antiaéreas automáticas. Llenan el cielo de metralla contra cazas y derriban misiles y torpedos antes de que lleguen.",
+    "Cañones rotativos automáticos (armas S). Llenan el cielo de metralla contra cazas y derriban misiles y torpedos antes de que lleguen.",
   avispa:
     "Lanzamisiles ligeros de superficie, eficaces contra cazas y fragatas. Gastan misiles del depósito: sin munición, se quedan mirando.",
   bastion:
@@ -107,7 +115,7 @@ export const LORE: Record<string, string> = {
   martillo:
     "Artillería de 400 mm en búnker. Sus proyectiles revientan cruceros, pero tarda en recargar y apenas sirve contra cazas.",
   tormenta_acero:
-    "La antiaérea pesada: cortinas de fuego que barren escuadrones enteros y frenan las oleadas de misiles.",
+    "Cañones rotativos pesados de 40 mm: cortinas de fuego que barren escuadrones enteros y frenan las oleadas de misiles.",
   lanza:
     "Un láser ligero de defensa. Sigue bien a los blancos rápidos y gasta celdas de energía en lugar de proyectiles.",
   aurora:
@@ -125,7 +133,7 @@ export const LORE: Record<string, string> = {
   condor:
     "Misiles pesados en órbita. Largo alcance y cabezas capaces de abrir el casco de una nave de línea.",
   leviatan:
-    "Torpedos orbitales. Lentos y fáciles de derribar para una flota con antiaéreas, pero devastadores contra naves grandes.",
+    "Torpedos orbitales. Lentos y fáciles de derribar para una flota con cañones rotativos, pero devastadores contra naves grandes.",
   kraken:
     "Torpedos de clase capital. Cada impacto puede partir un acorazado. Es la respuesta de un planeta a los dreadnoughts.",
   relampago:
@@ -161,7 +169,11 @@ export const LORE: Record<string, string> = {
   represa_hidro:
     "Solo en planetas con agua líquida. Mucha energía estable a cambio de una obra cara.",
   banco_baterias:
-    "Acumuladores que guardan la energía sobrante. Sostienen el planeta si caen los satélites o se dañan las centrales, y cargan las celdas de láser y plasma.",
+    "Una central blindada donde se apilan las baterías. Cada nivel sube el tope. Sostiene el planeta si caen los satélites o se dañan las centrales, y de ella sale la energía de las celdas de láser y plasma.",
+  planta_baterias:
+    "Una cadena de montaje que convierte la energía sobrante en baterías: 25 de energía y 4 de silicio cada una. Tú decides a qué ritmo trabaja; sin energía sobrante, se para.",
+  deposito_helix:
+    "Tanques enterrados y blindados para el hélix refinado. Sin depósito el planeta guarda poco combustible y la planta se detiene en cuanto se llena.",
   almacen_ferrita: "Depósitos blindados para la ferrita. Si se llenan, la mina deja de rendir.",
   almacen_silicio: "Silos climatizados para el silicio extraído.",
   tanque_helio3: "Tanques criogénicos para el helio-3 en bruto, a la espera de las obras o de la Planta de hélix.",

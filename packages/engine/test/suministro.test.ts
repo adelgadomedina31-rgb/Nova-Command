@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  SCHEMA_VERSION, SHIP_CLASSES, SIZES, advance, batteryCapacity, createGame, depotCapacity, deserialize, dischargeCells, dockedSupplyCapacity,
+  BATTERY, SCHEMA_VERSION, SHIP_CLASSES, SIZES, advance, batteryCapacity, batteryPlantMax, productionRates, setBatteryPct, createGame, depotCapacity, deserialize, dischargeCells, dockedSupplyCapacity,
   energyBalance, fleetSupplyCapacity, fuelTank, planMission, rearmFleet, resolveBattle, sendMission, serialize, sizeOf,
-  PRODUCTION_BY_ID, systemAt, fleetAutonomyDays, fleetAutonomyMs, fleetPositions, focusMix, hullClassOf,
+  PRODUCTION_BY_ID, systemAt, fleetPositions, unitProfile, focusMix, hullClassOf,
   type BattleInput, type FleetInput, type GameState,
 } from "../src/index";
 
@@ -135,40 +135,60 @@ describe("combustible", () => {
 });
 
 describe("baterías", () => {
-  it("guardan lo que sobra y cubren un déficit hasta vaciarse", () => {
+  it("la planta las fabrica con la energía que sobra, hasta el tope del banco, y cubren un déficit hasta vaciarse", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.buildings.banco_baterias = 1;
-    p.ammoAuto = false; // las celdas también tiran de la batería
-    p.battery = 0;
+    p.ammoAuto = false; // las celdas también tiran de las baterías
+    p.goods.bateria = 0;
     const cap = batteryCapacity(p);
-    expect(cap).toBeGreaterThan(4000);
-    advance(g, T0 + 100 * HOUR);
-    expect(p.battery).toBeCloseTo(cap, 0);
+    expect(cap).toBeGreaterThan(150);
+    // Sin planta no se carga nada.
+    advance(g, T0 + 10 * HOUR);
+    expect(p.goods.bateria ?? 0).toBe(0);
+    p.buildings.planta_baterias = 2;
+    advance(g, T0 + 200 * HOUR);
+    expect(p.goods.bateria).toBeCloseTo(cap, 0);
     // Caen las centrales: la reserva mantiene todo funcionando.
     p.buildings.central_termica = 1;
     p.buildings.mina_ferrita = 12;
     const e = energyBalance(p, g.research);
     expect(e.consumed).toBeGreaterThan(e.produced);
     expect(e.ratio).toBe(1);
-    const hours = p.battery / ((e.consumed - e.produced) * g.speed);
+    const hours = ((p.goods.bateria ?? 0) * BATTERY.energy) / ((e.consumed - e.produced) * g.speed);
     advance(g, g.now + (hours / 2) * HOUR);
     expect(energyBalance(p, g.research).ratio).toBe(1);
     advance(g, g.now + hours * HOUR);
-    expect(p.battery).toBe(0);
+    expect(p.goods.bateria ?? 0).toBe(0);
     expect(energyBalance(p, g.research).ratio).toBeLessThan(1);
   });
 
-  it("las celdas de energía se descargan en la batería", () => {
+  it("el ritmo de la planta se elige de 0 a 100 %", () => {
     const g = ready();
     const p = g.planets[0]!;
-    p.battery = 0;
+    p.buildings.banco_baterias = 3;
+    p.buildings.planta_baterias = 1;
+    p.goods.bateria = 0;
+    p.ammoAuto = false;
+    setBatteryPct(g, "p1", 0, T0);
+    advance(g, T0 + 5 * HOUR);
+    expect(p.goods.bateria ?? 0).toBe(0);
+    setBatteryPct(g, "p1", 50, g.now);
+    const r = productionRates(p, { speed: g.speed, research: g.research });
+    expect(r.batteries).toBeGreaterThan(0);
+    expect(r.batteries).toBeLessThanOrEqual(batteryPlantMax(p, g.speed) + 1e-9);
+  });
+
+  it("las celdas de energía se descargan en baterías", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.goods.bateria = 0;
     const cells = p.depot.celda;
     const r = dischargeCells(g, "p1", 50);
     if (!r.ok) throw new Error(r.reason);
     expect(r.value).toBe(50);
     expect(p.depot.celda).toBe(cells - 50);
-    expect(p.battery).toBeGreaterThan(0);
+    expect(p.goods.bateria ?? 0).toBeGreaterThan(0);
   });
 });
 
@@ -189,7 +209,7 @@ describe("guardado v10 → v11", () => {
     expect(p.depot.proyectil).toBe(700);
     expect(p.depot.misil).toBe(depotCapacity(p, "misil"));
     expect(p.aboard).toEqual(dockedSupplyCapacity(p));
-    expect(p.battery).toBe(0);
+    expect(p.goods.bateria ?? 0).toBe(0);
   });
 });
 
@@ -214,12 +234,44 @@ describe("naves nuevas: capitales, mineras, transportes y logística", () => {
     expect(wins).toBeGreaterThanOrEqual(3);
   });
 
-  it("las naves de suministro suben la munición, el helio-3 y la autonomía de la flota", () => {
+  it("las naves de munición suben la munición de la flota y las cisternas su hélix; las mixtas, ambas", () => {
     const base = { fragata: 10 };
-    const withSupply = { fragata: 10, nave_suministro_media: 1 };
-    expect(fleetSupplyCapacity(withSupply).proyectil).toBe(fleetSupplyCapacity(base).proyectil + 10000);
-    expect(fuelTank(withSupply)).toBeGreaterThan(fuelTank(base) + 11000);
-    expect(fleetAutonomyDays(withSupply)).toBeGreaterThan(fleetAutonomyDays(base) * 5);
+    const ammo = { fragata: 10, nave_suministro_media: 1 };
+    expect(fleetSupplyCapacity(ammo).proyectil).toBe(fleetSupplyCapacity(base).proyectil + 10000);
+    expect(fuelTank(ammo)).toBeLessThan(fuelTank(base) + 8000); // solo su propio tanque
+    const tank = { fragata: 10, cisterna_ligera: 1 };
+    expect(fuelTank(tank)).toBeGreaterThan(fuelTank(base) + 7000);
+    expect(fleetSupplyCapacity(tank).proyectil).toBe(fleetSupplyCapacity(base).proyectil);
+    const mixed = { fragata: 10, nodriza_flota: 1 };
+    expect(fleetSupplyCapacity(mixed).proyectil).toBeGreaterThan(fleetSupplyCapacity(base).proyectil);
+    expect(fuelTank(mixed)).toBeGreaterThan(fuelTank(base));
+  });
+
+  it("hay logística de munición y de hélix en S, M y L, y mixta en L y XL; ninguna lleva víveres ni mena", () => {
+    const cls = (id: string) => hullClassOf(SHIP_CLASSES[id]!);
+    const kind = (id: string) => {
+      const l = SHIP_CLASSES[id]!.logistics!;
+      return `${l.ammo ? "m" : ""}${l.fuel ? "h" : ""}`;
+    };
+    const ids = ["nave_suministro", "cisterna_ligera", "nave_suministro_media", "cisterna", "nave_arsenal", "cisterna_pesada", "nodriza_logistica", "nodriza_flota"];
+    expect(ids.map((id) => `${cls(id)}${kind(id)}`)).toEqual(["Sm", "Sh", "Mm", "Mh", "Lm", "Lh", "Lmh", "XLmh"]);
+    for (const id of ids) {
+      expect(SHIP_CLASSES[id]!.cargo ?? 0).toBe(0);
+      expect(PRODUCTION_BY_ID[id]).toBeDefined();
+      expect(PRODUCTION_BY_ID[id]!.role).not.toMatch(/helio|víveres/i);
+    }
+  });
+
+  it("cada variante lleva su propio armamento y no hay ningún arma llamada antiaérea", () => {
+    const sig = (id: string) => SHIP_CLASSES[id]!.weapons.map((w) => `${w.name}×${w.shots}`).join(",");
+    for (const [id, c] of Object.entries(SHIP_CLASSES)) {
+      if (c.variantOf) expect(sig(id), id).not.toBe(sig(c.variantOf));
+      for (const w of c.weapons) expect(w.name.toLowerCase()).not.toContain("antiaérea");
+    }
+    // El Lebrel caza cazas: más armas S que el destructor base.
+    const s = (id: string) => SHIP_CLASSES[id]!.weapons.filter((w) => sizeOf(w) === "S").reduce((a, w) => a + w.shots, 0);
+    expect(s("destructor_lebrel")).toBeGreaterThan(s("destructor") * 1.5);
+    expect(unitProfile("destructor_lebrel").vs.caza).toBe(1);
   });
 
   it("el mercante armado cuenta como apoyo, no como puesto de combate", () => {
@@ -235,22 +287,4 @@ describe("naves nuevas: capitales, mineras, transportes y logística", () => {
     expect(m.ferrita + m.silicio + m.helio3).toBeCloseTo(1, 6);
   });
 
-  it("sin víveres la minería se corta y la flota vuelve", () => {
-    const g = ready();
-    const p = g.planets[0]!;
-    g.research.mineria_espacial = 4;
-    p.ships.nave_minera = 2;
-    const sys = systemAt(g, p.coords);
-    const body = sys.bodies.find((b) => b.kind === "asteroide") ?? sys.bodies.find((b) => b.id !== p.body)!;
-    const target = { type: "cuerpo" as const, coords: p.coords, body: body.id };
-    const sent = sendMission(g, "p1", "mineria", target, { nave_minera: 2 }, T0);
-    if (!sent.ok) throw new Error(sent.reason);
-    expect(sent.value.suppliedUntil).toBe(T0 + fleetAutonomyMs(g, { nave_minera: 2 }));
-    // Víveres para poco más que el viaje: la extracción se corta al acabarse.
-    sent.value.suppliedUntil = sent.value.arriveAt + 60_000;
-    advance(g, sent.value.arriveAt + 120_000);
-    const r = g.reports.find((x) => x.kind === "mineria");
-    expect(r?.title).toContain("sin suministros");
-    expect(sent.value.phase).toBe("vuelta");
-  });
 });

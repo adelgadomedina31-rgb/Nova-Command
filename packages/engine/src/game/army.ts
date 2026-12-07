@@ -22,7 +22,9 @@ import { OFFICER_MAX_LEVEL, PILOT_MAX_LEVEL, PILOT_RANKS, academyCap, addXp, eff
 import { createRng } from "../rng";
 import { getPlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
 import { allocate, nextPrio, reprioritize } from "./orders";
-import { batteryCapacity } from "./economy";
+import { batteriesOf, batteryCapacity } from "./economy";
+import { addStock } from "./industry";
+import { BATTERY } from "../data/goods";
 
 const HOUR = 3_600_000;
 
@@ -458,10 +460,12 @@ export function refillDepot(p: Planet, hours: number, speed: number) {
     const d = SUPPLY_DEPOT[line];
     let n = Math.min(cap - depot[line], depotRefillPerHour(p, line, speed) * hours);
     for (const r of RESOURCES) if (d.cost[r] > 0) n = Math.min(n, p.resources[r] / d.cost[r]);
-    if (d.energy > 0) n = Math.min(n, (p.battery ?? 0) / d.energy);
+    // Las celdas se cargan gastando baterías (25 de energía cada una).
+    const perCell = d.energy / BATTERY.energy;
+    if (perCell > 0) n = Math.min(n, batteriesOf(p) / perCell);
     if (n <= 0) continue;
     for (const r of RESOURCES) p.resources[r] -= d.cost[r] * n;
-    if (d.energy > 0) p.battery = Math.max(0, (p.battery ?? 0) - d.energy * n);
+    if (perCell > 0) addStock(p, "bateria", -Math.min(batteriesOf(p), perCell * n));
     depot[line] += n;
   }
 }
@@ -470,17 +474,17 @@ export function refillDepot(p: Planet, hours: number, speed: number) {
 export const CELL_DISCHARGE = 0.75;
 
 /**
- * Descarga celdas de energía del depósito en las baterías (reserva para cuando
- * fallan las centrales). Devuelve cuántas se descargaron.
+ * Descarga celdas de energía del depósito en baterías (reserva para cuando
+ * fallan las centrales). Devuelve cuántas celdas se descargaron.
  */
 export function dischargeCells(state: GameState, planetId: string, n: number): { ok: true; value: number } | { ok: false; reason: string } {
   const p = getPlanet(state, planetId);
-  const per = SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE;
-  const room = batteryCapacity(p) - (p.battery ?? 0);
+  const per = (SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE) / BATTERY.energy;
+  const room = batteryCapacity(p) - batteriesOf(p);
   const k = Math.floor(Math.min(n, depotOf(p).celda, room / per));
-  if (k <= 0) return { ok: false, reason: depotOf(p).celda < 1 ? "No hay celdas en el depósito" : "Las baterías están llenas" };
+  if (k <= 0) return { ok: false, reason: depotOf(p).celda < 1 ? "No hay celdas en el depósito" : "El banco de baterías está lleno" };
   depotOf(p).celda -= k;
-  p.battery = (p.battery ?? 0) + k * per;
+  addStock(p, "bateria", k * per);
   return { ok: true, value: k };
 }
 

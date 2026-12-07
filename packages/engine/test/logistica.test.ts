@@ -92,19 +92,35 @@ describe("bodegas por tipo", () => {
     expect(ammo.ok).toBe(false);
   });
 
-  it("las naves de suministro llevan hélix y munición, que abultan más", () => {
+  it("las cisternas llevan solo hélix y las naves de munición solo munición, que abultan más", () => {
     const g = ready();
     const p = g.planets[0]!;
+    p.ships.cisterna_ligera = 1;
     p.ships.nave_suministro = 1;
-    const h = holdsOf({ nave_suministro: 1 });
+    const h = holdsOf({ cisterna_ligera: 1 });
     expect(h.general).toBe(0);
+    expect(h.municion).toBe(0);
     expect(h.combustible).toBeGreaterThan(0);
-    const plan = planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { goods: { helix: 500 } });
+    const m = holdsOf({ nave_suministro: 1 });
+    expect(m.combustible).toBe(0);
+    expect(m.municion).toBeGreaterThan(0);
+    expect(planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { goods: { helix: 100 } }).ok).toBe(false);
+    const plan = planMission(g, "p1", "transporte", moon(g), { cisterna_ligera: 1 }, { goods: { helix: 500 } });
     if (!plan.ok) throw new Error(plan.reason);
-    expect(planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { cargo: { ferrita: 10, silicio: 0, helio3: 0 } }).ok).toBe(false);
+    expect(planMission(g, "p1", "transporte", moon(g), { cisterna_ligera: 1 }, { cargo: { ferrita: 10, silicio: 0, helio3: 0 } }).ok).toBe(false);
     // Lo que cabe en los tanques de carga menos el hélix del viaje que no cabe en los tanques propios.
     const room = Math.floor(plan.value.free.combustible / ITEM_VOLUME.helix);
-    expect(planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { goods: { helix: room + 1 } }).ok).toBe(false);
+    expect(planMission(g, "p1", "transporte", moon(g), { cisterna_ligera: 1 }, { goods: { helix: room + 1 } }).ok).toBe(false);
+  });
+
+  it("las baterías viajan en la bodega de los transportes, no en la logística", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.ships.carguero_ligero = 1;
+    p.ships.cisterna_ligera = 1;
+    p.goods.bateria = 100;
+    expect(planMission(g, "p1", "transporte", moon(g), { carguero_ligero: 1 }, { goods: { bateria: 50 } }).ok).toBe(true);
+    expect(planMission(g, "p1", "transporte", moon(g), { cisterna_ligera: 1 }, { goods: { bateria: 50 } }).ok).toBe(false);
   });
 
   it("los transportes grandes tienen bodegas separadas y lo llevan todo a la vez", () => {

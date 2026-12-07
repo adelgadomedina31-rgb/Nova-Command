@@ -17,7 +17,7 @@ import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./o
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
 import { refillDepot } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
-import { HELIX, rareYieldOf } from "../data/goods";
+import { BATTERY, HELIX, rareYieldOf } from "../data/goods";
 import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
 import { marketNextEvent, processMarketAt } from "./market";
 
@@ -144,39 +144,80 @@ export interface EnergyBalance {
   fromBattery?: number;
 }
 
-/** Baterías: la red de un planeta guarda un poco; el banco de baterías, mucho más. */
-export const BATTERY = { planetBase: 500, emptyBelow: 1e-3 };
+/** Baterías: la red de un planeta guarda unas pocas; el Banco de baterías, muchas más. */
 
-/** Energía que caben en las baterías de un asentamiento. */
+/** Baterías que hay en un asentamiento. */
+export const batteriesOf = (p: Planet) => p.goods?.bateria ?? 0;
+
+/** Baterías que caben en un asentamiento (tope del Banco de baterías). */
 export function batteryCapacity(p: Planet): number {
   let cap = (p.kind ?? "planeta") === "planeta" ? BATTERY.planetBase : 0;
   const lvl = p.buildings.banco_baterias ?? 0;
-  if (lvl > 0) cap += (BUILDINGS.banco_baterias.battery ?? 0) * curve(lvl);
+  if (lvl > 0) cap += (BUILDINGS.banco_baterias.battery ?? 0) * curve(lvl) * intact(p, "banco_baterias");
   return Math.floor(cap);
 }
 
+/** Ritmo de la Planta de baterías (0..1). */
+export const batteryShare = (p: Planet) => Math.max(0, Math.min(100, p.batteryPct ?? 100)) / 100;
+
+/** Cambia el ritmo de la Planta de baterías (0 a 100 %). */
+export function setBatteryPct(state: GameState, planetId: string, pct: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  p.batteryPct = Math.max(0, Math.min(100, Math.round(pct)));
+  return true;
+}
+
+/** Lo más que puede cargar la Planta de baterías por hora de reloj real (con su ritmo, sin mirar la energía). */
+export function batteryPlantMax(p: Planet, speed: number): number {
+  const lvl = p.buildings.planta_baterias ?? 0;
+  if (lvl <= 0) return 0;
+  return BATTERY.plantFactor * curve(lvl) * batteryShare(p) * speed * intact(p, "planta_baterias");
+}
+
 /**
- * Carga o descarga las baterías durante `hours` de reloj real: lo que sobra de
- * energía se guarda; si falta, se tira de la reserva hasta vaciarla.
+ * Baterías que carga la planta por hora de reloj real: lo que permite su nivel
+ * y su ritmo, y solo con la energía que sobra. Con el banco lleno, nada.
+ */
+export function batteryChargeRate(p: Planet, energy: EnergyBalance, speed: number): number {
+  if (energy.fromBattery || batteriesOf(p) >= batteryCapacity(p)) return 0;
+  const surplus = Math.max(0, energy.produced - energy.consumed);
+  return Math.min(batteryPlantMax(p, speed), (surplus * speed) / BATTERY.energy);
+}
+
+/** Baterías que se gastan por hora de reloj real cubriendo un déficit de energía. */
+export const batteryDrainRate = (energy: EnergyBalance, speed: number) => ((energy.fromBattery ?? 0) * speed) / BATTERY.energy;
+
+/**
+ * Carga o descarga las baterías durante `hours` de reloj real: la planta
+ * fabrica baterías con la energía que sobra (pagando su silicio) hasta el
+ * tope del banco; si falta energía, el planeta las gasta hasta vaciarlas.
  */
 export function stepBattery(p: Planet, energy: EnergyBalance, hours: number, speed: number) {
   if (hours <= 0) return;
-  const stored = p.battery ?? 0;
+  const stored = batteriesOf(p);
   if (energy.fromBattery) {
-    const left = stored - energy.fromBattery * speed * hours;
-    p.battery = left < BATTERY.emptyBelow ? 0 : left;
+    const left = stored - batteryDrainRate(energy, speed) * hours;
+    addStock(p, "bateria", (left < BATTERY.emptyBelow ? 0 : left) - stored);
     return;
   }
-  const surplus = energy.produced - energy.consumed;
-  if (surplus > 0) p.battery = Math.min(batteryCapacity(p), stored + surplus * speed * hours);
-  else if (stored > batteryCapacity(p)) p.battery = batteryCapacity(p);
+  const room = batteryCapacity(p) - stored;
+  let n = Math.min(room, batteryChargeRate(p, energy, speed) * hours, p.resources.silicio / BATTERY.silicio);
+  if (n <= 0) return;
+  p.resources.silicio -= n * BATTERY.silicio;
+  addStock(p, "bateria", n);
 }
 
-/** Cuándo se vacían las baterías que cubren un déficit (Infinity si no). */
+/** Cuándo se vacían las baterías que cubren un déficit, o se llena el banco (Infinity si no). */
 export function batteryEmptyAt(p: Planet, energy: EnergyBalance, t: number, speed: number): number {
-  if (!energy.fromBattery) return Infinity;
-  return t + Math.ceil(((p.battery ?? 0) / (energy.fromBattery * speed)) * HOUR) + 1;
+  if (energy.fromBattery) return t + Math.ceil((batteriesOf(p) / batteryDrainRate(energy, speed)) * HOUR) + 1;
+  const rate = batteryChargeRate(p, energy, speed);
+  if (rate <= 0) return Infinity;
+  return t + Math.ceil(((batteryCapacity(p) - batteriesOf(p)) / rate) * HOUR) + 1;
 }
+
+/** Hélix que cabe en un asentamiento (Depósito de hélix). */
+export const helixCapacity = (p: Planet) => storageCapacity(p.buildings.deposito_helix ?? 0);
 
 export function energyBalance(p: Planet, research?: Record<TechId, number>): EnergyBalance {
   let produced = 0;
@@ -192,8 +233,31 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
   // Satélites solares: energía por unidad, sin tope.
   for (const [id, n] of Object.entries(p.ships ?? {})) produced += (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
-  if (consumed > produced && (p.battery ?? 0) >= BATTERY.emptyBelow) return { produced, consumed, ratio: 1, fromBattery: consumed - produced };
+  if (consumed > produced && batteriesOf(p) >= BATTERY.emptyBelow) return { produced, consumed, ratio: 1, fromBattery: consumed - produced };
   return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
+}
+
+/** De dónde sale y a dónde va la energía de un asentamiento (para la vista de Energía). */
+export function energyBreakdown(p: Planet, research?: Record<TechId, number>): { sources: { id: string; value: number }[]; consumers: { id: string; value: number }[] } {
+  const bonus = 1 + TECH_BONUS.energyPerLevel * (research?.ingenieria_energetica ?? 0);
+  const sources: { id: string; value: number }[] = [];
+  const consumers: { id: string; value: number }[] = [];
+  for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) {
+    if (lvl <= 0) continue;
+    const d = BUILDINGS[id];
+    if (d.energyOut) sources.push({ id, value: d.energyOut * curve(lvl) * bonus * intact(p, id) });
+    if (d.energyUse) consumers.push({ id, value: d.energyUse * curve(lvl) * (id === "planta_helix" ? helixShare(p) : 1) });
+  }
+  let def = 0;
+  for (const [id, n] of Object.entries(p.defenses ?? {})) def += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
+  if (def > 0) consumers.push({ id: "defensas", value: def });
+  for (const [id, n] of Object.entries(p.ships ?? {})) {
+    const out = (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
+    if (out > 0) sources.push({ id, value: out });
+  }
+  sources.sort((a, b) => b.value - a.value);
+  consumers.sort((a, b) => b.value - a.value);
+  return { sources, consumers };
 }
 
 /** Ritmo de la Planta de hélix (0..1). */
@@ -212,6 +276,8 @@ export interface Rates {
   perHour: Resources;
   /** Hélix refinado por hora (la Planta consume el helio-3 recién extraído: perHour.helio3 ya va neto). */
   helix: number;
+  /** Baterías por hora: lo que carga la planta (positivo) o lo que se gasta en un déficit (negativo). */
+  batteries: number;
   energy: EnergyBalance;
 }
 
@@ -237,13 +303,14 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   // Planta de hélix: refina el helio-3 que sale del extractor (no toca lo almacenado).
   let helix = 0;
   const pl = p.buildings.planta_helix ?? 0;
-  if (pl > 0 && !exhausted) {
+  if (pl > 0 && !exhausted && (p.goods?.helix ?? 0) < helixCapacity(p)) {
     const cap = HELIX.factor * curve(pl) * energy.ratio * helixShare(p) * c.speed * intact(p, "planta_helix");
     const use = Math.max(0, Math.min(cap, perHour.helio3));
     perHour.helio3 -= use;
     helix = use / HELIX.ratio;
   }
-  return { perHour, energy, helix };
+  const batteries = energy.fromBattery ? -batteryDrainRate(energy, c.speed) : batteryChargeRate(p, energy, c.speed);
+  return { perHour, energy, helix, batteries };
 }
 
 // ───────────────────────────── Pagar al empezar ─────────────────────────────
@@ -420,15 +487,21 @@ export function advance(state: GameState, nowMs: number): GameState {
     // Un yacimiento que se agota cambia la producción: es un suceso más.
     const depletion = state.planets.map((p, i) => depletionAt(p, rates[i]!, t));
     for (const d of depletion) if (d < next) next = Math.max(t, Math.ceil(d));
-    // Unas baterías que se vacían cambian la energía: también es un suceso.
+    // Unas baterías que se vacían (o un banco que se llena) cambian la energía: también es un suceso.
     state.planets.forEach((p, i) => {
       const e = batteryEmptyAt(p, rates[i]!.energy, t, state.speed);
       if (e < next) next = Math.max(t + 1, e);
+      // Con el depósito de hélix lleno, la planta se para.
+      const hx = rates[i]!.helix;
+      if (hx > 0) {
+        const full = t + Math.ceil(((helixCapacity(p) - (p.goods?.helix ?? 0)) / hx) * HOUR) + 1;
+        if (full < next) next = Math.max(t + 1, full);
+      }
     });
     state.planets.forEach((p, i) => {
       const before = p.deposit;
       integrate(p, rates[i]!, next - t);
-      if (rates[i]!.helix > 0) addStock(p, "helix", (rates[i]!.helix * (next - t)) / HOUR);
+      if (rates[i]!.helix > 0) addStock(p, "helix", Math.min((rates[i]!.helix * (next - t)) / HOUR, Math.max(0, helixCapacity(p) - (p.goods?.helix ?? 0))));
       industryStep(state, p, rates[i]!.energy.ratio, next - t);
       stepBattery(p, rates[i]!.energy, (next - t) / HOUR, state.speed);
       refillDepot(p, (next - t) / HOUR, state.speed);

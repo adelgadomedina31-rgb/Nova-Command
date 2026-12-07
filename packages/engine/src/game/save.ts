@@ -14,7 +14,7 @@ import { rollMoonSize } from "./colonies";
 import { SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 import { PIRATES, PIRATE_NAMES } from "../data/pirates";
 import { createRng } from "../rng";
-import { HELIX } from "../data/goods";
+import { BATTERY, HELIX } from "../data/goods";
 
 export interface StorageAdapter {
   load(key: string): Promise<string | null>;
@@ -229,7 +229,7 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       delete (q as unknown as Raw).ammoStock;
       q.depot = { proyectil: Math.min(stock, depotCapacity(q, "proyectil")), misil: depotCapacity(q, "misil"), celda: depotCapacity(q, "celda") };
       q.aboard = dockedSupplyCapacity(q);
-      q.battery = 0;
+      (q as unknown as Raw).battery = 0;
       return q;
     });
     const missions = ((raw.missions as Raw[]) ?? []).map((m) => {
@@ -282,6 +282,28 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       return { ...p, buildings: b, resources: res, goods, helixPct: (p.helixPct as number) ?? 100, refinery: p.refinery === "helix" ? null : p.refinery };
     });
     return { ...r, schemaVersion: 13, planets };
+  },
+  // v13 → v14 (baterías, depósito de hélix y logística): la energía guardada pasa a
+  // baterías (25 de energía cada una) en los bienes del asentamiento; quien tenía
+  // Banco de baterías recibe la Planta de baterías al mismo nivel, y quien tenía
+  // tanque de helio-3, el Depósito de hélix al mismo nivel. Las flotas dejan de
+  // tener víveres (sin límite de autonomía).
+  13: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p) => {
+      const b = { ...emptyBuildings(), ...(p.buildings as Raw) } as Record<string, number>;
+      b.planta_baterias = b.planta_baterias || b.banco_baterias || 0;
+      b.deposito_helix = b.deposito_helix || b.tanque_helio3 || 0;
+      const goods = { ...((p.goods as Record<string, number>) ?? {}) };
+      const bat = Math.floor(Math.max(0, (p.battery as number) ?? 0) / BATTERY.energy);
+      if (bat > 0) goods.bateria = (goods.bateria ?? 0) + bat;
+      const { battery: _b, ...rest } = p;
+      return { ...rest, buildings: b, goods, batteryPct: (p.batteryPct as number) ?? 100 };
+    });
+    const missions = ((raw.missions as Raw[]) ?? []).map((m) => {
+      const { suppliedUntil: _s, ...rest } = m;
+      return rest;
+    });
+    return { ...raw, schemaVersion: 14, planets, missions };
   },
 };
 

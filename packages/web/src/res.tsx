@@ -100,6 +100,7 @@ const GOOD_STYLE: Record<GoodId, { color: string; shape: JSX.Element }> = {
   municion: { color: "#d9c27a", shape: <path d="M6 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M14 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M4.5 20h15 M6 13h4M14 13h4" /> },
   misiles: { color: "#ff8a6a", shape: <path d="M12 2.5c2 2 3 4.5 3 7.5v8h-6v-8c0-3 1-5.5 3-7.5z M9 14l-3 3v3h3 M15 14l3 3v3h-3 M10.5 21.5h3" /> },
   celda_energia: { color: "#6fd8ff", shape: <path d="M7 5h10v16H7z M10 2.5h4V5 M13 8l-3 5h4l-3 5" /> },
+  bateria: { color: "#ffd84a", shape: <><rect x="4" y="7" width="15" height="11" rx="2" /><path d="M19 10.5h1.5v4H19 M12.5 9l-2.5 4h3.5l-2.5 4" /></> },
   helix: { color: "#4ff0c8", shape: <><path d="M12 3c3 4 6 7.5 6 11a6 6 0 0 1-12 0c0-3.5 3-7 6-11z" /><path d="M9.5 13.5c1.2-1 3.8-1 5 0M9.5 16.5c1.2-1 3.8-1 5 0" /></> },
 };
 

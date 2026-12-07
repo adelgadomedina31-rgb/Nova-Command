@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, SHIP_CLASSES, TECHS, advance, setHelixPct, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  BUILDINGS, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
@@ -10,7 +10,7 @@ import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
-import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { CostLine, PctSlider, ReqList, ShortageNote, queueLabel, type Act } from "./common";
 import { FleetView, RaidBanner, ReportsView } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
@@ -21,6 +21,7 @@ import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
+import { EnergyView } from "./energy";
 import { InfoProvider, InfoTitle, useInfo } from "./info";
 
 const SLOT = "principal";
@@ -355,6 +356,7 @@ function Game(props: {
           {view === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
           {view === "defensa" && <DefenseView game={g} planet={planet} act={act} />}
           {view === "municion" && <AmmoView game={g} planet={planet} act={act} />}
+          {view === "energia" && <EnergyView game={g} planet={planet} act={act} />}
           {view === "dique" && <DockView game={g} planet={planet} act={act} />}
           {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
           {view === "flotas" && <FleetView game={g} planet={planet} act={act} />}
@@ -433,9 +435,9 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
           {num(e.produced - e.consumed)}
         </div>
-        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida · baterías ${num(planet.battery ?? 0)} / ${num(batteryCapacity(planet))}`}>
+        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida · baterías ${num(batteriesOf(planet))} / ${num(batteryCapacity(planet))}`}>
           {e.ratio < 1 ? `rinde ${Math.round(e.ratio * 100)} %` : e.fromBattery ? "tirando de baterías" : `${num(e.consumed)} / ${num(e.produced)}`}
-          <span className="cap"> · bat {compact(planet.battery ?? 0)}</span>
+          <span className="cap"> · 🔋 {compact(batteriesOf(planet))}/{compact(batteryCapacity(planet))}</span>
         </div>
         </div>
       </div>
@@ -453,8 +455,8 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
         <GoodIcon g="helix" size={40} />
         <div className="res-txt">
           <div className="lbl">Hélix</div>
-          <div className="val">{num(planet.goods?.helix ?? 0)}</div>
-          <div className="sub">{signed(rates.helix)}/h<span className="cap"> · combustible</span></div>
+          <div className={`val ${(planet.goods?.helix ?? 0) >= helixCapacity(planet) ? "bad" : ""}`}>{num(planet.goods?.helix ?? 0)}</div>
+          <div className="sub" title={`Capacidad ${num(helixCapacity(planet))}`}>{signed(rates.helix)}/h<span className="cap"> · cap {compact(helixCapacity(planet))}</span></div>
         </div>
       </div>
     </div>
@@ -489,8 +491,8 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 /* ───────────── Planeta ───────────── */
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros"] },
-  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "banco_baterias"] },
+  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "deposito_helix", "extractor_raros"] },
+  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias"] },
   {
     id: "industria", label: "Industria",
     buildings: ["fabrica_robots", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
@@ -636,6 +638,12 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
     return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
   }
+  if (id === "deposito_helix") return `Hélix ${num(helixCapacity(planet))} → ${num(helixCapacity(next))}`;
+  if (id === "planta_baterias") {
+    const a = batteryPlantMax(planet, game.speed);
+    const b = batteryPlantMax(next, game.speed);
+    return `Carga hasta ${num(b)} baterías/h (${signed(b - a)}) con la energía que sobra`;
+  }
   if (id === "planta_helix") {
     const a = productionRates(planet, ctx).helix;
     const b = productionRates(next, ctx).helix;
@@ -682,14 +690,18 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
         </div>
       )}
       {id === "planta_helix" && lvl > 0 && (
-        <div className="field">
-          <span className="small">Ritmo de refinado · {planet.helixPct ?? 100} % · {num(productionRates(planet, { speed: game.speed, research: game.research, state: game }).helix)} hélix/h</span>
-          <div className="seg">
-            {[0, 25, 50, 75, 100].map((v) => (
-              <button key={v} className={(planet.helixPct ?? 100) === v ? "on" : ""} onClick={() => act((g, now) => setHelixPct(g, planet.id, v, now))}>{v} %</button>
-            ))}
-          </div>
-        </div>
+        <PctSlider
+          label={<>Ritmo de refinado · {num(productionRates(planet, { speed: game.speed, research: game.research, state: game }).helix)} hélix/h</>}
+          value={planet.helixPct ?? 100}
+          onCommit={(v) => act((g, now) => setHelixPct(g, planet.id, v, now))}
+        />
+      )}
+      {id === "planta_baterias" && lvl > 0 && (
+        <PctSlider
+          label={<>Ritmo de carga · {num(Math.max(0, productionRates(planet, { speed: game.speed, research: game.research, state: game }).batteries))} baterías/h</>}
+          value={planet.batteryPct ?? 100}
+          onCommit={(v) => act((g, now) => setBatteryPct(g, planet.id, v, now))}
+        />
       )}
       {lock ? (
         <ReqList reqs={buildingRequirements(planet, id, game.research)} />
