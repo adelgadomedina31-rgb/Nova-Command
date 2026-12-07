@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   AMMO_TYPES, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
-  deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, minedSoFar, missionAllows,
+  deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, isFreighter, carriesCargo, minedSoFar, missionAllows,
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
@@ -212,12 +212,18 @@ const NO_SHIPS: Record<MissionKind, string> = {
 
 /** Cuántas naves de cada tipo se proponen al abrir el compositor. */
 function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number): number {
+  // Los cargueros y la logística pueden ir en cualquier misión, pero no se proponen solos (salvo en transporte y comercio).
   if (kind === "ataque") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
-  if (kind === "espionaje" || kind === "reciclaje" || kind === "despliegue") return max;
+  if (kind === "espionaje") return id === "sonda" ? max : 0;
+  if (kind === "exploracion") return id === "sonda" ? Math.min(1, max) : 0;
+  if (kind === "reciclaje") return id === "reciclador" ? max : 0;
+  if (kind === "colonizacion" || kind === "puesto") return id === "colonizadora" ? Math.min(1, max) : 0;
+  if (kind === "terraformacion") return id === "terraformadora" ? Math.min(1, max) : 0;
+  if (kind === "despliegue") return max;
   if (kind === "mineria") return SHIP_CLASSES[id]?.mining ? max : 0;
   if (kind === "transporte") return shipCategory(SHIP_CLASSES[id]?.variantOf ?? id) === "transporte" ? Math.min(1, max) : 0;
   if (kind === "comercio") return (SHIP_CLASSES[id]?.cargo ?? 0) > 0 && !SHIP_CLASSES[id]?.combatant ? max : 0;
-  return Math.min(1, max);
+  return 0;
 }
 
 export const DOCTRINE_TEXT: Record<Doctrine, { name: string; text: string }> = {
@@ -379,7 +385,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const [buy, setBuy] = useState<Partial<Record<ItemId, string>>>({});
   const buyOrders: Partial<Record<ItemId, number>> = {};
   for (const [it, n] of Object.entries(buy) as [ItemId, string][]) if (Number(n) > 0) buyOrders[it] = Math.floor(Number(n));
-  const carries = plan.kind === "transporte" || plan.kind === "despliegue" || plan.kind === "comercio";
+  const carries = carriesCargo(plan.kind);
   const sendOrders: FleetOrders = {
     ...orders,
     officerId: plan.kind === "ataque" || plan.kind === "despliegue" ? orders.officerId : null,
@@ -452,7 +458,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             <div className="small">
               Extrae {num(v.mining.perHour)}/h · bodega de mena {num(v.mining.hold)} · llena en {duration(v.mining.fillMs)} · región de{" "}
               {SECURITY_TEXT[v.mining.security]}: piratas en el {Math.round(v.mining.pirateChance * 100)} % de las salidas.
-              {(ships.carguero_ligero ?? 0) > 0 && " Los cargueros añaden bodega: la flota se queda más tiempo."}
+              {Object.entries(ships).some(([id, n]) => n > 0 && isFreighter(id)) && " Los cargueros añaden bodega: la flota se queda más tiempo."}
             </div>
           )}
         </div>

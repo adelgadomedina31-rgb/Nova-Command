@@ -339,6 +339,17 @@ export const isWarship = (id: string) => !!SHIP_CLASSES[id]?.combatant && !SHIP_
 const isSupport = (id: string) => (isMiner(id) || !SHIP_CLASSES[id]!.combatant || !!SHIP_CLASSES[id]!.civil) && !SHIP_CLASSES[id]!.immobile && id !== "sonda";
 /** Nave logística (suministros de munición, combustible y víveres). */
 export const isLogistics = (id: string) => !!SHIP_CLASSES[id]?.logistics;
+/** Las que no son transportes aunque tengan bodega. */
+const NOT_FREIGHTERS = new Set(["sonda", "reciclador", "colonizadora", "terraformadora"]);
+/**
+ * Transporte: nave civil con bodega de carga general, de cualquier clase
+ * (cargueros S a XL, transportes rápido y blindado, granelero, mercante armado).
+ */
+export function isFreighter(id: string): boolean {
+  const c = SHIP_CLASSES[id];
+  if (!c || c.immobile || (c.cargo ?? 0) <= 0 || NOT_FREIGHTERS.has(id)) return false;
+  return (!c.combatant || !!c.civil) && !c.mining && !c.logistics && !c.repair;
+}
 
 /** Puestos que ocuparía un grupo de naves. */
 export function fleetPositions(p: Planet, ships: Record<string, number>): { military: number; support: number } {
@@ -566,29 +577,35 @@ const hasHold = (id: string) => {
 export function missionAllows(kind: MissionKind, id: string): boolean {
   const c = SHIP_CLASSES[id];
   if (!c || c.immobile) return false;
+  // Las naves de carga (de cualquier clase) y las de logística acompañan cualquier misión.
+  const escort = isFreighter(id) || isLogistics(id);
   switch (kind) {
     case "ataque":
-      return isWarship(id) || id === "carguero_ligero" || isLogistics(id);
+      return isWarship(id) || escort;
     case "espionaje":
     case "exploracion":
-      return id === "sonda";
+      return id === "sonda" || escort;
     case "reciclaje":
-      return id === "reciclador" || id === "carguero_ligero";
+      return id === "reciclador" || escort;
     case "colonizacion":
     case "puesto":
-      return id === "colonizadora";
+      return id === "colonizadora" || escort;
     case "terraformacion":
-      return id === "terraformadora";
+      return id === "terraformadora" || escort;
     case "mineria":
-      return isMiner(id) || isWarship(id) || id === "carguero_ligero" || isLogistics(id);
+      return isMiner(id) || isWarship(id) || escort;
     case "transporte":
-      return (!c.combatant || !!c.civil) && hasHold(id) && id !== "colonizadora";
+      return ((!c.combatant || !!c.civil) && hasHold(id) && id !== "colonizadora") || escort;
     case "despliegue":
       return true;
     case "comercio":
-      return !isMiner(id) && id !== "sonda" && id !== "colonizadora" && id !== "terraformadora" && (hasHold(id) || isWarship(id));
+      return !isMiner(id) && id !== "sonda" && id !== "colonizadora" && id !== "terraformadora" && (hasHold(id) || isWarship(id) || escort);
   }
 }
+
+/** Misiones que llevan carga: se entrega en el destino (en una colonización, a la nueva colonia). */
+export const CARGO_MISSIONS: readonly MissionKind[] = ["transporte", "despliegue", "comercio", "colonizacion", "puesto"];
+export const carriesCargo = (kind: MissionKind) => CARGO_MISSIONS.includes(kind);
 
 /** Cómo de peligrosas son las regiones para una flota minera: probabilidad de que aparezcan piratas. */
 export const MINING = {
@@ -614,7 +631,7 @@ export function miningCapacity(state: GameState, ships: Record<string, number>, 
     if (c.mining) {
       perHour += n * c.mining.rate * rate * state.speed;
       hold += n * c.mining.hold * holdK;
-    } else if (!c.combatant) hold += n * (c.cargo ?? 0); // cargueros: más bodega, más tiempo minando
+    } else if (isFreighter(id)) hold += n * (c.cargo ?? 0); // cargueros: más bodega, más tiempo minando
   };
   for (const [id, n] of Object.entries(ships)) one(id, n);
   for (const d of damaged) one(d.id, 1);
@@ -655,9 +672,9 @@ export function planMission(
     damaged.push(...hurt.slice(0, Math.max(0, n - healthy)));
   }
 
-  if (kind === "espionaje" && Object.keys(chosen).some((id) => id !== "sonda")) return { ok: false, reason: "En espionaje solo van sondas" };
-  if (kind === "reciclaje" && (!chosen.reciclador || Object.keys(chosen).some((id) => SHIP_CLASSES[id]!.combatant)))
-    return { ok: false, reason: "Para reciclar hacen falta recicladores (y ninguna nave de combate)" };
+  if ((kind === "espionaje" || kind === "exploracion") && !chosen.sonda) return { ok: false, reason: "Hace falta al menos una sonda" };
+  if (kind === "reciclaje" && (!chosen.reciclador || Object.keys(chosen).some(isWarship)))
+    return { ok: false, reason: "Para reciclar hacen falta recicladores (y ninguna nave de guerra)" };
   if (kind === "ataque" && !Object.keys(chosen).some(isWarship)) return { ok: false, reason: "Un ataque necesita naves de combate" };
   if (kind === "ataque" && Object.keys(chosen).some(isMiner)) return { ok: false, reason: "Las naves mineras no van a atacar: mándalas a minar" };
   for (const id of Object.keys(chosen)) {
@@ -860,7 +877,7 @@ export function launchMission(
   for (const d of v.damaged) p.damaged.splice(p.damaged.indexOf(d), 1);
   addStock(p, FUEL, -v.fuel);
   const cargo = ZERO();
-  const carries = kind === "transporte" || kind === "despliegue" || kind === "comercio";
+  const carries = carriesCargo(kind);
   if (orders.cargo && carries) {
     for (const r of RESOURCES) {
       cargo[r] = Math.floor(orders.cargo[r]);
@@ -1381,6 +1398,11 @@ function settle(state: GameState, m: Mission, t: number) {
   }
   const p = foundSettlement(state, target.coords, check.body, check.kind, t);
   add(m.ships, "colonizadora", -1);
+  // Lo que traen los cargueros se queda en la nueva colonia.
+  for (const r of RESOURCES) p.resources[r] += m.cargo[r];
+  unloadGoods(p, m.goods);
+  m.cargo = ZERO();
+  delete m.goods;
   addReport(state, {
     at: t, kind: "colonizacion", title: check.kind === "luna" ? `Luna ocupada: ${p.name}` : `${SETTLEMENT_NAMES[check.kind]} fundado${check.kind === "planeta" ? "a" : ""}: ${p.name}`, outcome: "informe",
     body: { coords: target.coords, body: target.body, name: p.name, habitability: habitability(state, target.coords, check.body) },
