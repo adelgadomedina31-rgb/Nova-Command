@@ -10,14 +10,14 @@
  */
 import { depotRoom } from "./army";
 import { RESOURCES, emptyResources, type ResourceId, type Resources } from "../data/buildings";
-import { GOODS, ITEMS, ITEM_NAMES, MUNITION_LINE, REF_PRICE, TRADE, isGood, type GoodId, type Goods, type ItemId } from "../data/goods";
+import { GOODS, ITEMS, ITEM_NAMES, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, isGood, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
 import { PRODUCTION_BY_ID } from "../data/production";
 import { SHIP_CLASSES } from "../data/ships";
 import { GALAXIES, SYSTEMS_PER_GALAXY, region, regionOf, type Security } from "../data/universe";
 import { createRng } from "../rng";
 import { advance } from "./economy";
 import { addStock, goodsTotal, stockOf } from "./industry";
-import { cargoCapacity, distance, fuelCost, launchMission, legOf, missionAllows, type FleetCheck } from "./fleet";
+import { cargoCapacity, distance, fuelCost, holdsOf, launchMission, legOf, loadVolumes, missionAllows, type FleetCheck } from "./fleet";
 import { getPlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet, type Route } from "./state";
 
 const HOUR = 3_600_000;
@@ -473,8 +473,12 @@ export function tradeAtStation(state: GameState, m: Mission, t: number) {
       sold[item] = n;
     }
   }
-  let room = cargoCapacity(m.ships, m.damaged) - missionLoad(m);
+  // Cada cosa en su bodega: la mena y los materiales en la de carga, el hélix y la munición en las suyas.
+  const holds = holdsOf(m.ships, m.damaged);
+  const used = loadVolumes(m.cargo, m.goods);
   for (const [item, want] of Object.entries(m.trade?.buy ?? {}) as [ItemId, number][]) {
+    const h = holdOf(item);
+    const room = Math.floor((holds[h] - used[h]) / ITEM_VOLUME[item]);
     if (!(want > 0) || room <= 0) continue;
     const n = affordableUnits(state, st.id, item, Math.min(want, room), state.credits, tax, t);
     if (n <= 0) continue;
@@ -484,7 +488,7 @@ export function tradeAtStation(state: GameState, m: Mission, t: number) {
     credits -= cost;
     addCarried(m, item, n);
     bought[item] = n;
-    room -= n;
+    used[h] += n * ITEM_VOLUME[item];
   }
   return { sold, bought, credits, contracts };
 }
@@ -504,28 +508,24 @@ export function routeLoad(state: GameState, r: Route): { cargo: Resources; goods
   const to = getPlanet(state, r.to);
   const leg = legOf(state, r.ships, from.coords, to.coords);
   const fuel = Math.ceil(fuelCost(r.ships, leg.distance, state.research));
-  const capacity = cargoCapacity(r.ships);
+  const holds = holdsOf(r.ships);
+  const capacity = holds.general;
   const cargo = emptyResources();
   const goods: Goods = {};
-  let total = 0;
-  for (const res of RESOURCES) {
-    cargo[res] = Math.max(0, Math.floor(from.resources[res] - r.keep[res] - (res === "helio3" ? fuel : 0)));
-    total += cargo[res];
-  }
+  for (const res of RESOURCES) cargo[res] = Math.max(0, Math.floor(from.resources[res] - r.keep[res]));
   if (r.goods) {
     for (const g of GOODS) {
-      const n = Math.floor(from.goods?.[g] ?? 0);
-      if (n > 0) {
-        goods[g] = n;
-        total += n;
-      }
+      // El hélix del viaje (ida y vuelta) se queda en el origen.
+      const n = Math.floor((from.goods?.[g] ?? 0) - (g === "helix" ? fuel * 2 : 0));
+      if (n > 0 && holds[holdOf(g)] > 0) goods[g] = n;
     }
   }
-  if (total > capacity && total > 0) {
-    const k = capacity / total;
-    for (const res of RESOURCES) cargo[res] = Math.floor(cargo[res] * k);
-    for (const g of GOODS) if (goods[g]) goods[g] = Math.floor(goods[g]! * k);
-  }
+  // Cada bodega se llena por separado.
+  const vol = loadVolumes(cargo, goods);
+  const k = (h: HoldId) => (vol[h] > holds[h] && vol[h] > 0 ? holds[h] / vol[h] : 1);
+  const kg = k("general");
+  for (const res of RESOURCES) cargo[res] = Math.floor(cargo[res] * kg);
+  for (const g of GOODS) if (goods[g]) goods[g] = Math.floor(goods[g]! * k(holdOf(g)));
   return { cargo, goods, fuel, capacity };
 }
 

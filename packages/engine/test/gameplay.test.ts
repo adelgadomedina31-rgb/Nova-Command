@@ -19,6 +19,7 @@ function ready(seed = 1): GameState {
     mineria_profunda: 2, mineria_espacial: 1, quimica_municion: 1,
   });
   p.resources = { ferrita: 900_000, silicio: 900_000, helio3: 300_000 };
+  p.goods = { ...p.goods, helix: 1e6 };
   return g;
 }
 

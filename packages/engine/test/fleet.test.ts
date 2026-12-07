@@ -22,6 +22,7 @@ function armed(seed = 1): GameState {
     ingenieria_estructural: 2, balistica: 3, propulsion_combustion: 3, quimica: 1, escudos: 1, sensores: 1, electronica: 1,
   });
   p.resources = { ferrita: 400_000, silicio: 400_000, helio3: 100_000 };
+  p.goods = { ...p.goods, helix: 1e6 };
   return g;
 }
 
@@ -42,6 +43,7 @@ describe("fabricación", () => {
   it("pide la instalación y las tecnologías", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     g.planets[0]!.resources = { ferrita: 1e5, silicio: 1e5, helio3: 1e5 };
+    g.planets[0]!.goods = { ...g.planets[0]!.goods, helix: 1e6 };
     const r = canProduce(g, "p1", "caza_ligero", 1);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("Hangar");

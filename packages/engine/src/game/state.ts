@@ -12,7 +12,7 @@ import type { Formation } from "../data/formations";
 import type { ScanAdvice } from "./intel";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 12;
+export const SCHEMA_VERSION = 13;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -169,6 +169,8 @@ export interface Planet {
   goods: Goods;
   /** Receta de la refinería (null: parada). */
   refinery: RecipeId | null;
+  /** Ritmo de la Planta de hélix en % (100 por defecto). */
+  helixPct?: number;
   /** Defensa del planeta: flota defensora y órdenes para la flota atracada. */
   guard?: PlanetGuard;
   /** Defensas derribadas (no se pierden del todo): no combaten hasta repararlas en el Centro de defensa. */
@@ -593,6 +595,7 @@ export function createGame(opts: NewGameOptions): GameState {
   };
   home.body = `p${home.coords.position}`;
   home.depot = { proyectil: 1500, misil: 300, celda: 600 };
+  home.goods = { helix: 800 };
   const moon = homeMoon(opts.seed, home, opts.nowMs);
   return {
     schemaVersion: SCHEMA_VERSION,

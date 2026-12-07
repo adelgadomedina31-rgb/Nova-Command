@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+import {
+  HELIX, ITEM_VOLUME, SCHEMA_VERSION, advance, createGame, deserialize, fuelTank, holdsOf, planMission, productionRates, serialize, setHelixPct,
+  type GameState,
+} from "../src/index";
+
+const HOUR = 3_600_000;
+const T0 = Date.UTC(2026, 0, 1);
+
+function game(): GameState {
+  const g = createGame({ seed: 9, nowMs: T0, speed: 1 });
+  g.nests = [];
+  const p = g.planets[0]!;
+  p.buildings.extractor_helio3 = 8;
+  p.buildings.central_termica = 14;
+  p.buildings.astillero_pequeno = 2;
+  p.buildings.hangar = 3;
+  p.resources = { ferrita: 1e6, silicio: 1e6, helio3: 1e6 };
+  return g;
+}
+
+describe("hélix: el combustible refinado del helio-3", () => {
+  it("la Planta de hélix refina el helio-3 recién extraído y se puede frenar", () => {
+    const g = game();
+    const p = g.planets[0]!;
+    const ctx = { speed: g.speed, research: g.research };
+    const raw = productionRates(p, ctx);
+    expect(raw.helix).toBe(0);
+    p.buildings.planta_helix = 8;
+    const r = productionRates(p, ctx);
+    expect(r.helix).toBeGreaterThan(0);
+    expect(raw.perHour.helio3 - r.perHour.helio3).toBeCloseTo(r.helix * HELIX.ratio, 3);
+    const h0 = p.goods.helix ?? 0;
+    advance(g, T0 + 10 * HOUR);
+    expect((p.goods.helix ?? 0) - h0).toBeCloseTo(r.helix * 10, 0);
+    setHelixPct(g, p.id, 0, g.now);
+    expect(productionRates(p, ctx).helix).toBe(0);
+    expect(productionRates(p, ctx).perHour.helio3).toBeCloseTo(raw.perHour.helio3, 6);
+  });
+
+  it("las naves queman hélix, no helio-3", () => {
+    const g = game();
+    const p = g.planets[0]!;
+    p.ships.fragata = 2;
+    p.goods = { helix: 0 };
+    const target = { type: "nido" as const, nestId: createGame({ seed: 9, nowMs: T0, speed: 1 }).nests[0]!.id };
+    g.nests = createGame({ seed: 9, nowMs: T0, speed: 1 }).nests;
+    const none = planMission(g, "p1", "ataque", target, { fragata: 2 });
+    expect(none.ok).toBe(false);
+    p.goods = { helix: 50_000 };
+    const ok = planMission(g, "p1", "ataque", target, { fragata: 2 });
+    expect(ok.ok).toBe(true);
+  });
+
+  it("una partida v12 recibe la planta y pasa la mitad del helio-3 a hélix", () => {
+    const g = createGame({ seed: 4, nowMs: T0, speed: 1 });
+    const raw = JSON.parse(serialize(g));
+    raw.schemaVersion = 12;
+    raw.planets[0].buildings.extractor_helio3 = 5;
+    delete raw.planets[0].buildings.planta_helix;
+    raw.planets[0].resources.helio3 = 10_000;
+    raw.planets[0].goods = { combustible_salto: 40 };
+    const back = deserialize(JSON.stringify(raw));
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION);
+    const p = back.planets[0]!;
+    expect(p.buildings.planta_helix).toBe(5);
+    expect(p.goods.helix).toBe(40 + Math.floor(5000 / HELIX.ratio));
+    expect(p.resources.helio3).toBeCloseTo(10_000 - Math.floor(5000 / HELIX.ratio) * HELIX.ratio, 6);
+    expect((p.goods as Record<string, number>).combustible_salto).toBeUndefined();
+  });
+});
+
+describe("bodegas por tipo", () => {
+  const moon = (g: GameState) => ({ type: "orbita" as const, planetId: g.planets[1]!.id });
+  const ready = () => {
+    const g = game();
+    const m = g.planets[1]!;
+    m.buildings.dique_lunar = 1;
+    g.planets[0]!.goods = { helix: 100_000, aleaciones: 5000 };
+    return g;
+  };
+
+  it("los cargueros llevan mena y materiales, pero no hélix ni munición", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.ships.carguero_ligero = 2;
+    const ok = planMission(g, "p1", "transporte", moon(g), { carguero_ligero: 2 }, { cargo: { ferrita: 4000, silicio: 0, helio3: 2000 }, goods: { aleaciones: 3000 } });
+    expect(ok.ok).toBe(true);
+    const fuel = planMission(g, "p1", "transporte", moon(g), { carguero_ligero: 2 }, { goods: { helix: 100 } });
+    expect(fuel.ok).toBe(false);
+    const ammo = planMission(g, "p1", "transporte", moon(g), { carguero_ligero: 2 }, { goods: { misiles: 10 } });
+    expect(ammo.ok).toBe(false);
+  });
+
+  it("las naves de suministro llevan hélix y munición, que abultan más", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.ships.nave_suministro = 1;
+    const h = holdsOf({ nave_suministro: 1 });
+    expect(h.general).toBe(0);
+    expect(h.combustible).toBeGreaterThan(0);
+    const plan = planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { goods: { helix: 500 } });
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { cargo: { ferrita: 10, silicio: 0, helio3: 0 } }).ok).toBe(false);
+    // Lo que cabe en los tanques de carga menos el hélix del viaje que no cabe en los tanques propios.
+    const room = Math.floor(plan.value.free.combustible / ITEM_VOLUME.helix);
+    expect(planMission(g, "p1", "transporte", moon(g), { nave_suministro: 1 }, { goods: { helix: room + 1 } }).ok).toBe(false);
+  });
+
+  it("los transportes grandes tienen bodegas separadas y lo llevan todo a la vez", () => {
+    const g = ready();
+    const p = g.planets[0]!;
+    p.ships.carguero_pesado = 1;
+    const h = holdsOf({ carguero_pesado: 1 });
+    expect(h.general).toBeGreaterThan(0);
+    expect(h.combustible).toBeGreaterThan(0);
+    expect(h.municion).toBeGreaterThan(0);
+    expect(fuelTank({ carguero_pesado: 1 })).toBeGreaterThan(fuelTank({ carguero_pesado: 1 }, [], false));
+    const all = planMission(g, "p1", "transporte", moon(g), { carguero_pesado: 1 }, {
+      cargo: { ferrita: 10_000, silicio: 5000, helio3: 0 }, goods: { aleaciones: 2000, helix: 1000, municion: 500 },
+    });
+    if (!all.ok) throw new Error(all.reason);
+  });
+});

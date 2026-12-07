@@ -18,6 +18,7 @@ const WEIGHT: Partial<Record<BuildingId, number>> = {
   mina_ferrita: 1.2,
   mina_silicio: 1.1,
   extractor_helio3: 0.9,
+  planta_helix: 0.8,
   fabrica_robots: 0.6,
   laboratorio: 0.8,
 };

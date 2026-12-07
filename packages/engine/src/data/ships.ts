@@ -87,6 +87,13 @@ export interface ShipClass {
    */
   logistics?: { ammo?: { proyectil?: number; misil?: number; celda?: number }; fuel?: number; provisions?: number };
   /**
+   * Bodegas separadas de los transportes grandes (L y XL), en volumen: hélix y
+   * munición, aparte de la bodega de carga (`cargo`). Las naves de suministro
+   * llevan el hélix y la munición de `logistics`; los demás transportes solo
+   * llevan mena y materiales.
+   */
+  holds?: { combustible?: number; municion?: number };
+  /**
    * Nave de reparación: casco que reparan sus drones en las naves aliadas cada
    * ronda y escudo extra que proyecta sobre las de primera línea (hasta +50 %).
    */
@@ -193,7 +200,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
   nave_suministro: ship({
     id: "nave_suministro", name: "Nave de suministro ligera", tags: ["apoyo"], sizePoints: 0, signature: 4,
     hull: 900, shield: 60, shieldType: "deflector", speed: 9000,
-    weapons: [], cost: { ferrita: 8000, silicio: 6000, helio3: 1000 }, supplyDays: 30, combatant: false, cargo: 8000, fuel: 60,
+    weapons: [], cost: { ferrita: 8000, silicio: 6000, helio3: 1000 }, supplyDays: 30, combatant: false, cargo: 0, fuel: 60,
     logistics: { ammo: { proyectil: 3000, misil: 300, celda: 1200 }, fuel: 3000, provisions: 60 },
   }),
   sonda: ship({
@@ -241,7 +248,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
   carguero_pesado: ship({
     id: "carguero_pesado", name: "Carguero pesado", tags: ["apoyo"], hullClass: "L", sizePoints: 0, signature: 6,
     hull: 1500, shield: 25, shieldType: "deflector", speed: 7500, drive: "fusion",
-    weapons: [], cost: { ferrita: 6000, silicio: 6000, helio3: 0 }, supplyDays: 10, combatant: false, cargo: 25000, fuel: 50,
+    weapons: [], cost: { ferrita: 6000, silicio: 6000, helio3: 0 }, supplyDays: 10, combatant: false, cargo: 25000, holds: { combustible: 8000, municion: 8000 }, fuel: 50,
   }),
   transporte_rapido: ship({
     id: "transporte_rapido", name: "Transporte rápido", tags: ["apoyo"], sizePoints: 0, signature: 2,
@@ -256,7 +263,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
   granelero: ship({
     id: "granelero", name: "Granelero", tags: ["apoyo"], hullClass: "L", sizePoints: 0, signature: 16,
     hull: 8000, shield: 100, shieldType: "deflector", speed: 4000, drive: "fusion",
-    weapons: [], cost: { ferrita: 40000, silicio: 20000, helio3: 5000 }, supplyDays: 20, combatant: false, cargo: 80000, fuel: 200,
+    weapons: [], cost: { ferrita: 40000, silicio: 20000, helio3: 5000 }, supplyDays: 20, combatant: false, cargo: 80000, holds: { combustible: 20000, municion: 20000 }, fuel: 200,
   }),
   dron_minero: ship({
     id: "dron_minero", name: "Dron minero", tags: ["apoyo"], sizePoints: 0, signature: 1,
@@ -399,24 +406,24 @@ Object.assign(SHIP_CLASSES, {
       { name: "Antiaérea", size: "S", damage: 10, shots: 12, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } },
       { name: "Cañón 120 mm", size: "M", damage: 45, shots: 2, type: "cinetico" },
     ],
-    cost: { ferrita: 45000, silicio: 25000, helio3: 6000 }, supplyDays: 20, combatant: true, cargo: 35000, fuel: 160,
+    cost: { ferrita: 45000, silicio: 25000, helio3: 6000 }, supplyDays: 20, combatant: true, cargo: 35000, holds: { combustible: 10000, municion: 10000 }, fuel: 160,
   }),
   carguero_colosal: ship({
     id: "carguero_colosal", name: "Carguero colosal", tags: ["apoyo"], hullClass: "XL", sizePoints: 0, signature: 40,
     hull: 25000, shield: 400, shieldType: "deflector", speed: 2500, drive: "plasma",
-    weapons: [], cost: { ferrita: 150000, silicio: 80000, helio3: 20000 }, supplyDays: 30, combatant: false, cargo: 250000, fuel: 600,
+    weapons: [], cost: { ferrita: 150000, silicio: 80000, helio3: 20000 }, supplyDays: 30, combatant: false, cargo: 250000, holds: { combustible: 60000, municion: 60000 }, fuel: 600,
   }),
   // Logística: suministros de munición, combustible y víveres para flotas lejos de casa.
   nave_suministro_media: ship({
     id: "nave_suministro_media", name: "Nave de suministro mediana", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 8,
     hull: 3500, shield: 200, shieldType: "reactivo", speed: 7000, drive: "fusion",
-    weapons: [], cost: { ferrita: 25000, silicio: 18000, helio3: 5000 }, supplyDays: 40, combatant: false, cargo: 10000, fuel: 120,
+    weapons: [], cost: { ferrita: 25000, silicio: 18000, helio3: 5000 }, supplyDays: 40, combatant: false, cargo: 0, fuel: 120,
     logistics: { ammo: { proyectil: 10000, misil: 1200, celda: 4000 }, fuel: 12000, provisions: 250 },
   }),
   nodriza_logistica: ship({
     id: "nodriza_logistica", name: "Nodriza logística", tags: ["apoyo"], hullClass: "L", sizePoints: 0, signature: 18,
     hull: 14000, shield: 900, shieldType: "reactivo", speed: 5000, drive: "fusion",
-    weapons: [], cost: { ferrita: 110000, silicio: 70000, helio3: 20000 }, supplyDays: 60, combatant: false, cargo: 30000, fuel: 300,
+    weapons: [], cost: { ferrita: 110000, silicio: 70000, helio3: 20000 }, supplyDays: 60, combatant: false, cargo: 0, fuel: 300,
     logistics: { ammo: { proyectil: 40000, misil: 5000, celda: 15000 }, fuel: 50000, provisions: 1000 },
   }),
   cisterna: ship({

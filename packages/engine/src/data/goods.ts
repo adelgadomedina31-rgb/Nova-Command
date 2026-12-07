@@ -7,9 +7,14 @@
 import { RESOURCES, type ResourceId } from "./buildings";
 import type { TechId } from "./research";
 
-export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "combustible_salto" | "municion" | "misiles" | "celda_energia";
+export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "helix" | "municion" | "misiles" | "celda_energia";
 export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma"];
-export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "combustible_salto"];
+export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "helix"];
+/**
+ * Hélix: el combustible de las naves. Se refina del helio-3 en la Planta de hélix
+ * (el helio-3 es solo la materia prima). Se comercia y solo sirve para volar.
+ */
+export const FUEL: GoodId = "helix";
 /** La munición básica también se compra y se vende: en el planeta vive en el depósito de munición. */
 export const MUNITION_GOODS: readonly GoodId[] = ["municion", "misiles", "celda_energia"];
 /** Línea del depósito de munición en la que vive cada bien de munición. */
@@ -31,7 +36,7 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   cristal_plasma: "Cristal de plasma",
   aleaciones: "Aleaciones",
   componentes: "Componentes electrónicos",
-  combustible_salto: "Combustible de salto",
+  helix: "Hélix",
   municion: "Proyectiles",
   misiles: "Misiles",
   celda_energia: "Celdas de energía",
@@ -47,7 +52,7 @@ export const REF_PRICE: Record<ItemId, number> = {
   cristal_plasma: 120,
   aleaciones: 9,
   componentes: 26,
-  combustible_salto: 34,
+  helix: 5,
   municion: 12,
   misiles: 70,
   celda_energia: 9,
@@ -77,7 +82,7 @@ export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> =
 /** Extractor de recursos raros: unidades por hora a x1 del nivel 1 (P = factor · N · 1,1^N · peso). */
 export const RARE_FACTOR = 1.5;
 
-export type RecipeId = "aleaciones" | "componentes" | "combustible_salto";
+export type RecipeId = "aleaciones" | "componentes";
 
 export interface Recipe {
   id: RecipeId;
@@ -98,12 +103,25 @@ export const RECIPES: Record<RecipeId, Recipe> = {
     id: "componentes", inputs: { silicio: 4, iridio: 0.25 }, rate: 12, tech: { refinado: 2, electronica: 3 },
     description: "4 de silicio y un cuarto de iridio por componente.",
   },
-  combustible_salto: {
-    id: "combustible_salto", inputs: { helio3: 3, xenon: 0.25 }, rate: 12, tech: { refinado: 3, quimica: 4 },
-    description: "3 de helio-3 y un cuarto de xenón por unidad.",
-  },
 };
 export const RECIPE_IDS = Object.keys(RECIPES) as RecipeId[];
+
+/** Planta de hélix: helio-3 que consume por hora a x1 (factor · N · 1,1^N) y cuánto helio-3 lleva cada unidad de hélix. */
+export const HELIX = { factor: 12, ratio: 1.25 };
+
+/**
+ * Bodegas (al estilo de EVE): cada cosa va en su bodega y ocupa un volumen por unidad.
+ * General: mena (ferrita, silicio, helio-3, raros) y refinados. Combustible: hélix.
+ * Munición: proyectiles, misiles y celdas. El combustible y la munición abultan más.
+ */
+export type HoldId = "general" | "combustible" | "municion";
+export const HOLD_IDS: readonly HoldId[] = ["general", "combustible", "municion"];
+export const HOLD_NAMES: Record<HoldId, string> = { general: "Bodega de carga", combustible: "Tanques de carga", municion: "Pañol de munición" };
+export const ITEM_VOLUME: Record<ItemId, number> = {
+  ferrita: 1, silicio: 1, helio3: 1, iridio: 1, xenon: 1, cristal_plasma: 1, aleaciones: 1, componentes: 1,
+  helix: 2, municion: 2, misiles: 6, celda_energia: 2,
+};
+export const holdOf = (item: ItemId): HoldId => (item === "helix" ? "combustible" : MUNITION_GOODS.includes(item as GoodId) ? "municion" : "general");
 
 /** Parámetros de la economía de la fase 5. */
 export const TRADE = {
