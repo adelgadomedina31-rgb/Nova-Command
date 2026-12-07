@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import type { GameState, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
 import { Amt, RES_NAME } from "./res";
@@ -22,7 +22,15 @@ export function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
  * Lista de requisitos de algo bloqueado: todos a la vez, con lo que ya
  * cumples marcado, en vez de solo el primero que falta.
  */
-export function ReqList({ reqs }: { reqs: { label: string; ok: boolean; have?: number; need?: number }[] }) {
+export type GoToKind = "edificio" | "tecnologia";
+/** Lleva a la tarjeta de un edificio o una tecnología (cambia de pestaña y la centra en pantalla). */
+export const GoToCtx = createContext<((kind: GoToKind, id: string) => void) | null>(null);
+export const useGoTo = () => useContext(GoToCtx);
+
+type Req = { kind?: string; id?: string; label: string; ok: boolean; have?: number; need?: number };
+
+export function ReqList({ reqs }: { reqs: Req[] }) {
+  const go = useGoTo();
   const missing = reqs.filter((r) => !r.ok).length;
   if (reqs.length === 0) return null;
   return (
@@ -31,13 +39,30 @@ export function ReqList({ reqs }: { reqs: { label: string; ok: boolean; have?: n
         🔒 {missing === 1 ? "Falta 1 requisito" : `Faltan ${missing} requisitos`}
       </div>
       <ul>
-        {reqs.map((r) => (
-          <li key={r.label} className={r.ok ? "ok" : "no"}>
-            <span className="mark" aria-hidden>{r.ok ? "✓" : "✗"}</span>
-            <span>{r.label}</span>
-            {!r.ok && r.have !== undefined && <span className="have">tienes {r.have}</span>}
-          </li>
-        ))}
+        {reqs.map((r) => {
+          const name = r.need !== undefined && r.label.endsWith(` ${r.need}`) ? r.label.slice(0, -String(r.need).length - 1) : r.label;
+          const link = go && r.id && (r.kind === "edificio" || r.kind === "tecnologia");
+          const body = (
+            <>
+              <span className="mark" aria-hidden>{r.ok ? "✓" : "✗"}</span>
+              <span className="req-name">
+                <span>{name}</span>
+                {r.need !== undefined && r.have !== undefined && (
+                  <span className="req-bar" title={`Tienes nivel ${r.have} de ${r.need}`}><span style={{ width: `${Math.min(100, (100 * r.have) / Math.max(1, r.need))}%` }} /></span>
+                )}
+              </span>
+              {r.need !== undefined && r.have !== undefined && <span className="req-prog mono">{Math.min(r.have, r.need)}/{r.need}</span>}
+              {link && <span className="req-go" aria-hidden>›</span>}
+            </>
+          );
+          return (
+            <li key={r.label} className={r.ok ? "ok" : "no"}>
+              {link ? (
+                <button className="req-link" onClick={() => go(r.kind as GoToKind, r.id!)} title={r.kind === "tecnologia" ? "Ir a Investigación" : "Ir al edificio"}>{body}</button>
+              ) : <div className="req-row">{body}</div>}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

@@ -595,6 +595,8 @@ export interface Requirement {
   /** Texto listo para mostrar ("Laboratorio 2", "Balística 3", "Atmósfera"). */
   label: string;
   ok: boolean;
+  /** Edificio o tecnología al que se refiere (para ir a su tarjeta). */
+  id?: string;
   /** Nivel que tienes y el que hace falta (edificios y tecnologías). */
   have?: number;
   need?: number;
@@ -615,11 +617,11 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
     // Lunas y puestos no tienen laboratorio: la investigación es de todo el imperio.
     if (req === "laboratorio" && (p.kind ?? "planeta") !== "planeta") continue;
     const have = p.buildings[req] ?? 0;
-    out.push({ kind: "edificio", label: `${BUILDINGS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+    out.push({ kind: "edificio", id: req, label: `${BUILDINGS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
   for (const [req, lvl] of Object.entries(d.requiresTech ?? {}) as [TechId, number][]) {
     const have = research[req] ?? 0;
-    out.push({ kind: "tecnologia", label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+    out.push({ kind: "tecnologia", id: req, label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
   if (building === "extractor_raros" && Object.keys(rareYieldOf(p.bodyType)).length === 0) {
     out.push({ kind: "lugar", label: "Este cuerpo no tiene recursos raros", ok: false });
@@ -730,10 +732,10 @@ export function techRequirements(state: GameState, planetId: string, tech: TechI
   const d = TECHS[tech];
   const p = getPlanet(state, planetId);
   const lab = p.buildings.laboratorio ?? 0;
-  const out: Requirement[] = [{ kind: "edificio", label: `${BUILDINGS.laboratorio.name} ${d.lab}`, ok: lab >= d.lab, have: lab, need: d.lab }];
+  const out: Requirement[] = [{ kind: "edificio", id: "laboratorio", label: `${BUILDINGS.laboratorio.name} ${d.lab}`, ok: lab >= d.lab, have: lab, need: d.lab }];
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [TechId, number][]) {
     const have = state.research[req] ?? 0;
-    out.push({ kind: "tecnologia", label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+    out.push({ kind: "tecnologia", id: req, label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
   return out;
 }

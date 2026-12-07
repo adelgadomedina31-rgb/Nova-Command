@@ -10,7 +10,7 @@ import {
   techRequirements, unitCost, unitProfile, unitTimeMs,
   type BuildingId, type DamageType, type GameState, type Planet, type TargetCol, type TechId,
 } from "@nova/engine";
-import { CostLine, ReqList } from "./common";
+import { CostLine, GoToCtx, ReqList, useGoTo, type GoToKind } from "./common";
 import { duration, num } from "./format";
 import { buildingArt, unitArt, unitIcon } from "./res";
 import { loreOf } from "./lore";
@@ -26,10 +26,13 @@ type LevelFn = (id: BuildingId, level: number) => string;
 
 export function InfoProvider(props: { game: GameState; planet: Planet; buildingEffect: LevelFn; buildingLevel: LevelFn; children: ReactNode }) {
   const [subject, setSubject] = useState<InfoSubject | null>(null);
+  const parentGo = useGoTo();
+  // Desde la ficha, un requisito cierra la ficha y lleva a su tarjeta.
+  const go = parentGo ? (k: GoToKind, id: string) => { setSubject(null); parentGo(k, id); } : null;
   return (
     <InfoCtx.Provider value={setSubject}>
       {props.children}
-      {subject && <InfoModal subject={subject} game={props.game} planet={props.planet} buildingEffect={props.buildingEffect} buildingLevel={props.buildingLevel} onClose={() => setSubject(null)} />}
+      {subject && <GoToCtx.Provider value={go}><InfoModal subject={subject} game={props.game} planet={props.planet} buildingEffect={props.buildingEffect} buildingLevel={props.buildingLevel} onClose={() => setSubject(null)} /></GoToCtx.Provider>}
     </InfoCtx.Provider>
   );
 }
