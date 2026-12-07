@@ -89,7 +89,8 @@ interface Unit {
   fleet: number;
   cls: ShipClass;
   ep: number;
-  ammo: AmmoType;
+  /** Munición especial que lleva (una por familia de armas) o la escasez forzada. */
+  ammo: AmmoType[];
   hull: number;
   /** Casco máximo (con la tecnología de blindaje). */
   maxHull: number;
@@ -117,11 +118,12 @@ interface FleetState {
   multiplier: number; // recalculado cada ronda
   /** Munición básica que le queda por línea (undefined: sin límite, como los piratas). */
   supply?: Supplies;
-  /** Cargas de munición especial que le quedan (undefined: sin límite). */
-  special?: number;
+  /** Cargas de munición especial que le quedan: bolsa común o por tipo (undefined: sin límite). */
+  special?: number | Record<string, number>;
   /** Lo que ha gastado esta flota. */
   used: Supplies;
   specialUsed: number;
+  specialByType: Record<string, number>;
   /** Helio-3 en los tanques (undefined: sin límite) y lo gastado. */
   fuel?: number;
   fuelUsed: number;
@@ -190,8 +192,11 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     for (const g of f.groups) {
       const cls = SHIP_CLASSES[g.classId];
       if (!cls) throw new Error(`Clase de nave desconocida: ${g.classId}`);
-      const ammo = AMMO_TYPES[g.ammo ?? "estandar"];
-      if (!ammo) throw new Error(`Munición desconocida: ${g.ammo}`);
+      const ammo = (Array.isArray(g.ammo) ? g.ammo : [g.ammo ?? "estandar"]).map((id) => {
+        const a = AMMO_TYPES[id];
+        if (!a) throw new Error(`Munición desconocida: ${id}`);
+        return a;
+      }).filter((a) => a.id !== "estandar");
       const maxHull = cls.hull * (1 + (input.bonus?.hull ?? 0));
       for (let i = 0; i < g.count; i++) {
         units.push({
@@ -206,7 +211,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
   const fleets: FleetState[] = input.fleets.map((f) => ({
     input: f, nc: level(f.commander), multiplier: 1,
     supply: f.supply ? { ...emptySupplies(), ...f.supply } : undefined,
-    special: f.specialCharges, used: emptySupplies(), specialUsed: 0,
+    special: typeof f.specialCharges === "object" ? { ...f.specialCharges } : f.specialCharges, used: emptySupplies(), specialUsed: 0, specialByType: {},
     fuel: f.fuel, fuelUsed: 0, fled: false, stranded: false,
   }));
   const maxNc = Math.max(0, ...fleets.map((f) => f.nc));
@@ -321,16 +326,27 @@ export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAc
  * (escasa) o casi nada (agotada). Gasta las cargas de la ráfaga.
  */
 function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
-  const a = u.ammo;
   const std = AMMO_TYPES.estandar!;
   if (!usesAmmoFamily(fam)) return std;
   const charges = SIZES[sizeOf(w)].charges;
   const f = s.fleets[u.fleet]!;
-  if (a.id === "escasa" || a.id === "agotada") return a;
-  if (a.id !== "estandar" && ammoFamilies(a).includes(fam) && (f.special === undefined || f.special >= charges)) {
-    if (f.special !== undefined) f.special -= charges;
+  const forced = u.ammo.find((a) => a.id === "escasa" || a.id === "agotada");
+  if (forced) return forced;
+  for (const a of u.ammo) {
+    if (!ammoFamilies(a).includes(fam)) continue;
+    const pool = f.special;
+    if (pool === undefined) {
+      // sin límite
+    } else if (typeof pool === "number") {
+      if (pool < charges) continue;
+      f.special = pool - charges;
+    } else {
+      if ((pool[a.id] ?? 0) < charges) continue;
+      pool[a.id] = pool[a.id]! - charges;
+    }
     s.specialUsed += charges;
     f.specialUsed += charges;
+    f.specialByType[a.id] = (f.specialByType[a.id] ?? 0) + charges;
     return a;
   }
   const line = supplyOf(fam)!;
@@ -866,7 +882,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     ammoShots: { ...s.ammoShots },
     supplyUsed: { ...s.supplyUsed },
     specialUsed: s.specialUsed,
-    fleetUsed: s.fleets.map((f) => ({ supply: { ...f.used }, special: f.specialUsed })),
+    fleetUsed: s.fleets.map((f) => ({ supply: { ...f.used }, special: f.specialUsed, byType: { ...f.specialByType } })),
     fire: Object.fromEntries(
       Object.entries(s.fire).map(([f, v]) => [f, { shots: v!.shots, hits: v!.hits, shield: Math.round(v!.shield), hull: Math.round(v!.hull) }]),
     ),

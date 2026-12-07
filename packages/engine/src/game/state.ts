@@ -161,8 +161,12 @@ export interface Planet {
   depot: Supplies;
   /** Munición a bordo de las naves atracadas (se reabastece a mano, como reparar). */
   aboard: Supplies;
+  /** Munición especial a bordo de las naves atracadas, cargas por tipo (vuelve con ellas de las misiones). */
+  specialAboard?: Record<string, number>;
+  /** Al volver una flota, descargar su munición especial al polvorín (por defecto se queda a bordo). */
+  specialToMagazine?: boolean;
   /** Lo que gastaron en su último combate las flotas de este asentamiento (para reabastecer). */
-  lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string };
+  lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string; specialByType?: Record<string, number> };
   /** La fábrica repone sola el depósito básico (se puede pausar). */
   ammoAuto: boolean;
   /** Fase 5: bienes almacenados (raros y refinados). */
@@ -328,8 +332,10 @@ export interface Mission {
   /** Fase 4: oficial al mando, doctrina y munición cargada. */
   officerId?: number | null;
   doctrine?: Doctrine;
+  /** Munición especial que lleva, cargas por tipo (una por familia de armas; se gastan en la batalla). */
+  ammoLoads?: Record<string, number>;
+  /** Antiguo (hasta v15): un solo tipo de munición especial. Ahora `ammoLoads`. */
   ammo?: string;
-  /** Cargas de munición especial que lleva (se gastan en la batalla). */
   ammoLoaded?: number;
   /** Antiguo (v10): cargas de munición básica. Ahora `loaded`. */
   basicLoaded?: number;
@@ -398,11 +404,13 @@ export interface BattleReport {
   /** Texto del resultado (fundación fallida, terraformación terminada…). */
   note?: string;
   /** Munición que gastó la flota del jugador: disparos de cañón y cargas de cada tipo. */
-  ammoUsed?: { shots: number; basic: number; special: number; type?: string; lines?: Supplies; left?: Supplies; planetId?: string };
+  ammoUsed?: { shots: number; basic: number; special: number; type?: string; byType?: Record<string, number>; lines?: Supplies; left?: Supplies; planetId?: string };
   /** Minería: mena traída o perdida. */
   mined?: Resources;
   /** Raros traídos (minería) o bienes de un convoy. */
   goods?: Goods;
+  /** Botín de bienes rescatado de los restos y almacenes del enemigo (hélix, munición, materiales). */
+  salvage?: Goods;
   /** Nido o suceso del informe (historial de cada nido). */
   nestId?: string;
   eventId?: number;

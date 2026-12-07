@@ -6,7 +6,7 @@ import {
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
-  SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, type Supplies,
+  SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, reloadSpecial, unloadSpecial, setSpecialToMagazine, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
   eventById,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
@@ -20,6 +20,7 @@ import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./
 import { ScanPanel } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
+import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, picksToLoads, useAmmoSlots, type SpecialPick } from "./ammo-ui";
 import { DockedFleet } from "./fleetdock";
 import { EventBrief } from "./universe";
 
@@ -229,7 +230,8 @@ function RearmPanel({ game, planet, act }: { game: GameState; planet: Planet; ac
   const fill = aboardFill(planet);
   const last = planet.lastSupply;
   const lines = SUPPLY_IDS.filter((l) => cap[l] > 0);
-  if (lines.length === 0 && !last) return null;
+  const hasSpecial = Object.values(planet.specialAboard ?? {}).some((n) => n > 0);
+  if (lines.length === 0 && !last && !hasSpecial) return null;
   const need = (l: (typeof SUPPLY_IDS)[number]) => Math.max(0, Math.floor((cap[l] * pct) / 100 - have[l]));
   const short = lines.filter((l) => need(l) > depot[l]);
   const lastReport = last ? game.reports.find((r) => r.id === last.reportId) : undefined;
@@ -238,7 +240,7 @@ function RearmPanel({ game, planet, act }: { game: GameState; planet: Planet; ac
       <div className="lbl">Munición a bordo de las naves atracadas</div>
       {lines.length > 0 && (
         <>
-          <SupplyBars have={have} cap={cap} />
+          <BasicAmmoCards have={have} cap={cap} />
           <div className="row mt rearm">
             <label className="small">Repostar hasta</label>
             <input type="range" min={0} max={100} step={5} value={pct} onChange={(e) => setPct(Number(e.target.value))} aria-label="Porcentaje" />
@@ -258,12 +260,20 @@ function RearmPanel({ game, planet, act }: { game: GameState; planet: Planet; ac
           {lines.some((l) => (fill[l] ?? 1) < 0.5) && <div className="warn small">Hay naves con menos de la mitad de su munición: repostar antes de salir.</div>}
         </>
       )}
+      {(lines.length > 0 || hasSpecial) && (
+        <SpecialAboardPanel
+          planet={planet}
+          onReload={(type) => act((g) => reloadSpecial(g, planet.id, type))}
+          onUnload={(type) => act((g) => unloadSpecial(g, planet.id, type))}
+          onToggle={(on) => act((g) => { setSpecialToMagazine(g, planet.id, on); return true; })}
+        />
+      )}
       {last && (
         <div className="last-supply mt">
           <div className="lbl">Último combate {lastReport ? `· ${lastReport.title}` : ""} · {clock(last.at)}</div>
           <div className="small">
             Gastaron {SUPPLY_IDS.filter((l) => last.used[l] > 0).map((l) => `${num(last.used[l])} ${SUPPLY[l].unit}`).join(", ") || "nada"}
-            {last.special > 0 ? ` y ${num(last.special)} cargas de ${AMMO_TYPES[last.specialType ?? ""]?.name.toLowerCase() ?? "especial"}` : ""}.
+            {last.special > 0 ? ` y ${Object.entries(last.specialByType ?? { [last.specialType ?? ""]: last.special }).map(([t, n]) => `${num(n)} cargas de ${AMMO_TYPES[t]?.name.toLowerCase() ?? "especial"}`).join(", ")}` : ""}.
             {lastReport?.battle && (() => {
               const side = lastReport.playerSide === "defensor" ? lastReport.battle.defensor : lastReport.battle.atacante;
               const fire = Object.values(side.fire ?? {});
@@ -337,10 +347,12 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const fights = plan.kind === "ataque" || plan.kind === "escolta";
   const ev = plan.target.type === "suceso" ? eventById(game, plan.target.eventId) : undefined;
   const [orders, setOrders] = useState<FleetOrders>(() => ({
-    officerId: plan.kind === "ataque" || plan.kind === "escolta" ? freeOfficers[0]?.id ?? null : null, doctrine: plan.kind === "escolta" ? "defensa" : "asalto", ammo: "estandar", stance: "huir",
+    officerId: plan.kind === "ataque" || plan.kind === "escolta" ? freeOfficers[0]?.id ?? null : null, doctrine: plan.kind === "escolta" ? "defensa" : "asalto", stance: "huir",
     objective: plan.kind === "ataque" ? "saqueo" : undefined, formation: "linea_cerrada",
   }));
-  const [special, setSpecial] = useState("");
+  // Munición especial: una elección por tipo de arma, que no se pierde al cambiar otra.
+  const [picks, setPicks] = useState<Record<string, SpecialPick>>({});
+  const ammoSlots = useAmmoSlots(ships);
   const [fuelPct, setFuelPct] = useState<number | null>(null);
   const [cargo, setCargo] = useState<Record<keyof Resources, string>>({ ferrita: "0", silicio: "0", helio3: "0" });
   const cargoRes: Resources = { ferrita: Math.max(0, Number(cargo.ferrita) || 0), silicio: Math.max(0, Number(cargo.silicio) || 0), helio3: Math.max(0, Number(cargo.helio3) || 0) };
@@ -358,7 +370,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const sendOrders: FleetOrders = {
     ...orders,
     officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? orders.officerId : null,
-    ammoCharges: special.trim() === "" ? undefined : Math.max(0, Math.floor(Number(special) || 0)),
+    ammoLoads: picksToLoads(picks, ammoSlots, planet, ships),
     cargo: carries ? cargoRes : undefined,
     goods: carries ? goodsLoad : undefined,
     trade: plan.kind === "comercio" ? { sellAll, buy: buyOrders } : undefined,
@@ -483,31 +495,27 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
 
       {combat && v && v.ammoCapacity > 0 && (
         <div className="orders">
-          <div className="lbl">Munición de las armas · caben {num(v.ammoCapacity)} cargas</div>
-          <label className="field">
-            <span>Especial</span>
-            <select className="sel" value={orders.ammo} onChange={(e) => { setOrders({ ...orders, ammo: e.target.value }); setSpecial(""); }}>
-              {ammoChoices().map((a) => (
-                <option
-                  key={a.type}
-                  value={a.type}
-                  disabled={a.type !== "estandar" && ((planet.ammo[a.type] ?? 0) <= 0 || !Object.keys(ships).some((id) => usesAmmoType(id, a.type)))}
-                >
-                  {a.type === "estandar" ? "Ninguna (solo básica)" : `${a.name} · ${ammoFamilies(AMMO_TYPES[a.type]!).map((f) => FAMILIES[f].name.toLowerCase()).join(", ")} (${num(planet.ammo[a.type] ?? 0)})`}
-                </option>
-              ))}
-            </select>
-          </label>
-          {orders.ammo !== "estandar" && (
-            <label className="field">
-              <span>Cargas especiales</span>
-              <input type="number" min={0} inputMode="numeric" placeholder={String(v.ammoCharges)} value={special} onChange={(e) => setSpecial(e.target.value)} />
-            </label>
+          <div className="am-head">
+            <div className="lbl">Munición básica a bordo</div>
+            <span className="small muted">caben {num(v.ammoCapacity)} cargas</span>
+          </div>
+          <BasicAmmoCards have={v.supply} cap={v.supplyCap} />
+          {ammoSlots.length > 0 && (
+            <>
+              <div className="am-head">
+                <div className="lbl">Munición especial del polvorín</div>
+                <span className="small muted">una por tipo de arma</span>
+              </div>
+              <SpecialAmmoPanel planet={planet} ships={ships} slots={ammoSlots} picks={picks} setPicks={setPicks} />
+            </>
           )}
-          <SupplyBars have={v.supply} cap={v.supplyCap} />
-          <div className="small muted">
-            Llevan la munición que tienen a bordo{v.ammoCharges > 0 ? ` y ${num(v.ammoCharges)} cargas de ${AMMO_TYPES[orders.ammo ?? "estandar"]?.name.toLowerCase()}` : ""}.
-            Lo que no disparen vuelve con ellas, a bordo.
+          <div className="am-summary">
+            <span className="small muted">Llevan</span>
+            <span className="chip">munición básica a bordo</span>
+            {Object.entries(v.ammoLoads).map(([type, n]) => (
+              <span key={type} className="chip am-chip"><AmmoIcon type={type} size={16} /> {num(n)} {AMMO_TYPES[type]?.name.toLowerCase()}</span>
+            ))}
+            <span className="small muted">Lo que no disparen vuelve con ellas.</span>
           </div>
           {v.supplyLow && (
             <div className="warn">
@@ -870,7 +878,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
           {r.ammoUsed.lines
             ? SUPPLY_IDS.filter((l) => r.ammoUsed!.lines![l] > 0).map((l) => `${num(r.ammoUsed!.lines![l])} ${SUPPLY[l].unit}`).join(", ") || "ninguna"
             : `${num(r.ammoUsed.basic)} cargas`}
-          {r.ammoUsed.special > 0 ? ` y ${num(r.ammoUsed.special)} de ${AMMO_TYPES[r.ammoUsed.type ?? ""]?.name.toLowerCase() ?? "especial"}` : ""}
+          {r.ammoUsed.special > 0 ? ` y ${Object.entries(r.ammoUsed.byType ?? { [r.ammoUsed.type ?? ""]: r.ammoUsed.special }).map(([t, n]) => `${num(n)} de ${AMMO_TYPES[t]?.name.toLowerCase() ?? "especial"}`).join(", ")}` : ""}
           {r.ammoUsed.left && ` · queda a bordo: ${SUPPLY_IDS.map((l) => `${num(r.ammoUsed!.left![l])} ${SUPPLY[l].name.toLowerCase()}`).join(", ")}`}
           {r.ammoUsed.left && SUPPLY_IDS.some((l) => (r.ammoUsed!.lines?.[l] ?? 0) > 0 && r.ammoUsed!.left![l] <= 0) ? " · se quedaron sin munición" : ""}
         </div>
@@ -887,6 +895,13 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {r.trade && <TradeSummary t={r.trade} />}
       {r.mined && <div className="small">{r.kind === "comercio" ? "Recursos comprados" : "Mena en las bodegas"}: <Amts res={r.mined} /></div>}
       {r.goods && Object.keys(r.goods).length > 0 && <div className="small">{r.kind === "comercio" ? "Bienes a bordo" : "Raros"}: <GoodsLine goods={r.goods} /></div>}
+      {r.salvage && Object.keys(r.salvage).length > 0 && (
+        <div className="salvage">
+          <span className="lbl">Rescatado de los restos</span>
+          <GoodsLine goods={r.salvage} />
+          <span className="small muted">Hélix, munición y materiales que cupieron en las bodegas. Llegan con la flota.</span>
+        </div>
+      )}
       {r.bounty && <div className="small effect">Recompensa: {num(r.bounty)} créditos</div>}
       {r.satellitesLost && <div className="small">Satélites solares destruidos en órbita: {r.satellitesLost}</div>}
       {r.defensesRebuilt && (
