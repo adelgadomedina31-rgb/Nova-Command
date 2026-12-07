@@ -28,7 +28,7 @@ function stats(c: ShipClass, game?: GameState): string {
   if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h · mena ${num(c.mining.hold)}${c.mining.focus === "helio3" ? " · 70 % helio-3" : ""}`);
   const lg = c.logistics;
   if (lg?.ammo) parts.push(`munición para la flota ${num(lg.ammo.proyectil ?? 0)} proy. / ${num(lg.ammo.misil ?? 0)} mis. / ${num(lg.ammo.celda ?? 0)} celdas`);
-  if (lg?.fuel) parts.push(`helio-3 extra ${num(lg.fuel)}`);
+  if (lg?.fuel) parts.push(`hélix para la flota ${num(lg.fuel)}`);
   if (lg?.provisions) parts.push(`víveres ${num(lg.provisions)} días de nave`);
   if (c.repair?.hull) parts.push(`repara ${num(c.repair.hull)} de casco por ronda`);
   if (c.repair?.shield) parts.push(`proyecta ${num(c.repair.shield)} de escudo por ronda`);
@@ -40,17 +40,17 @@ function stats(c: ShipClass, game?: GameState): string {
 
 /* ───────────── Astillero: militar, civil e industrial ───────────── */
 
-type ShipCat = "militar" | "transporte" | "mineria" | "logistica" | "otras";
-const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
+export type ShipCat = "militar" | "transporte" | "mineria" | "logistica" | "otras";
+export const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
   { id: "militar", label: "Militar", text: "Cazas (S), fragatas y destructores (S y M), cruceros (M), naves de línea (L) y capitales (XL)." },
-  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL: más bodega, más lentos. El rápido lleva poco y vuela; el blindado y el mercante armado aguantan emboscadas." },
+  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL para mena y materiales: más bodega, más lentos. Los L y XL tienen además tanques de carga y pañol: llevan hélix y munición a la vez, cada cosa en su bodega." },
   { id: "mineria", label: "Minería", text: "Mineras S, M, L y XL. La draga de gas saca sobre todo helio-3; la de profundidad, raros." },
-  { id: "logistica", label: "Logística", text: "Naves de suministro y cisternas: munición de reserva, helio-3 extra y víveres para que la flota aguante más tiempo lejos de casa." },
+  { id: "logistica", label: "Logística", text: "Naves de suministro y cisternas: las únicas, junto a los transportes L y XL, que llevan hélix y munición. Abastecen a la flota lejos de casa, con víveres, y reparan casco y escudos en combate." },
   { id: "otras", label: "Otras", text: "Sondas, recicladores, colonizadoras, terraformadoras y satélites solares." },
 ];
 const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
 const SHIPYARDS: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"];
-const CLASS_ORDER: Record<HullClass, number> = { S: 0, M: 1, L: 2, XL: 3 };
+export const CLASS_ORDER: Record<HullClass, number> = { S: 0, M: 1, L: 2, XL: 3 };
 
 export function shipCategory(id: string): ShipCat {
   const c = SHIP_CLASSES[id]!;

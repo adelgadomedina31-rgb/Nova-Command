@@ -4,8 +4,8 @@
  * a tus planetas (los sensores ven su composición al detectarlas).
  */
 import { SHIELD_TYPES, type DamageType, type ShieldType } from "../data/damage";
-import { SHIP_CLASSES, hullClassOf, type HullClass } from "../data/ships";
-import { FAMILIES, familyOf, rangeOf, type WeaponFamily, type WeaponRange } from "../data/weapons";
+import { SHIP_CLASSES, hullClassOf, type HullClass, type ShipTag } from "../data/ships";
+import { FAMILIES, burstOf, familyOf, rangeOf, sizeOf, supplyOf, type SupplyId, type WeaponFamily, type WeaponRange, type WeaponSize } from "../data/weapons";
 
 export interface ScanAdvice {
   /** Unidades por clase de casco (cazas aparte) y defensas por capa. */
@@ -108,3 +108,128 @@ export function scanAdvice(ships: Record<string, number>, defenses: Record<strin
   }
   return { hulls, defenses: defs, fireByRange, fireByFamily, shield, points, threats, advice };
 }
+
+// ───────────────────────────── Ficha de una unidad ─────────────────────────────
+
+/** Columnas de blancos de la ficha: cazas y cascos S, M, L y XL. */
+export type TargetCol = "caza" | HullClass;
+export const TARGET_NAMES: Record<TargetCol, string> = {
+  caza: "cazas", S: "fragatas y naves ligeras", M: "destructores y cruceros", L: "naves de línea", XL: "capitales",
+};
+/** Preferencia de cada tamaño de arma por tamaño de blanco (la misma del combate). */
+const SUIT_UI: Record<WeaponSize, Record<TargetCol, number>> = {
+  S: { caza: 3, S: 2, M: 1, L: 0.6, XL: 0.4 },
+  M: { caza: 0.7, S: 1.6, M: 2.4, L: 1.6, XL: 1.1 },
+  L: { caza: 0.2, S: 0.6, M: 1.6, L: 3, XL: 3 },
+};
+/** Esquiva típica de cada columna (la de su etiqueta principal). */
+const COL_EVASION: Record<TargetCol, number> = { caza: 0.6, S: 0.4, M: 0.22, L: 0.1, XL: 0.04 };
+const COL_TAG: Record<TargetCol, ShipTag> = { caza: "caza", S: "ligera", M: "media", L: "grande", XL: "capital" };
+
+export interface WeaponProfile {
+  name: string;
+  count: number;
+  family: WeaponFamily;
+  familyName: string;
+  size: WeaponSize;
+  range: WeaponRange;
+  type: DamageType;
+  /** Daño por disparo de la ficha y disparos por ronda. */
+  damage: number;
+  /** Proyectiles de cada ráfaga (el daño se reparte entre ellos). */
+  burst: number;
+  /** Línea de munición que gasta (null: minas). */
+  supply: SupplyId | null;
+  /** Daño por ronda (sin esquivas ni escudos). */
+  perRound: number;
+  /** Solo en la ronda 1 (minas). */
+  round1Only?: boolean;
+  /** Daño extra contra etiquetas (variantes y bombarderos) y disparo encadenado. */
+  vsTags?: Partial<Record<ShipTag, number>>;
+  rapidFire?: Partial<Record<ShipTag, number>>;
+}
+
+export interface UnitProfile {
+  weapons: WeaponProfile[];
+  /** Daño por ronda de todas sus armas. */
+  perRound: number;
+  /** Daño útil esperado contra cada columna (relativo a su mejor columna = 1). */
+  vs: Record<TargetCol, number>;
+  /** Contra qué es buena (frases cortas). */
+  goodVs: string[];
+  /** Su debilidad (frases cortas). */
+  weakVs: string[];
+  /** Esquiva base (0..1). */
+  evasion: number;
+  hullClass: HullClass;
+}
+
+const DMG_SHORT: Record<DamageType, string> = { cinetico: "cinético", termico: "térmico", em: "electromagnético", explosivo: "explosivo" };
+
+/** Ficha de combate de una nave o defensa: armas, daño, contra qué es buena y su punto débil. */
+export function unitProfile(id: string): UnitProfile {
+  const c = SHIP_CLASSES[id]!;
+  const groups = new Map<string, WeaponProfile>();
+  for (const w of c.weapons) {
+    const f = familyOf(w);
+    const key = `${w.name}|${w.damage}`;
+    const prev = groups.get(key);
+    if (prev) {
+      prev.count += w.shots;
+      prev.perRound += w.damage * w.shots;
+      continue;
+    }
+    groups.set(key, {
+      name: w.name, count: w.shots, family: f, familyName: FAMILIES[f].name, size: sizeOf(w), range: rangeOf(w), type: w.type,
+      damage: w.damage, burst: burstOf(w), supply: supplyOf(f), perRound: w.damage * w.shots, round1Only: w.round1Only, vsTags: w.vsTags, rapidFire: w.rapidFire,
+    });
+  }
+  const weapons = [...groups.values()].sort((a, b) => b.perRound - a.perRound);
+  const perRound = weapons.reduce((a, w) => a + (w.round1Only ? 0 : w.perRound), 0) || weapons.reduce((a, w) => a + w.perRound, 0);
+  const cols: TargetCol[] = ["caza", "S", "M", "L", "XL"];
+  const raw = {} as Record<TargetCol, number>;
+  for (const col of cols) {
+    let v = 0;
+    for (const w of weapons) {
+      const tag = COL_TAG[col];
+      const hit = 1 - COL_EVASION[col] * (1 - FAMILIES[w.family].tracking);
+      let k = SUIT_UI[w.size][col] * hit;
+      if (w.family === "antiaerea" && col === "caza") k *= 2;
+      if ((w.family === "torpedo" || w.family === "bomba") && col === "caza") k *= 0.25;
+      k *= Math.max(1, w.vsTags?.[tag] ?? 1);
+      const rf = w.rapidFire?.[tag];
+      if (rf && rf > 1) k *= rf;
+      v += w.perRound * k;
+    }
+    raw[col] = v;
+  }
+  const top = Math.max(...cols.map((x) => raw[x]));
+  const vs = {} as Record<TargetCol, number>;
+  for (const col of cols) vs[col] = top > 0 ? raw[col] / top : 0;
+  const goodVs: string[] = [];
+  if (top > 0) for (const col of cols) if (vs[col] >= 0.75) goodVs.push(TARGET_NAMES[col]);
+  if (weapons.some((w) => w.family === "antiaerea" || (w.family === "laser" && w.size === "S"))) goodVs.push("misiles y torpedos (defensa de punto)");
+  if (weapons.some((w) => w.family === "bomba" || (w.vsTags?.defensa ?? 0) > 1)) goodVs.push("defensas planetarias");
+  if (c.repair?.hull) goodVs.push("mantener viva la flota (repara casco)");
+  if (c.repair?.shield) goodVs.push("reforzar escudos de primera línea");
+  if (c.logistics) goodVs.push("abastecer a la flota lejos de casa");
+  if (c.mining) goodVs.push("extraer mena");
+  if ((c.cargo ?? 0) > 0 && !c.combatant) goodVs.push("transportar carga");
+
+  const hc = hullClassOf(c);
+  const weakVs: string[] = [];
+  if (c.weapons.length === 0 && !c.immobile) weakVs.push("indefensa: necesita escolta");
+  if (c.immobile) { /* las defensas: ver abajo */ }
+  else if (c.tags.includes("caza")) weakVs.push("antiaéreas y láseres ligeros, que siguen bien a los cazas");
+  else if (hc === "S") weakVs.push("antiaéreas, enjambres de cazas y baterías medianas");
+  else if (hc === "M") weakVs.push("artillería mediana y cañones de riel");
+  else weakVs.push("torpedos, bombarderos y artillería pesada");
+  const res = SHIELD_TYPES[c.shieldType];
+  const low = (Object.keys(res) as DamageType[]).sort((a, b) => res[a] - res[b])[0]!;
+  if (c.shield > 0) weakVs.push(`daño ${DMG_SHORT[low]}: su escudo solo resiste un ${Math.round(res[low] * 100)} %`);
+  if (c.immobile) weakVs.push("no se mueve: las armas de largo alcance la castigan antes de que llegue a disparar");
+  if (!c.immobile && weapons.length > 0 && weapons.every((w) => w.range === "corto")) weakVs.push("solo dispara de cerca: pierde las rondas de aproximación");
+  return { weapons, perRound, vs, goodVs, weakVs, evasion: c.immobile ? 0 : Math.max(...c.tags.map((t) => EVASION_UI[t] ?? 0)), hullClass: hc };
+}
+
+const EVASION_UI: Partial<Record<ShipTag, number>> = { caza: 0.6, ligera: 0.4, apoyo: 0.25, media: 0.22, grande: 0.1, capital: 0.04, defensa: 0 };

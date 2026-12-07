@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, SHIP_CLASSES, TECHS, advance, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  BUILDINGS, SHIP_CLASSES, TECHS, advance, setHelixPct, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
@@ -18,7 +18,7 @@ import { OrdersPanel } from "./orders";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
-import { buildingArt, BUILDING_RES, EnergyIcon, ResIcon } from "./res";
+import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
 
@@ -446,12 +446,12 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
           </div>
         </div>
       </div>
-      <div className="res po">
-        <Glyph kind="poblacion" />
+      <div className="res hx" title={`Hélix: el combustible de las naves. Población ${num(population(planet))}`}>
+        <GoodIcon g="helix" size={40} />
         <div className="res-txt">
-          <div className="lbl">Población</div>
-          <div className="val">{num(population(planet))}</div>
-          <div className="sub cap">informativa</div>
+          <div className="lbl">Hélix</div>
+          <div className="val">{num(planet.goods?.helix ?? 0)}</div>
+          <div className="sub">{signed(rates.helix)}/h<span className="cap"> · combustible</span></div>
         </div>
       </div>
     </div>
@@ -486,7 +486,7 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 /* ───────────── Planeta ───────────── */
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "extractor_raros"] },
+  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "banco_baterias"] },
   {
     id: "industria", label: "Industria",
@@ -498,7 +498,7 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
     id: "ciencia", label: "Ciencia", buildings: ["laboratorio", "academia"],
   },
   {
-    id: "defensa", label: "Defensa", buildings: ["centro_defensa"],
+    id: "defensa", label: "Defensa", buildings: ["centro_defensa", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
     soon: [{ name: "Interferencia y minas inteligentes", phase: 7, text: "Niebla, Espejismo y Telaraña, con la guerra electrónica" }],
   },
 ];
@@ -552,6 +552,7 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
             ))}
             {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
             {planet.kind === "luna" && <span className="chip">Luna {MOON_SIZE_NAMES[moonSizeOf(planet)]}</span>}
+            {planet.kind === "planeta" && <span className="chip">Población {num(population(planet))}</span>}
           </div>
         </div>
       </section>
@@ -560,7 +561,7 @@ function PlanetView({ game, planet, act }: { game: GameState; planet: Planet; ac
         <section className="panel intro">
           <div className="small">
             Las lunas son puestos de apoyo: minas, defensas, una fábrica de munición pequeña y el <b>Dique lunar</b>, donde tus flotas atracan,
-            repostan helio-3 y munición y se reparan. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
+            repostan hélix y munición y se reparan. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
             el dique y la fábrica.
           </div>
         </section>
@@ -632,6 +633,11 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
     return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
   }
+  if (id === "planta_helix") {
+    const a = productionRates(planet, ctx).helix;
+    const b = productionRates(next, ctx).helix;
+    return `${signed(b - a)} hélix/h (si el extractor da helio-3 suficiente) · ${en()} energía`;
+  }
   if (id === "refineria") return `${num(refineryRate(game, next, 1))} refinados/h con la receta elegida · ${en()} energía`;
   if (id === "puerto_comercial") return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, next)).toFixed(1)} % en el mercado de la región · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
@@ -669,6 +675,16 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
           <span>💥 Dañado por bombardeo: rinde al {Math.round(100 - 100 * planet.buildingDamage![id]!)} %.</span>
           <CostLine cost={buildingRepairCost(planet, id)} have={planet.resources} />
           <button className="btn small pri" onClick={() => act((g, now) => repairBuilding(g, planet.id, id, now))}>Reparar</button>
+        </div>
+      )}
+      {id === "planta_helix" && lvl > 0 && (
+        <div className="field">
+          <span className="small">Ritmo de refinado · {planet.helixPct ?? 100} % · {num(productionRates(planet, { speed: game.speed, research: game.research, state: game }).helix)} hélix/h</span>
+          <div className="seg">
+            {[0, 25, 50, 75, 100].map((v) => (
+              <button key={v} className={(planet.helixPct ?? 100) === v ? "on" : ""} onClick={() => act((g, now) => setHelixPct(g, planet.id, v, now))}>{v} %</button>
+            ))}
+          </div>
         </div>
       )}
       {lock ? (

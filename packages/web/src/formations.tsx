@@ -1,18 +1,28 @@
 import { useState } from "react";
 import {
-  DEFAULT_FORMATIONS, FORMATION_SLOTS, FORMATION_TEXT, ROWS, ROW_IDS, SLOT_NAMES, deleteFormation, formationsOf, saveFormation,
-  type Formation, type GameState, type Row,
+  DEFAULT_FORMATIONS, FORMATION_SLOTS, FORMATION_TEXT, ROWS, ROW_IDS, SHIP_CLASSES, SLOT_NAMES, deleteFormation, formationsOf, saveFormation, slotOf,
+  type Formation, type FormationSlot, type GameState, type Row,
 } from "@nova/engine";
 import type { Act } from "./common";
 
 const ROW_ICON: Record<Row, string> = { vanguardia: "▲", linea: "■", retaguardia: "▼" };
 
+/** Clases de formación de unas naves (solo las que se tienen, en orden). */
+export function slotsOf(ids: string[]): FormationSlot[] {
+  const have = new Set(ids.filter((id) => SHIP_CLASSES[id] && !SHIP_CLASSES[id]!.immobile).map((id) => slotOf(SHIP_CLASSES[id]!)));
+  return FORMATION_SLOTS.filter((s) => have.has(s));
+}
+
+/** Las formaciones solo hablan de las clases que tienes; las demás conservan su fila. */
+const shown = (slots?: FormationSlot[]) => slots ?? FORMATION_SLOTS;
+
 /** Dibujo de una formación: tres filas con las clases que van en cada una. */
-export function FormationDiagram({ f }: { f: Formation }) {
+export function FormationDiagram({ f, slots: have }: { f: Formation; slots?: FormationSlot[] }) {
+  if (have && have.length === 0) return <div className="fdiag small muted">Elige naves para ver cómo forman.</div>;
   return (
     <div className="fdiag" aria-label={`Formación ${f.name}`}>
       {ROW_IDS.map((r) => {
-        const slots = FORMATION_SLOTS.filter((s) => f.rows[s] === r);
+        const slots = shown(have).filter((s) => f.rows[s] === r);
         return (
           <div key={r} className={`frow ${r}`}>
             <span className="frow-name">{ROWS[r].name}</span>
@@ -27,7 +37,7 @@ export function FormationDiagram({ f }: { f: Formation }) {
 }
 
 /** Selector de formación con botón para abrir el editor. */
-export function FormationPicker({ game, value, onChange, act }: { game: GameState; value: string; onChange: (id: string) => void; act: Act }) {
+export function FormationPicker({ game, value, onChange, act, slots }: { game: GameState; value: string; onChange: (id: string) => void; act: Act; slots?: FormationSlot[] }) {
   const [open, setOpen] = useState(false);
   const list = formationsOf(game);
   const cur = list.find((f) => f.id === value) ?? list[0]!;
@@ -41,15 +51,15 @@ export function FormationPicker({ game, value, onChange, act }: { game: GameStat
         </select>
         <button className="btn small" onClick={() => setOpen(true)}>✎ Editar formaciones</button>
       </div>
-      <FormationDiagram f={cur} />
-      {FORMATION_TEXT[cur.id] && <div className="small muted">{FORMATION_TEXT[cur.id]}</div>}
-      {open && <FormationsModal game={game} act={act} startId={cur.id} onClose={() => setOpen(false)} onPick={onChange} />}
+      <FormationDiagram f={cur} slots={slots} />
+      {FORMATION_TEXT[cur.id] && !slots && <div className="small muted">{FORMATION_TEXT[cur.id]}</div>}
+      {open && <FormationsModal game={game} act={act} startId={cur.id} onClose={() => setOpen(false)} onPick={onChange} slots={slots} />}
     </div>
   );
 }
 
 /** Ventana para ver, editar, crear y borrar formaciones. */
-export function FormationsModal(props: { game: GameState; act: Act; startId?: string; onClose: () => void; onPick?: (id: string) => void }) {
+export function FormationsModal(props: { game: GameState; act: Act; startId?: string; onClose: () => void; onPick?: (id: string) => void; slots?: FormationSlot[] }) {
   const { game, act } = props;
   const list = formationsOf(game);
   const [selId, setSelId] = useState(props.startId ?? list[0]!.id);
@@ -104,7 +114,10 @@ export function FormationsModal(props: { game: GameState; act: Act; startId?: st
               <span>Nombre</span>
               <input className="sel" value={draft.name} maxLength={32} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
-            {FORMATION_SLOTS.map((s) => (
+            {props.slots && props.slots.length < FORMATION_SLOTS.length && (
+              <div className="small muted">Solo se muestran las clases de nave que tienes aquí. Las demás conservan su fila para cuando las tengas.</div>
+            )}
+            {shown(props.slots).map((s) => (
               <div key={s} className="fslot-row">
                 <span className="small">{SLOT_NAMES[s]}</span>
                 <div className="seg">
@@ -116,7 +129,7 @@ export function FormationsModal(props: { game: GameState; act: Act; startId?: st
                 </div>
               </div>
             ))}
-            <FormationDiagram f={draft} />
+            <FormationDiagram f={draft} slots={props.slots} />
             <div className="row">
               <button className="btn pri" onClick={save}>Guardar</button>
               {props.onPick && draft.id && (

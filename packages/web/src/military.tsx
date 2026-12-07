@@ -8,15 +8,16 @@ import {
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
+  HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
-import { Amt, Amts, GoodIcon, GoodsLine, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
+import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
-import { HullChip } from "./production";
+import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./production";
 import { ScanPanel } from "./defense";
-import { FormationPicker } from "./formations";
+import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
 
 const shipName = unitName;
@@ -112,7 +113,7 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
           <div className="lbl">Mover flota o recursos</div>
           <div className="small muted">
             Despliega naves en otro asentamiento (se quedan allí: los planetas y las lunas con dique lunar pueden recibirlas) o manda cargueros con
-            recursos, por ejemplo helio-3 para que tus flotas repostan en una luna.
+            mena y materiales (los cargueros) o hélix y munición (naves de suministro y transportes L y XL), por ejemplo para que tus flotas repostan en una luna.
           </div>
           <div className="row">
             <select className="sel" value={dest?.id ?? ""} onChange={(e) => setMoveTo(e.target.value)} aria-label="Destino">
@@ -317,14 +318,14 @@ function FuelPicker({ info, pct, setPct, oneWay }: {
   const tooFar = info.fuelOneWay > info.tank;
   return (
     <div className="orders fuel">
-      <div className="lbl">Combustible · tanques de {num(info.tank)} de helio-3</div>
+      <div className="lbl">Hélix · tanques de {num(info.tank)}</div>
       <div className="fuel-track">
         <input type="range" min={0} max={info.tank} step={1} value={load} onChange={(e) => setPct(Number(e.target.value))} aria-label="Combustible" />
         {!oneWay && <i className="mark one" style={{ left: `${p(info.fuelOneWay)}%` }} title="Solo la ida" />}
         <i className="mark need" style={{ left: `${Math.min(100, p(info.fuelNeed))}%` }} title={oneWay ? "La ida" : "Ida y vuelta"} />
       </div>
       <div className="small">
-        Carga {cur} % ({num(load)} de helio-3). {oneWay ? "La ida" : "Ida y vuelta"} necesita el {needPct} % ({num(info.fuelNeed)}).
+        Carga {cur} % ({num(load)} de hélix). {oneWay ? "La ida" : "Ida y vuelta"} necesita el {needPct} % ({num(info.fuelNeed)}).
         {" "}<button className="btn ghost small" onClick={() => setPct(null)}>Lo justo</button>
         <button className="btn ghost small" onClick={() => setPct(info.tank)}>Llenar</button>
       </div>
@@ -399,23 +400,25 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const homes = game.planets.filter((p) => p.id !== planet.id && canHostFleet(p));
   const canReturnElsewhere = homes.length > 0 && plan.kind !== "despliegue" && plan.kind !== "colonizacion" && plan.kind !== "puesto" && plan.kind !== "terraformacion";
   const v = check.ok ? check.value : null;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [props.onClose]);
   return (
-    <section className="panel composer">
-      <div className="card-head">
-        <div className="lbl">{MISSION_NAMES[plan.kind]} · {targetName(game, plan.target)}</div>
+    <div className="modal-scrim" onClick={props.onClose}>
+    <section className="modal composer" role="dialog" aria-modal="true" aria-label={MISSION_NAMES[plan.kind]} onClick={(e) => e.stopPropagation()}>
+      <div className="card-head composer-head">
+        <div>
+          <div className="lbl">{MISSION_NAMES[plan.kind]}</div>
+          <h2 className="reph">{targetName(game, plan.target)}</h2>
+        </div>
         <button className="btn ghost small" onClick={props.onClose}>Cerrar</button>
       </div>
       {ids.length === 0 ? (
         <div className="muted small">{NO_SHIPS[plan.kind]}</div>
       ) : (
-        <div className="picker">
-          {ids.map((id) => (
-            <label key={id} className="pick">
-              <span>{shipName(id)} <span className="muted small">(de {available[id]})</span></span>
-              <input type="number" min={0} max={available[id]} inputMode="numeric" value={sel[id] ?? "0"} onChange={(e) => setSel({ ...sel, [id]: e.target.value })} />
-            </label>
-          ))}
-        </div>
+        <ShipPicker ids={ids} available={available} sel={sel} setSel={setSel} />
       )}
       {(plan.kind === "ataque" || plan.kind === "mineria") && (
         <div className="small muted">Puestos de combate {pos.military}/{lim.military} · apoyo {pos.support}/{lim.support}</div>
@@ -493,7 +496,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio") && (
         <div className="orders">
           <div className="lbl">Formación</div>
-          <FormationPicker game={game} value={orders.formation ?? "linea_cerrada"} onChange={(id) => setOrders({ ...orders, formation: id })} act={act} />
+          <FormationPicker game={game} value={orders.formation ?? "linea_cerrada"} onChange={(id) => setOrders({ ...orders, formation: id })} act={act} slots={slotsOf(Object.keys(ships).filter((id) => ships[id]! > 0))} />
         </div>
       )}
 
@@ -535,23 +538,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       )}
 
       {carries && (
-        <div className="orders">
-          <div className="lbl">{plan.kind === "comercio" ? "Carga para vender o entregar" : "Carga"}{v ? ` · bodega ${num(v.cargo)}` : ""}</div>
-          <div className="picker">
-            {(Object.keys(RES_NAMES) as (keyof Resources)[]).map((r) => (
-              <label key={r} className="pick">
-                <span><ResIcon r={r} /> {RES_NAMES[r]} <span className="muted small">(hay {num(planet.resources[r])})</span></span>
-                <input type="number" min={0} inputMode="numeric" value={cargo[r]} onChange={(e) => setCargo({ ...cargo, [r]: e.target.value })} />
-              </label>
-            ))}
-            {GOODS.filter((gid) => stockOf(planet, gid) >= 1).map((gid) => (
-              <label key={gid} className="pick">
-                <span><GoodIcon g={gid} /> {ITEM_NAMES[gid]} <span className="muted small">(hay {num(stockOf(planet, gid))})</span></span>
-                <input type="number" min={0} inputMode="numeric" value={goodsSel[gid] ?? "0"} onChange={(e) => setGoodsSel({ ...goodsSel, [gid]: e.target.value })} />
-              </label>
-            ))}
-          </div>
-        </div>
+        <CargoPanel
+          planet={planet} kind={plan.kind} ships={ships} damaged={planet.damaged.filter((d) => (ships[d.id] ?? 0) > 0)}
+          free={v?.free} cargo={cargo} setCargo={setCargo} goodsSel={goodsSel} setGoodsSel={setGoodsSel} load={loadVolumes(cargoRes, goodsLoad)}
+        />
       )}
 
       {plan.kind === "comercio" && (
@@ -607,7 +597,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 : plan.kind === "mineria"
                   ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
                   : ` · vuelve en ${duration(v.travelMs + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
-          {" "}· combustible <Amt r="helio3" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
+          {" "}· hélix <ItemAmt item="helix" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
           {Number.isFinite(v.autonomyMs) && <> · autonomía {duration(v.autonomyMs)}</>}
           {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
           {Number.isFinite(v.autonomyMs) && plan.kind !== "despliegue" && v.autonomyMs < v.travelMs + v.backMs + (v.mining?.fillMs ?? 0) && (
@@ -630,6 +620,110 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         Enviar flota
       </button>
     </section>
+    </div>
+  );
+}
+
+/** Naves de la misión agrupadas por tipo (militar, transporte, minería…) y por clase de casco. */
+function ShipPicker({ ids, available, sel, setSel }: {
+  ids: string[]; available: Record<string, number>; sel: Record<string, string>; setSel: (s: Record<string, string>) => void;
+}) {
+  const groups = SHIP_CATS.map((c) => ({
+    ...c,
+    ids: ids.filter((id) => shipCategory(SHIP_CLASSES[id]?.variantOf ?? id) === c.id)
+      .sort((a, b) => CLASS_ORDER[hullClassOf(SHIP_CLASSES[a]!)] - CLASS_ORDER[hullClassOf(SHIP_CLASSES[b]!)] || shipName(a).localeCompare(shipName(b))),
+  })).filter((g) => g.ids.length > 0);
+  const setN = (id: string, n: number) => setSel({ ...sel, [id]: String(Math.max(0, Math.min(available[id]!, n))) });
+  const allIn = (g: { ids: string[] }) => g.ids.every((id) => Number(sel[id] ?? 0) >= available[id]!);
+  return (
+    <div className="spicker">
+      {groups.map((g) => (
+        <div key={g.id} className="sgroup">
+          <div className="sgroup-head">
+            <span className="lbl">{g.label}</span>
+            <button className="btn ghost small" onClick={() => {
+              const next = { ...sel };
+              const fill = !allIn(g);
+              for (const id of g.ids) next[id] = String(fill ? available[id] : 0);
+              setSel(next);
+            }}>{allIn(g) ? "Ninguna" : "Todas"}</button>
+          </div>
+          {g.ids.map((id) => {
+            const n = Number(sel[id] ?? 0) || 0;
+            return (
+              <div key={id} className={`srow ${n > 0 ? "on" : ""}`}>
+                <HullChip id={id} />
+                {unitIcon(id) && <UnitIcon id={id} size={26} />}
+                <span className="sname">{shipName(id)}<span className="muted small"> · tienes {num(available[id]!)}</span></span>
+                <div className="stepper">
+                  <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
+                  <input type="number" min={0} max={available[id]} inputMode="numeric" value={sel[id] ?? "0"} onChange={(e) => setSel({ ...sel, [id]: e.target.value })} aria-label={shipName(id)} />
+                  <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
+                  <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const HOLD_TEXT: Record<HoldId, string> = {
+  general: "Mena y materiales: ferrita, silicio, helio-3, raros y refinados.",
+  combustible: "Hélix. Solo en naves de suministro, cisternas y transportes L y XL. Ocupa el doble que la mena.",
+  municion: "Proyectiles, misiles y celdas. Solo en naves de suministro y transportes L y XL. Abulta más (un misil ocupa 6).",
+};
+
+/** Carga por bodegas: cada cosa en la suya, con su volumen. */
+function CargoPanel(props: {
+  planet: Planet; kind: MissionKind; ships: Record<string, number>; damaged: { id: string }[]; free?: Holds;
+  cargo: Record<keyof Resources, string>; setCargo: (c: Record<keyof Resources, string>) => void;
+  goodsSel: Partial<Record<GoodId, string>>; setGoodsSel: (g: Partial<Record<GoodId, string>>) => void; load: Holds;
+}) {
+  const { planet, cargo, setCargo, goodsSel, setGoodsSel, load } = props;
+  const holds = props.free ?? holdsOf(props.ships, props.damaged);
+  const items = (h: HoldId): ItemId[] => [...(Object.keys(RES_NAMES) as ItemId[]), ...GOODS].filter((it) => holdOf(it) === h);
+  const have = (it: ItemId) => (it === "helix" ? fuelStock(planet) : stockOf(planet, it));
+  return (
+    <div className="orders holds">
+      <div className="lbl">{props.kind === "comercio" ? "Carga para vender o entregar" : "Carga"} · por bodegas</div>
+      {HOLD_IDS.map((h) => {
+        const cap = holds[h];
+        const used = load[h];
+        const list = items(h).filter((it) => (it in RES_NAMES) || have(it) >= 1);
+        return (
+          <div key={h} className={`hold h-${h} ${cap <= 0 ? "off" : ""}`}>
+            <div className="hold-head">
+              <b>{HOLD_NAMES[h]}</b>
+              <span className="small mono">{num(used)} / {num(cap)}</span>
+            </div>
+            <div className={`bar hold-bar ${used > cap ? "over" : ""}`}><span style={{ width: `${cap > 0 ? Math.min(100, (100 * used) / cap) : 0}%` }} /></div>
+            <div className="small muted">{HOLD_TEXT[h]}{h === "combustible" && props.free ? " Lo que no cabe del viaje en los tanques propios ya va aquí." : ""}</div>
+            {cap > 0 && list.length > 0 && (
+              <div className="picker">
+                {list.map((it) => {
+                  const isRes = it in RES_NAMES;
+                  const val = isRes ? cargo[it as keyof Resources] : goodsSel[it as GoodId] ?? "0";
+                  const max = Math.floor(Math.min(have(it), (cap - used) / ITEM_VOLUME[it] + (Number(val) || 0)));
+                  const set = (x: string) => (isRes ? setCargo({ ...cargo, [it]: x }) : setGoodsSel({ ...goodsSel, [it]: x }));
+                  return (
+                    <label key={it} className="pick">
+                      <span><ItemIcon item={it} /> {ITEM_NAMES[it]} <span className="muted small">(hay {num(have(it))}{ITEM_VOLUME[it] > 1 ? ` · ocupa ${ITEM_VOLUME[it]}` : ""})</span></span>
+                      <span className="row nomt">
+                        <input type="number" min={0} inputMode="numeric" value={val} onChange={(e) => set(e.target.value)} />
+                        <button className="btn ghost small" onClick={() => set(String(Math.max(0, max)))}>Máx.</button>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -956,10 +1050,10 @@ function SiegeSummary({ report: r }: { report: BattleReport }) {
       </div>
       {s.guard && (
         <div className="small">
-          Flota defensora: {num(s.guard.ships)} naves · helio-3 {num(s.guard.fuelUsed)} gastado de {num(s.guard.fuelLoaded)} cargado
+          Flota defensora: {num(s.guard.ships)} naves · hélix {num(s.guard.fuelUsed)} gastado de {num(s.guard.fuelLoaded)} cargado
           {s.guard.ammoTopUp > 0 ? ` · ${num(s.guard.ammoTopUp)} cargas repuestas del depósito al sonar la alarma` : ""}
           {s.guard.fled ? " · se retiró a otro sistema a tiempo y volvió" : ""}
-          {s.guard.stranded ? " · quiso huir pero no le quedaba helio-3" : ""}.
+          {s.guard.stranded ? " · quiso huir pero no le quedaba hélix" : ""}.
         </div>
       )}
       {s.docked && (

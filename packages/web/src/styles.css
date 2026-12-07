@@ -111,7 +111,7 @@ input { font: inherit; }
 .resbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
 .res { background: var(--bg2); padding: 8px 16px; border-top: 2px solid transparent; }
 .res.fe { border-top-color: var(--fe); } .res.si { border-top-color: var(--si); } .res.he { border-top-color: var(--he); }
-.res.en { border-top-color: var(--en); } .res.cr { border-top-color: #9ad0a2; } .res.po { border-top-color: #6d7a99; }
+.res.en { border-top-color: var(--en); } .res.cr { border-top-color: #9ad0a2; } .res.po { border-top-color: #6d7a99; } .res.hx { border-top-color: #4ff0c8; }
 .res.alert { background: #2a1418; }
 .res .val { font-family: var(--mono); font-size: 18px; font-weight: 500; color: #fff; }
 .res .val.bad { color: var(--bad); }

@@ -10,7 +10,7 @@ import { duration, num } from "./format";
 import { Amts, UnitIcon } from "./res";
 import { unitName } from "./army";
 import { DOCTRINE_TEXT, ShipList } from "./military";
-import { FormationPicker } from "./formations";
+import { FormationPicker, slotsOf } from "./formations";
 
 const MODE_TEXT = {
   todas: { name: "Toda la flota", text: "Todas las naves de combate atracadas forman la flota defensora." },
@@ -120,7 +120,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
                 <input type="range" min={0} max={100} step={5} value={g.ammoPct} onChange={(e) => set({ ammoPct: Number(e.target.value) })} />
               </label>
               <label className="field">
-                <span>Helio-3 en los tanques · {g.fuelPct} %</span>
+                <span>Hélix en los tanques · {g.fuelPct} %</span>
                 <input type="range" min={0} max={100} step={5} value={g.fuelPct} onChange={(e) => set({ fuelPct: Number(e.target.value) })} />
               </label>
               <label className="field">
@@ -131,12 +131,12 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
               </label>
             </div>
             <div className="lbl mt">Formación</div>
-            <FormationPicker game={game} value={g.formation ?? "pantalla"} onChange={(id) => set({ formation: id })} act={act} />
+            <FormationPicker game={game} value={g.formation ?? "pantalla"} onChange={(id) => set({ formation: id })} act={act} slots={slotsOf(Object.keys(prev.ships))} />
             <div className="guard-sum">
               <div><b className="mono">{num(prev.count)}</b><span className="small muted">naves{damagedWar > 0 ? ` (${damagedWar} dañadas)` : ""}</span></div>
               <div>
                 <b className="mono">{num(Math.min(prev.fuelWant, prev.fuelHave))}</b>
-                <span className="small muted">de {num(prev.tank)} helio-3 · el planeta tiene {num(prev.fuelHave)}</span>
+                <span className="small muted">de {num(prev.tank)} de hélix · el planeta tiene {num(prev.fuelHave)}</span>
               </div>
               {SUPPLY_IDS.filter((l) => prev.cap[l] > 0).map((l) => (
                 <div key={l}>
@@ -146,11 +146,11 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
               ))}
             </div>
             <div className="small muted">
-              Al sonar la alarma la flota completa su munición desde el depósito hasta el {g.ammoPct} % y carga helio-3 del planeta. Cada ronda de
-              combate gasta un poco en maniobras; si se desmoraliza y le queda helio-3 para el salto, huye a otro sistema y vuelve después. Sin
-              helio-3 no puede huir y rinde menos. Lo que sobra vuelve al planeta.
+              Al sonar la alarma la flota completa su munición desde el depósito hasta el {g.ammoPct} % y carga hélix del planeta. Cada ronda de
+              combate gasta un poco en maniobras; si se desmoraliza y le queda hélix para el salto, huye a otro sistema y vuelve después. Sin
+              hélix no puede huir y rinde menos. Lo que sobra vuelve al planeta.
             </div>
-            {prev.fuelWant > prev.fuelHave && <div className="warn">No hay helio-3 suficiente en el planeta para llenar los tanques al {g.fuelPct} %.</div>}
+            {prev.fuelWant > prev.fuelHave && <div className="warn">No hay hélix suficiente en el planeta para llenar los tanques al {g.fuelPct} %.</div>}
           </>
         )}
       </section>
@@ -165,7 +165,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
               <button key={o} className={`order-card ${g.others === o ? "on" : ""}`} disabled={disabled} onClick={() => set({ others: o })}>
                 <b>{DOCKED_ORDER_TEXT[o].name}</b>
                 <span className="small">{DOCKED_ORDER_TEXT[o].text}</span>
-                {o === "huir" && prev.restCount > 0 && <span className="small muted">Salto: {num(prev.fleeCost)} de helio-3</span>}
+                {o === "huir" && prev.restCount > 0 && <span className="small muted">Salto: {num(prev.fleeCost)} de hélix</span>}
                 {o === "luna" && <span className="small muted">{prev.moon ? `A ${prev.moon.name}` : "Sin luna con dique lunar"}</span>}
               </button>
             );
