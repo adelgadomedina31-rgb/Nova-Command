@@ -9,5 +9,5 @@
  * Si se dejan vacías, el juego funciona como antes (solo en el navegador).
  * También se pueden dar al compilar con VITE_SUPABASE_URL y VITE_SUPABASE_KEY.
  */
-export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL || "";
-export const SUPABASE_KEY: string = import.meta.env.VITE_SUPABASE_KEY || "";
+export const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL || "https://bzfeegkwvqinpttkfeza.supabase.co";
+export const SUPABASE_KEY: string = import.meta.env.VITE_SUPABASE_KEY || "sb_publishable_DLz1_516bTW3hYFV5mBIXQ_lAHXoTjW";
