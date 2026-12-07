@@ -188,7 +188,17 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
                     <td className="mono">{num(w.damage)}</td>
                     <td className="mono">{w.burst}</td>
                     <td className="mono" title="Cuánto anula la esquiva de un blanco ágil">{Math.round(w.tracking * 100)} %</td>
-                    <td className="small">{w.supply ? `${SUPPLY[w.supply].name} · ${SIZES[w.size].charges}/ráfaga` : "—"}</td>
+                    <td className="small">
+                      {w.supply ? (
+                        <>
+                          {SUPPLY[w.supply].name} · {SIZES[w.size].charges} {SIZES[w.size].charges === 1 ? "carga" : "cargas"}/ráfaga
+                          <div className="muted">
+                            {w.burst >= SIZES[w.size].charges ? `1 carga = ${Math.round(w.burst / SIZES[w.size].charges)} disparos` : `${+(SIZES[w.size].charges / w.burst).toFixed(1)} cargas por disparo`}
+                            {(w.size !== "S" || w.family === "torpedo" || w.family === "bomba") && " · no dispara en vano"}
+                          </div>
+                        </>
+                      ) : "—"}
+                    </td>
                     <td className="mono">{num(w.perRound)}</td>
                   </tr>
                 ))}

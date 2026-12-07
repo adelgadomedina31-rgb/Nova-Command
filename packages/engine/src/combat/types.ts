@@ -157,6 +157,8 @@ export interface SideResult {
   /** Misiles y torpedos enemigos que derribó su defensa de punto (y cuántos le lanzaron). */
   intercepted?: number;
   missilesFaced?: number;
+  /** Ráfagas de armas caras que no se dispararon por falta de un blanco al que pudieran acertar. */
+  heldFire?: number;
   /** Subsistemas dañados en sus naves grandes, por clase. */
   subsystems?: Record<string, { motores: number; armas: number; escudos: number }>;
   /** Lo que repararon sus naves de reparación en toda la batalla. */

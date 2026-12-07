@@ -1027,6 +1027,8 @@ function CombatExtras({ me, them }: { me: SideResult; them: SideResult }) {
   const ts = subs(them);
   if (ms.length > 0) lines.push(`Subsistemas dañados en tus naves grandes · ${ms.join(" · ")}.`);
   if (ts.length > 0) lines.push(`Subsistemas dañados en las suyas · ${ts.join(" · ")}.`);
+  if ((me.heldFire ?? 0) > 0) lines.push(`Tus armas pesadas retuvieron ${num(me.heldFire!)} ráfagas: no había blanco al que pudieran acertar (munición ahorrada).`);
+  if ((them.heldFire ?? 0) > 0) lines.push(`Sus armas pesadas retuvieron ${num(them.heldFire!)} ráfagas contra tus naves más ágiles.`);
   if (me.repaired) lines.push(`Tus naves de reparación: ${num(me.repaired.hull)} de casco reparado y ${num(me.repaired.shield)} de escudo proyectado.`);
   if (them.repaired) lines.push(`Sus naves de reparación: ${num(them.repaired.hull)} de casco y ${num(them.repaired.shield)} de escudo.`);
   if (lines.length === 0) return null;

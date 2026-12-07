@@ -86,6 +86,10 @@ export function BasicAmmoCards({ have, cap }: { have: Supplies; cap: Supplies })
           </div>
         );
       })}
+      <div className="am-note small muted">
+        Una carga no es una bala: en un arma S (antiaérea) es una cinta entera de disparos pequeños; un cañón L gasta varias cargas por cada proyectil.
+        Las armas M, L y los torpedos no disparan a blancos que casi no pueden tocar (como cazas lejanos), para no gastar munición cara.
+      </div>
     </div>
   );
 }

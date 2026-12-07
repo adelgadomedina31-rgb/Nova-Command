@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cohesion, commandLimit, hitChance, resolveBattle, simulateMany, type BattleInput } from "../src/index";
+import { AMMO_TYPES, COMBAT, SHIP_CLASSES, cohesion, commandLimit, hitChance, resolveBattle, simulateMany, vsFighterFactor, type BattleInput } from "../src/index";
 import { ESCENARIOS } from "../../../tools/sim/escenarios";
 
 const esc = (id: string) => {
@@ -81,5 +81,32 @@ describe("batallas", () => {
   it("deja escombros del 30 % del coste de lo destruido", () => {
     const r = resolveBattle({ ...esc("igualdad"), seed: 11 });
     expect(r.debris.ferrita).toBeGreaterThan(0);
+  });
+});
+
+describe("disciplina de fuego y armas pesadas contra cazas", () => {
+  const pilots = { level: 1, stars: 0 };
+  const commander = { level: 1, stars: 0 };
+  const vsFighters = (seed: number): BattleInput => ({
+    seed,
+    terrainId: "abierto",
+    attacker: { name: "A", fleets: [{ name: "a", commander, doctrine: "asalto", groups: [{ classId: "crucero", count: 2, pilots }, { classId: "destructor", count: 3, pilots }] }] },
+    defender: { name: "D", fleets: [{ name: "d", commander, doctrine: "asalto", groups: [{ classId: "caza_ligero", count: 40, pilots }] }] },
+  });
+
+  it("un torpedo casi nunca da a un caza y las torretas L lo tienen difícil", () => {
+    const tor = { name: "Torpedo", type: "explosivo", damage: 100, shots: 1, size: "L" } as unknown as import("../src/index").Weapon;
+    const caza = SHIP_CLASSES.caza_ligero!;
+    expect(vsFighterFactor(tor, "torpedo", AMMO_TYPES.estandar!, caza)).toBe(COMBAT.vsFighter.torpedo);
+    // La munición guiada recupera parte de la puntería.
+    expect(vsFighterFactor(tor, "torpedo", AMMO_TYPES.torpedo_guiado!, caza)).toBeGreaterThan(COMBAT.vsFighter.torpedo);
+    expect(vsFighterFactor(tor, "torpedo", AMMO_TYPES.estandar!, SHIP_CLASSES.crucero!)).toBe(1);
+  });
+
+  it("contra un enjambre de cazas, las armas caras retienen el fuego y no gastan munición en vano", () => {
+    const r = resolveBattle(vsFighters(11));
+    expect(r.atacante.heldFire ?? 0).toBeGreaterThan(0);
+    // Las armas S antiaéreas siguen disparando.
+    expect(r.atacante.fire?.rotativo?.shots ?? r.atacante.fire?.laser?.shots ?? 0).toBeGreaterThan(0);
   });
 });
