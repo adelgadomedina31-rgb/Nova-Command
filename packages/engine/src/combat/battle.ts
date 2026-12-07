@@ -334,18 +334,64 @@ export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAc
  * si no, la básica de su línea. Sin munición, el arma dispara a medio gas
  * (escasa) o casi nada (agotada). Gasta las cargas de la ráfaga.
  */
-/** La munición con la que dispararía una ráfaga, sin gastarla (para decidir si merece la pena). */
-function peekAmmo(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
+/**
+ * Daño útil esperado de una ráfaga con esta munición contra este blanco:
+ * probabilidad de acierto × daño × lo que deja pasar su escudo (si aún lo
+ * tiene) o su blindaje. Sirve para elegir la salva que más conviene.
+ */
+function ammoValue(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: Unit, terrain: Terrain, bonus?: SideInput["bonus"]): number {
+  const type = ammo.damageType ?? w.type;
+  let dmg = ammo.damage * (1 + (bonus?.damage?.[type] ?? 0));
+  const explosionSize = w.explosionSize ?? (type === "explosivo" ? 4 : undefined);
+  if (type === "explosivo" && explosionSize) dmg *= Math.min(1, target.cls.signature / explosionSize);
+  const pen = ammo.penetration;
+  const through = target.shield > 0
+    ? (1 - SHIELD_TYPES[target.cls.shieldType][type] * (1 - pen)) * (SHIELD_MULT[type] ?? 1) * (ammo.vsShield ?? 1)
+    : (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1);
+  return hitP(shooter, w, fam, ammo, target, terrain) * dmg * through;
+}
+
+/** ¿Quedan cargas de este tipo especial para una ráfaga de este tamaño? */
+function specialLeft(pool: number | Record<string, number> | undefined, id: string, charges: number): boolean {
+  if (pool === undefined) return true;
+  if (typeof pool === "number") return pool >= charges;
+  return (pool[id] ?? 0) >= charges;
+}
+
+/**
+ * La salva que más conviene contra este blanco, entre la munición especial
+ * que le queda a bordo para la familia del arma y la básica de su línea (si
+ * le queda). Con munición mezclada (p. ej. perforante y explosiva) cada
+ * cañón elige la suya en cada ráfaga. A igual valor, la básica: la especial
+ * se guarda para cuando rinde más. `null`: no queda ni especial ni básica.
+ */
+function bestAmmo(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily, target: Unit | undefined, terrain: Terrain | undefined): AmmoType | null {
   const std = AMMO_TYPES.estandar!;
-  if (!usesAmmoFamily(fam)) return std;
   const charges = SIZES[sizeOf(w)].charges;
-  const pool = s.fleets[u.fleet]!.special;
-  for (const a of u.ammo) {
-    if (a.id === "escasa" || a.id === "agotada") return a;
-    if (!ammoFamilies(a).includes(fam)) continue;
-    if (pool === undefined || (typeof pool === "number" ? pool >= charges : (pool[a.id] ?? 0) >= charges)) return a;
+  const f = s.fleets[u.fleet]!;
+  const line = supplyOf(fam)!;
+  const basicOk = !f.supply || f.supply[line] >= charges;
+  const options: AmmoType[] = u.ammo.filter((a) => ammoFamilies(a).includes(fam) && specialLeft(f.special, a.id, charges));
+  if (options.length === 0) return basicOk ? std : null;
+  if (!target || !terrain) return options[0]!;
+  let best: AmmoType | null = basicOk ? std : null;
+  let bestV = best ? ammoValue(u, w, fam, std, target, terrain, s.input.bonus) * 1.0001 : -1;
+  for (const a of options) {
+    const v = ammoValue(u, w, fam, a, target, terrain, s.input.bonus);
+    if (v > bestV) {
+      best = a;
+      bestV = v;
+    }
   }
-  return std;
+  return best;
+}
+
+/** La munición con la que dispararía una ráfaga, sin gastarla (para decidir si merece la pena). */
+function peekAmmo(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily, target?: Unit, terrain?: Terrain): AmmoType {
+  if (!usesAmmoFamily(fam)) return AMMO_TYPES.estandar!;
+  const forced = u.ammo.find((a) => a.id === "escasa" || a.id === "agotada");
+  if (forced) return forced;
+  return bestAmmo(s, u, w, fam, target, terrain) ?? AMMO_TYPES.estandar!;
 }
 
 /**
@@ -370,29 +416,22 @@ function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, targe
 /** ¿Es un arma cara que no se dispara en vano? (las M y L, torpedos y bombas; las S antiaéreas disparan siempre). */
 const disciplined = (w: Weapon, fam: WeaponFamily) => fam === "torpedo" || fam === "bomba" || sizeOf(w) !== "S";
 
-function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily): AmmoType {
+function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily, target?: Unit, terrain?: Terrain): AmmoType {
   const std = AMMO_TYPES.estandar!;
   if (!usesAmmoFamily(fam)) return std;
   const charges = SIZES[sizeOf(w)].charges;
   const f = s.fleets[u.fleet]!;
   const forced = u.ammo.find((a) => a.id === "escasa" || a.id === "agotada");
   if (forced) return forced;
-  for (const a of u.ammo) {
-    if (!ammoFamilies(a).includes(fam)) continue;
+  const pick = bestAmmo(s, u, w, fam, target, terrain);
+  if (pick && pick.id !== "estandar") {
     const pool = f.special;
-    if (pool === undefined) {
-      // sin límite
-    } else if (typeof pool === "number") {
-      if (pool < charges) continue;
-      f.special = pool - charges;
-    } else {
-      if ((pool[a.id] ?? 0) < charges) continue;
-      pool[a.id] = pool[a.id]! - charges;
-    }
+    if (typeof pool === "number") f.special = pool - charges;
+    else if (pool) pool[pick.id] = (pool[pick.id] ?? 0) - charges;
     s.specialUsed += charges;
     f.specialUsed += charges;
-    f.specialByType[a.id] = (f.specialByType[a.id] ?? 0) + charges;
-    return a;
+    f.specialByType[pick.id] = (f.specialByType[pick.id] ?? 0) + charges;
+    return pick;
   }
   const line = supplyOf(fam)!;
   if (!f.supply) {
@@ -694,7 +733,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
               if (!target) break;
               // Disciplina de fuego: un arma cara no gasta munición en un blanco al que casi no puede dar.
               if (disciplined(w, fam)) {
-                const peek = peekAmmo(s, shooter, w, fam);
+                const peek = peekAmmo(s, shooter, w, fam, target, terrain);
                 if (hitP(shooter, w, fam, peek, target, terrain) < COMBAT.holdFireBelow) {
                   const key = `${candidates.length}:${peek.id}`;
                   let worth = worthAim.get(w);
@@ -714,7 +753,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
                 s.kineticShots++; // una carga por ráfaga
                 s.ammoShots[fam] = (s.ammoShots[fam] ?? 0) + 1;
               }
-              const ammo = ammoForBurst(s, shooter, w, fam);
+              const ammo = ammoForBurst(s, shooter, w, fam, target, terrain);
               const guided = fam === "misil" || fam === "torpedo";
               for (let b = 0; b < burst; b++) {
                 // Defensa de punto: cañones rotativos y láseres S derriban misiles y torpedos en vuelo.
@@ -907,10 +946,11 @@ function pursue(rng: Rng, loser: SideState, winner: SideState, only?: (u: Unit) 
   }
 }
 
-function summarize(s: SideState, lostTheField: boolean): SideResult {
+/** Bajas y supervivientes de un grupo de unidades, por clase (y las dañadas). */
+function tallyUnits(units: Unit[], lostTheField: boolean): { byClass: Record<string, ClassLosses>; damaged: SideResult["damaged"] } {
   const byClass: Record<string, ClassLosses> = {};
   const damaged: SideResult["damaged"] = [];
-  for (const u of s.units) {
+  for (const u of units) {
     const c = (byClass[u.cls.id] ??= { destroyed: 0, disabled: 0, lostInRetreat: 0, survived: 0 });
     if (u.dead) c.destroyed++;
     else if (u.lostInRetreat) c.lostInRetreat++;
@@ -931,6 +971,12 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
       if (u.hull < u.maxHull) damaged.push({ classId: u.cls.id, hullFraction: round2(u.hull / u.maxHull) });
     }
   }
+  return { byClass, damaged };
+}
+
+function summarize(s: SideState, lostTheField: boolean): SideResult {
+  const { byClass, damaged } = tallyUnits(s.units, lostTheField);
+  const perFleet = s.fleets.length > 1 ? s.fleets.map((_, i) => tallyUnits(s.units.filter((u) => u.fleet === i), lostTheField)) : undefined;
   return {
     startPoints: round2(s.startPoints),
     endPoints: round2(points(s.units)),
@@ -957,6 +1003,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     repaired: s.repaired.hull + s.repaired.shield > 0 ? { hull: Math.round(s.repaired.hull), shield: Math.round(s.repaired.shield) } : undefined,
     rows: Object.fromEntries(s.units.filter((u) => !u.cls.immobile).map((u) => [u.cls.id, u.row])),
     stranded: s.fleets.map((f, i) => (f.stranded ? i : -1)).filter((i) => i >= 0),
+    perFleet,
   };
 }
 

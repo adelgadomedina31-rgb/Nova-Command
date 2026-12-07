@@ -34,7 +34,7 @@ describe("fabricación", () => {
     const before = energyBalance(p, g.research).produced;
     p.ships.satelite_solar = 10;
     expect(energyBalance(p, g.research).produced).toBeCloseTo(before + 300);
-    expect(fleetPositions(p, { satelite_solar: 10 })).toEqual({ military: 0, support: 0 });
+    expect(fleetPositions(p, { satelite_solar: 10 })).toMatchObject({ military: 0, support: 0 });
     const m = planMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { satelite_solar: 1 });
     expect(m.ok).toBe(false);
   });

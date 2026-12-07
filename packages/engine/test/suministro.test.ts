@@ -277,7 +277,7 @@ describe("naves nuevas: capitales, mineras, transportes y logística", () => {
   it("el mercante armado cuenta como apoyo, no como puesto de combate", () => {
     const g = ready();
     const p = g.planets[0]!;
-    expect(fleetPositions(p, { mercante_armado: 2 })).toEqual({ military: 0, support: 2 });
+    expect(fleetPositions(p, { mercante_armado: 2 })).toMatchObject({ military: 0, support: 2 });
   });
 
   it("la draga de gas saca sobre todo helio-3", () => {

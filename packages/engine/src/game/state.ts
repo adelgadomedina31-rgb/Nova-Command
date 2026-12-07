@@ -362,6 +362,29 @@ export interface Mission {
   legStart?: number;
   /** Dónde está la flota si ya no está en su destino (escoltó un convoy hasta otro sistema). */
   pos?: Coords;
+  /** Flota organizada de la que sale, su nombre y su nave insignia (clase). */
+  groupId?: number;
+  fleetName?: string;
+  flagship?: string;
+  /** Ataque conjunto: las misiones con el mismo id que llegan a la vez combaten juntas. */
+  jointId?: number;
+}
+
+/**
+ * Flota organizada de un asentamiento: nombre, nave insignia y las naves que
+ * la forman (con sus órdenes por defecto). Se envía de un toque, sola o junto
+ * a otras.
+ */
+export interface FleetGroup {
+  id: number;
+  planetId: string;
+  name: string;
+  /** Clase de la nave insignia (una de las suyas): suma puestos de su tipo. */
+  flagship?: string;
+  ships: Record<string, number>;
+  formation?: string;
+  doctrine?: Doctrine;
+  officerId?: number | null;
 }
 
 export interface Raid {
@@ -399,6 +422,8 @@ export interface BattleReport {
   advice?: ScanAdvice;
   /** Formaciones de los dos bandos (nombre). */
   formations?: { atacante?: string; defensor?: string };
+  /** Ataque conjunto: nombres de las flotas que combatieron juntas. */
+  fleetNames?: string[];
   /** Exploración: sistema que vio la sonda. */
   system?: { galaxy: number; system: number };
   /** Colonización o terraformación: cuerpo afectado. */
@@ -580,6 +605,8 @@ export interface GameState {
   world: WorldState;
   /** Formaciones de flota (las de serie, editables, y las del jugador). Sin dato: las de serie. */
   formations?: Formation[];
+  /** Flotas organizadas con nombre y nave insignia. */
+  fleetGroups?: FleetGroup[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.

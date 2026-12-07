@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   magazineFree, unloadSpecial, reloadSpecial,
   AMMO_LOT, PILOT_RANKS, PRODUCTION_BY_ID, SCHEMA_VERSION, SHIP_CLASSES, VARIANTS, advance, ammoNeed, canProduce, classCount, courseCheck,
-  createGame, crewOf, crewTrainingCheck, deserialize, enqueueCourse, enqueueCrewTraining, enqueueProduction, fleetLimits, fleetSpeed,
+  createGame, crewOf, fleetAmmoCapacity, crewTrainingCheck, deserialize, enqueueCourse, enqueueCrewTraining, enqueueProduction, fleetLimits, fleetSpeed,
   officerExp, officerLimit, planMission, recallMission, recruitCheck, recruitOfficer, resolveBattle, sendMission, serialize,
   simulateMany, vsMultiplier, rearmFleet, fleetSupplyCapacity, xpToReach, type GameState,
 } from "../src/index";
@@ -209,7 +209,7 @@ describe("munición", () => {
     expect(planMission(g, "p1", "ataque", target, { fragata: 4 }, { ammo: "perforante", ammoCharges: 4 }).ok).toBe(false);
   });
 
-  it("carga varias municiones especiales a la vez, una por tipo de arma, y cada arma usa la suya", () => {
+  it("carga varias municiones especiales a la vez, también mezcladas en el mismo tipo de arma, y cada arma usa la suya", () => {
     const g = base();
     const p = g.planets[0]!;
     p.ships.destructor = 3;
@@ -219,9 +219,12 @@ describe("munición", () => {
     p.ammoAuto = false;
     expect(rearmFleet(g, "p1", 100).ok).toBe(true);
     const target = { type: "nido" as const, nestId: g.nests[0]!.id };
-    // Dos del mismo tipo de arma (cañones) no pueden ir juntas.
-    const clash = planMission(g, "p1", "ataque", target, { destructor: 3 }, { ammoLoads: { perforante: 10, fragmentacion: 10 } });
-    expect(clash.ok).toBe(false);
+    // Dos del mismo tipo de arma (cañones) pueden ir juntas, si entre las dos caben.
+    const mixed = planMission(g, "p1", "ataque", target, { destructor: 3 }, { ammoLoads: { perforante: 10, fragmentacion: 10 } });
+    expect(mixed.ok).toBe(true);
+    const room = fleetAmmoCapacity({ destructor: 3 }, [], "perforante");
+    const over = planMission(g, "p1", "ataque", target, { destructor: 3 }, { ammoLoads: { perforante: room, fragmentacion: 1 } });
+    expect(over.ok).toBe(false);
     const m = sendMission(g, "p1", "ataque", target, { destructor: 3 }, T0, { ammoLoads: { perforante: 120, infrarrojo: 90 } });
     if (!m.ok) throw new Error(m.reason);
     expect(m.value.ammoLoads).toEqual({ perforante: 120, infrarrojo: 90 });

@@ -48,7 +48,12 @@ export type TechId =
   | "comercio"
   | "refinado"
   | "reprocesado"
-  | "catalisis_helix";
+  | "catalisis_helix"
+  // Mando de flotas: varias flotas a la vez y puestos por tipo.
+  | "estado_mayor"
+  | "mando_escuadras"
+  | "intendencia"
+  | "coordinacion_minera";
 
 export type TechBranch =
   | "Industria"
@@ -225,7 +230,7 @@ Object.assign(TECHS, {
     id: "logistica_flota", name: "Logística de flota", branch: "Doctrina y mando",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { ingenieria_estructural: 2 },
-    effect: "Flotas más grandes. Sin el nivel que pide cada astillero (pequeño 5: 1, mediano: 2, orbital: 3), la flota tiene 2 puestos militares menos por nivel que falte.",
+    effect: "Flotas más grandes. Sin el nivel que pide cada astillero (pequeño 5: 1, mediano: 2, orbital: 3), la flota tiene 2 puestos militares menos por nivel que falte. Abre Mando de escuadras, Intendencia y Estado mayor.",
   }),
   bombardeo_orbital: t({
     id: "bombardeo_orbital", name: "Bombardeo orbital", branch: "Doctrina y mando",
@@ -324,6 +329,34 @@ Object.assign(TECHS, {
     baseCost: { ferrita: 800, silicio: 1600, helio3: 1200 }, costGrowth: 1.8, lab: 2,
     requires: { quimica: 3 },
     effect: "Cada nivel: la Planta de hélix gasta 0,05 menos de helio-3 por unidad (de 1,25 hasta 1) y refina un 10 % más deprisa.",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
+
+// Mando de flotas: flotas organizadas, varias a la vez y puestos por tipo.
+Object.assign(TECHS, {
+  estado_mayor: t({
+    id: "estado_mayor", name: "Estado mayor", branch: "Doctrina y mando",
+    baseCost: { ferrita: 3000, silicio: 4000, helio3: 1500 }, costGrowth: 2, lab: 4,
+    requires: { logistica_flota: 2, electronica: 3 },
+    effect: "+1 flota de combate (ataque o escolta) fuera a la vez por nivel, desde cada asentamiento. Varias flotas pueden atacar juntas el mismo nido.",
+  }),
+  mando_escuadras: t({
+    id: "mando_escuadras", name: "Mando de escuadras", branch: "Doctrina y mando",
+    baseCost: { ferrita: 2500, silicio: 2000, helio3: 800 }, costGrowth: 2, lab: 3,
+    requires: { logistica_flota: 1 },
+    effect: "+2 puestos militares por flota y nivel (en minería, la mitad: la escolta).",
+  }),
+  intendencia: t({
+    id: "intendencia", name: "Intendencia", branch: "Doctrina y mando",
+    baseCost: { ferrita: 1500, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
+    requires: { logistica_flota: 1, propulsion_combustion: 2 },
+    effect: "+1 puesto logístico y +1 de transporte por flota y nivel (en minería, +2 de transporte).",
+  }),
+  coordinacion_minera: t({
+    id: "coordinacion_minera", name: "Coordinación minera", branch: "Industria",
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 800 }, costGrowth: 2, lab: 3,
+    requires: { mineria_espacial: 2 },
+    effect: "+3 puestos mineros por flota de extracción y nivel.",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 

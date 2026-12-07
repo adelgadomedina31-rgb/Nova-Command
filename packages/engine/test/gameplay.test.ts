@@ -90,7 +90,7 @@ describe("minería espacial", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.nave_minera = 2;
-    expect(fleetPositions(p, { nave_minera: 2 })).toEqual({ military: 0, support: 2 });
+    expect(fleetPositions(p, { nave_minera: 2 })).toMatchObject({ military: 0, support: 2 });
     expect(planMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { nave_minera: 2 }).ok).toBe(false);
   });
 
