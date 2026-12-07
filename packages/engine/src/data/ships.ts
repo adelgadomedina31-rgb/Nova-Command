@@ -427,7 +427,7 @@ Object.assign(SHIP_CLASSES, {
     logistics: { ammo: { proyectil: 40000, misil: 5000, celda: 15000 }, fuel: 50000, provisions: 1000 },
   }),
   cisterna: ship({
-    id: "cisterna", name: "Cisterna de helio-3", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 7,
+    id: "cisterna", name: "Cisterna de hélix", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 7,
     hull: 2500, shield: 80, shieldType: "deflector", speed: 7500, drive: "fusion",
     weapons: [], cost: { ferrita: 12000, silicio: 8000, helio3: 2000 }, supplyDays: 20, combatant: false, cargo: 0, fuel: 40,
     logistics: { fuel: 30000, provisions: 40 },

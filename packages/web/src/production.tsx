@@ -16,6 +16,7 @@ import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common"
 import { unitArt } from "./res";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
+import { InfoTitle, WeaponSummary, useInfo } from "./info";
 
 const SECTION: Record<string, string> = { planetaria: "superficie", orbital: "órbita", espacial: "sistema" };
 
@@ -34,6 +35,21 @@ function stats(c: ShipClass, game?: GameState): string {
   if (c.repair?.shield) parts.push(`proyecta ${num(c.repair.shield)} de escudo por ronda`);
   if (!c.immobile && c.supplyDays) parts.push(`autonomía ${c.supplyDays} días`);
   if (c.sizePoints && c.combatant && !c.immobile && !c.mining) parts.push(`tamaño ${c.sizePoints}`);
+  if (c.section) parts.push(SECTION[c.section]!);
+  return parts.join(" · ");
+}
+
+/** Lo esencial para la tarjeta (el resto, en la ficha). */
+function cardStats(c: ShipClass, game: GameState): string {
+  const parts = [`Casco ${num(c.hull)}`, `escudo ${num(c.shield)}`];
+  if (!c.immobile) parts.push(`velocidad ${num(shipSpeed(c.id, game.research))}`);
+  if (c.cargo) parts.push(`bodega ${num(c.cargo)}`);
+  if (c.holds?.combustible || c.logistics?.fuel) parts.push("lleva hélix");
+  if (c.holds?.municion || c.logistics?.ammo) parts.push("lleva munición");
+  if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h`);
+  if (c.repair?.hull) parts.push(`repara ${num(c.repair.hull)}/ronda`);
+  if (c.repair?.shield) parts.push(`escudo +${num(c.repair.shield)}/ronda`);
+  if (c.energyOut) parts.push(`+${num(c.energyOut)} energía`);
   if (c.section) parts.push(SECTION[c.section]!);
   return parts.join(" · ");
 }
@@ -125,15 +141,16 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
   const art = unitArt(id);
   const have = d.facility === "centro_defensa" ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
   const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]), game.speed, props.ratio);
+  const info = useInfo();
   return (
     <div className={`card ${lock ? "locked" : ""} ${art ? "has-art unit-art" : ""}`}>
       {art && (
-        <div className="card-art">
+        <div className="card-art clickable" onClick={() => info({ kind: "unidad", id })}>
           <img src={art} alt="" loading="lazy" draggable={false} />
         </div>
       )}
       <div className="card-head">
-        <div className="card-title">{!c.immobile && <HullChip id={id} />}{c.name}</div>
+        <InfoTitle subject={{ kind: "unidad", id }}>{!c.immobile && <HullChip id={id} />}{c.name}</InfoTitle>
         <div className="level">Tienes {num(have)}</div>
       </div>
       {variants && (
@@ -149,7 +166,8 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
       <div className="muted small">{id === props.id ? props.role : d.role}</div>
       {!c.immobile && c.combatant && have > 0 && <div className="small"><CrewBadge planet={planet} id={id} /></div>}
       {d.maxPerPlanet && <div className="small muted">Máximo {d.maxPerPlanet} por planeta.</div>}
-      <div className="small statline">{stats(c, game)}</div>
+      <div className="small statline">{cardStats(c, game)}</div>
+      <WeaponSummary id={id} />
       {lock ? (
         <ReqList reqs={productionRequirements(planet, id, game.research)} />
       ) : (

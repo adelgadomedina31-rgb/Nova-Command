@@ -123,6 +123,16 @@ Menú lateral plegable (en el móvil, cajón deslizable) con pestañas propias p
 
 La versión 12 del guardado añade flota defensora, búnkeres, defensas derribadas, daño de edificios, clase de nido y los nidos repartidos.
 
+## Hélix, bodegas y fichas (save v13)
+
+**Hélix** (`data/goods.ts`, `FUEL`): el helio-3 deja de ser combustible y pasa a ser materia prima. La Planta de hélix (`planta_helix`) refina el helio-3 recién extraído (`HELIX.factor · N · 1,1^N` por hora, 1,25 de helio-3 por unidad) con un ritmo ajustable (`Planet.helixPct`, `setHelixPct`); `productionRates` devuelve `helix` y el helio-3 ya neto. Todas las naves queman hélix (`fuelStock`): misiones, flota defensora, huida del resto de la flota y lo que sobra al volver. Se comercia como un bien más (sustituye al antiguo combustible de salto).
+
+**Bodegas** (`ITEM_VOLUME`, `holdOf`, `holdsOf`, `loadVolumes` en `game/fleet.ts`): cada cosa va en su bodega y ocupa un volumen. Bodega de carga (`cargo`): mena y materiales. Tanques de carga: hélix (ocupa 2). Pañol: munición (proyectil 2, misil 6, celda 2). Las naves de suministro y cisternas solo tienen tanques y pañol (de `logistics`); los transportes L y XL tienen además `holds` separados. El hélix del viaje que no cabe en los tanques propios ocupa los tanques de carga (`MissionPlan.free`). Los convoyes compran y las rutas cargan respetando cada bodega.
+
+**Fichas** (`web/src/info.tsx`, `lore.ts`): el título de cada tarjeta (naves, defensas, edificios e investigaciones) abre una ventana con imagen, historia, estadísticas, armamento completo, eficacia por blanco y fortalezas y debilidades (`unitProfile` en `game/intel.ts`). La tarjeta muestra el armamento resumido y contra qué es buena. Las misiones se preparan en una ventana con las naves por tipo y clase y la carga por bodegas; las formaciones solo muestran las clases que tienes.
+
+La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa la mitad del helio-3 guardado a hélix y convierte el combustible de salto en hélix.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.

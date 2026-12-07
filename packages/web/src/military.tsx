@@ -214,7 +214,7 @@ function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: 
   if (kind === "ataque") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
   if (kind === "espionaje" || kind === "reciclaje" || kind === "despliegue") return max;
   if (kind === "mineria") return SHIP_CLASSES[id]?.mining ? max : 0;
-  if (kind === "transporte") return Math.min(1, max);
+  if (kind === "transporte") return shipCategory(SHIP_CLASSES[id]?.variantOf ?? id) === "transporte" ? Math.min(1, max) : 0;
   if (kind === "comercio") return (SHIP_CLASSES[id]?.cargo ?? 0) > 0 && !SHIP_CLASSES[id]?.combatant ? max : 0;
   return Math.min(1, max);
 }
@@ -697,7 +697,9 @@ function CargoPanel(props: {
           <div key={h} className={`hold h-${h} ${cap <= 0 ? "off" : ""}`}>
             <div className="hold-head">
               <b>{HOLD_NAMES[h]}</b>
-              <span className="small mono">{num(used)} / {num(cap)}</span>
+              <span className="small mono">
+                {h === "combustible" ? `${num(used / ITEM_VOLUME.helix)} / ${num(cap / ITEM_VOLUME.helix)} de hélix` : `${num(used)} / ${num(cap)}${h === "municion" ? " de volumen" : ""}`}
+              </span>
             </div>
             <div className={`bar hold-bar ${used > cap ? "over" : ""}`}><span style={{ width: `${cap > 0 ? Math.min(100, (100 * used) / cap) : 0}%` }} /></div>
             <div className="small muted">{HOLD_TEXT[h]}{h === "combustible" && props.free ? " Lo que no cabe del viaje en los tanques propios ya va aquí." : ""}</div>

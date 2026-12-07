@@ -21,6 +21,7 @@ import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
+import { InfoProvider, InfoTitle, useInfo } from "./info";
 
 const SLOT = "principal";
 const SLOT_KEY = `nova-command/partida/${SLOT}`;
@@ -346,6 +347,7 @@ function Game(props: {
         </div>
       )}
 
+      <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)}>
       <main className="layout">
         <div className="content">
           {view === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
@@ -368,6 +370,7 @@ function Game(props: {
           <OrdersPanel game={g} planet={planet} act={act} />
         </aside>
       </main>
+      </InfoProvider>
 
       <QueueFab game={g} planet={planet} />
       {toast && <div className="toast">{toast}</div>}
@@ -655,18 +658,19 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const short = shortageOf(game, planet, cost);
   const queued = planet.queue.filter((q) => q.building === id).length;
   const art = buildingArt(id, planet.kind);
+  const info = useInfo();
   return (
     <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`}>
       {art && (
-        <div className="card-art">
+        <div className="card-art clickable" onClick={() => info({ kind: "edificio", id })}>
           <img src={art} alt="" loading="lazy" draggable={false} />
         </div>
       )}
       <div className="card-head">
-        <div className="card-title">
+        <InfoTitle subject={{ kind: "edificio", id }}>
           {BUILDING_RES[id] && <ResIcon r={BUILDING_RES[id]!} size={28} />}
           {d.name}
-        </div>
+        </InfoTitle>
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>
       </div>
       <div className="muted small">{d.description}</div>
@@ -782,7 +786,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
   return (
     <div className={`card ${lock ? "locked" : ""}`}>
       <div className="card-head">
-        <div className="card-title">{d.name}</div>
+        <InfoTitle subject={{ kind: "tecnologia", id }}>{d.name}</InfoTitle>
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>
       </div>
       <div className="muted small">{d.effect}</div>
