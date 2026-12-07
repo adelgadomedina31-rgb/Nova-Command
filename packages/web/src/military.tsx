@@ -7,6 +7,7 @@ import {
   type MissionTarget, type PirateNest, type Planet, type Resources, type SideResult,
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, type Supplies,
+  NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -14,6 +15,9 @@ import { Amt, Amts, GoodIcon, GoodsLine, ItemIcon, ResIcon, TradeSummary, UnitIc
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
 import { HullChip } from "./production";
+import { ScanPanel } from "./defense";
+import { FormationPicker } from "./formations";
+import { BattleViewer } from "./battleviewer";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -130,9 +134,10 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
         </section>
       )}
 
-      <h2 className="branch">Nidos piratas cercanos</h2>
+      <h2 className="branch">Nidos piratas</h2>
+      <div className="small muted">Bandas de varias clases repartidas por la galaxia: cuanto más lejos, más fuertes. Una sonda te dice qué traen y qué llevar.</div>
       <div className="cards">
-        {game.nests.map((n) => (
+        {[...game.nests].filter((n) => !n.gone).sort((a, b) => distance(planet.coords, a.coords) - distance(planet.coords, b.coords)).map((n) => (
           <NestCard key={n.id} nest={n} game={game} planet={planet} onPlan={(kind) => setPlan({ kind, target: { type: "nido", nestId: n.id } })} />
         ))}
         {orbitDebris > 0 && (
@@ -159,6 +164,7 @@ function NestCard({ nest, game, planet, onPlan }: { nest: PirateNest; game: Game
         <div className="card-title">{nest.name}</div>
         <div className="level">Nivel {nest.tier}</div>
       </div>
+      {nest.type && <div className="small"><span className={`chip nest-type t-${nest.type}`}>{NEST_TYPES[nest.type].name}</span> <span className="muted">{NEST_TYPES[nest.type].description}</span></div>}
       <div className="small muted">
         {coords(nest.coords)} · {TERRAINS[nest.terrainId]?.name} · distancia {num(distance(planet.coords, nest.coords))}
       </div>
@@ -355,6 +361,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const combat = plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "despliegue";
   const [orders, setOrders] = useState<FleetOrders>(() => ({
     officerId: plan.kind === "ataque" ? freeOfficers[0]?.id ?? null : null, doctrine: "asalto", ammo: "estandar", stance: "huir",
+    objective: plan.kind === "ataque" ? "saqueo" : undefined, formation: "linea_cerrada",
   }));
   const [special, setSpecial] = useState("");
   const [fuelPct, setFuelPct] = useState<number | null>(null);
@@ -386,7 +393,8 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const check = fuelPct === null ? base : planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
   const pos = fleetPositions(planet, ships);
   const lim = fleetLimits(planet, game.research);
-  const terrain = plan.target.type === "nido" ? TERRAINS[game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId)?.terrainId ?? "abierto"] : undefined;
+  const targetNest = plan.target.type === "nido" ? game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId) : undefined;
+  const terrain = targetNest ? TERRAINS[targetNest.terrainId ?? "abierto"] : undefined;
   const escorts = Object.entries(ships).filter(([id, n]) => n > 0 && isWarship(id)).length;
   const homes = game.planets.filter((p) => p.id !== planet.id && canHostFleet(p));
   const canReturnElsewhere = homes.length > 0 && plan.kind !== "despliegue" && plan.kind !== "colonizacion" && plan.kind !== "puesto" && plan.kind !== "terraformacion";
@@ -469,6 +477,23 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             {DOCTRINE_TEXT[orders.doctrine ?? "asalto"].text}
             {orders.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
           </div>
+          <div className="lbl">Objetivo</div>
+          <div className="objectives">
+            {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido").map((o) => (
+              <button key={o} className={`order-card ${orders.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setOrders({ ...orders, objective: o })}>
+                <b>{OBJECTIVES[o].name}</b>
+                <span className="small">{OBJECTIVES[o].text}</span>
+              </button>
+            ))}
+          </div>
+          {targetNest?.intel && <ScanPanel advice={scanAdvice(targetNest.intel.ships, targetNest.intel.defenses)} title={`Escaneo de la sonda (${clock(targetNest.intel.at)})`} />}
+        </div>
+      )}
+
+      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio") && (
+        <div className="orders">
+          <div className="lbl">Formación</div>
+          <FormationPicker game={game} value={orders.formation ?? "linea_cerrada"} onChange={(id) => setOrders({ ...orders, formation: id })} act={act} />
         </div>
       )}
 
@@ -617,10 +642,10 @@ export function RaidBanner({ game, planet }: { game: GameState; planet: Planet }
   return (
     <div className="banner alert-banner">
       <div>
-        <b>⚠ Incursión pirata en {duration(r.arriveAt - game.now)}</b>
+        <b>⚠ Incursión pirata en {duration(r.arriveAt - game.now)} · {OBJECTIVES[r.objective ?? "saqueo"].name.toLowerCase()}</b>
         <div className="small">
-          {nest?.name} manda {total} naves contra {planet.name}. Combatirán tus naves atracadas y tus defensas; si pierdes, se
-          llevan parte de tus recursos. {raids.length > 1 ? `Hay ${raids.length} incursiones en camino.` : ""}
+          {nest?.name} manda {total} naves contra {planet.name}. Pelearán por capas tu flota defensora, la órbita y la superficie; si cae
+          todo, cumplen su objetivo. Revisa la pestaña Defensa planetaria. {raids.length > 1 ? `Hay ${raids.length} incursiones en camino.` : ""}
         </div>
       </div>
     </div>
@@ -706,7 +731,14 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {b && me && them && (
         <>
           <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
+          {r.formations && (r.formations.atacante || r.formations.defensor) && (
+            <div className="small muted">
+              Formaciones: {r.playerSide === "atacante" ? "tú" : "ellos"} {r.formations.atacante ?? "sin formación"} · {r.playerSide === "atacante" ? "ellos" : "tú"} {r.formations.defensor ?? "solo defensas"}
+            </div>
+          )}
+          <BattleViewer report={r} />
           <FireSummary me={me} them={them} />
+          <CombatExtras me={me} them={them} />
           <div className="lbl mt">Ronda a ronda</div>
           <div className="tblwrap">
             <table className="tbl rounds">
@@ -715,10 +747,12 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
                   <th rowSpan={2}>Ronda</th>
                   <th colSpan={4} className="grp">Tus fuerzas</th>
                   <th colSpan={4} className="grp">Enemigo</th>
+                  <th rowSpan={2}></th>
                 </tr>
                 <tr>
                   <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
                   <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
+                  <th>Fase</th>
                 </tr>
               </thead>
               <tbody>
@@ -733,6 +767,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
                     <td>{Math.round(x[themKey].morale)}</td>
                     <td className="mono nowrap">{x.fire ? `${num(x.fire[themKey].hits)} / ${num(x.fire[themKey].shots)}` : "—"}</td>
                     <td className="mono">{x.fire ? compact(x.fire[themKey].damage) : "—"}</td>
+                    <td className="small muted nowrap">{x.phase ?? ""}</td>
                   </tr>
                 ))}
               </tbody>
@@ -765,6 +800,8 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
         </div>
       )}
       {!b && r.kind === "defensa" && <div className="small">No había naves ni defensas para combatir.</div>}
+      {r.siege && <SiegeSummary report={r} />}
+      {r.advice && <ScanPanel advice={r.advice} />}
       {r.loot && (
         <div className="small">
           {r.playerSide === "defensor" ? "Se llevaron" : "Botín"}: <Amts res={r.loot} />
@@ -866,7 +903,7 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
       <div className="tblwrap">
         <table className="tbl">
           <thead>
-            <tr><th>Unidad</th><th>Inicio</th><th>Destruidas</th><th>Inutilizadas</th><th>Perdidas huyendo</th><th>Quedan</th></tr>
+            <tr><th>Unidad</th><th>Inicio</th><th>Destruidas</th><th>Inutilizadas</th><th>Perdidas huyendo</th><th>Huyeron</th><th>Quedan</th></tr>
           </thead>
           <tbody>
             {Object.entries(side.byClass).map(([id, c]) => (
@@ -876,6 +913,7 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
                 <td className={c.destroyed > 0 ? "bad" : ""}>{c.destroyed}</td>
                 <td className={c.disabled > 0 ? "warn" : ""}>{c.disabled}</td>
                 <td className={c.lostInRetreat > 0 ? "bad" : ""}>{c.lostInRetreat}</td>
+                <td>{c.escaped ?? 0}</td>
                 <td>{c.survived + c.disabled}</td>
               </tr>
             ))}
@@ -883,6 +921,66 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
         </table>
       </div>
       {side.damaged.length > 0 && <div className="small muted">{side.damaged.length} vuelven dañadas.</div>}
+    </div>
+  );
+}
+
+/** Defensa de punto, subsistemas dañados y reparaciones en combate. */
+function CombatExtras({ me, them }: { me: SideResult; them: SideResult }) {
+  const lines: string[] = [];
+  if ((me.missilesFaced ?? 0) > 0) lines.push(`Tu defensa de punto derribó ${num(me.intercepted ?? 0)} de ${num(me.missilesFaced!)} misiles y torpedos.`);
+  if ((them.missilesFaced ?? 0) > 0) lines.push(`Su defensa de punto derribó ${num(them.intercepted ?? 0)} de tus ${num(them.missilesFaced!)} misiles y torpedos.`);
+  const subs = (s: SideResult) =>
+    Object.entries(s.subsystems ?? {}).map(([id, x]) => `${shipName(id)}: ${[x.motores && `${x.motores} motores`, x.armas && `${x.armas} armas`, x.escudos && `${x.escudos} escudos`].filter(Boolean).join(", ")}`);
+  const ms = subs(me);
+  const ts = subs(them);
+  if (ms.length > 0) lines.push(`Subsistemas dañados en tus naves grandes · ${ms.join(" · ")}.`);
+  if (ts.length > 0) lines.push(`Subsistemas dañados en las suyas · ${ts.join(" · ")}.`);
+  if (me.repaired) lines.push(`Tus naves de reparación: ${num(me.repaired.hull)} de casco reparado y ${num(me.repaired.shield)} de escudo proyectado.`);
+  if (them.repaired) lines.push(`Sus naves de reparación: ${num(them.repaired.hull)} de casco y ${num(them.repaired.shield)} de escudo.`);
+  if (lines.length === 0) return null;
+  return <ul className="scan-list extras">{lines.map((l) => <li key={l}>{l}</li>)}</ul>;
+}
+
+/** Final del asedio: objetivo, flota defensora, flota atracada, búnkeres, bombardeo y defensas derribadas. */
+function SiegeSummary({ report: r }: { report: BattleReport }) {
+  const s = r.siege!;
+  const mine = r.playerSide === "defensor";
+  return (
+    <div className="siege">
+      <div className="lbl mt">Asedio · objetivo: {OBJECTIVES[s.objective].name.toLowerCase()}</div>
+      <div className="small">
+        {s.breached
+          ? mine ? "El enemigo atravesó todas las capas y cumplió su objetivo." : "Tu flota atravesó todas sus capas."
+          : mine ? "El enemigo no llegó a la superficie." : "No lograste atravesar todas sus capas."}
+      </div>
+      {s.guard && (
+        <div className="small">
+          Flota defensora: {num(s.guard.ships)} naves · helio-3 {num(s.guard.fuelUsed)} gastado de {num(s.guard.fuelLoaded)} cargado
+          {s.guard.ammoTopUp > 0 ? ` · ${num(s.guard.ammoTopUp)} cargas repuestas del depósito al sonar la alarma` : ""}
+          {s.guard.fled ? " · se retiró a otro sistema a tiempo y volvió" : ""}
+          {s.guard.stranded ? " · quiso huir pero no le quedaba helio-3" : ""}.
+        </div>
+      )}
+      {s.docked && (
+        <div className="small">
+          Resto de la flota ({num(s.docked.ships)}): {DOCKED_ORDER_TEXT[s.docked.order].name.toLowerCase()}
+          {Object.keys(s.docked.lost).length > 0 && <span className="bad"> · perdidas en los astilleros: {Object.entries(s.docked.lost).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}</span>}
+        </div>
+      )}
+      {s.bunkered && <div className="small">A salvo en los búnkeres: <Amts res={s.bunkered} /></div>}
+      {s.destroyed && <div className="small">Destruido en el bombardeo: <Amts res={s.destroyed} /></div>}
+      {s.buildingsHit && Object.keys(s.buildingsHit).length > 0 && (
+        <div className="small">
+          Edificios dañados: {Object.entries(s.buildingsHit).map(([id, d]) => `${BUILDINGS[id as keyof typeof BUILDINGS].name} (${Math.round(100 * (d ?? 0))} %)`).join(", ")}. Repáralos en la pestaña Planeta.
+        </div>
+      )}
+      {s.wrecked && (
+        <div className="small">
+          Defensas derribadas (se reparan en Defensa planetaria): {Object.entries(s.wrecked).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}
+        </div>
+      )}
+      {s.notes?.map((n) => <div key={n} className="small effect">{n}</div>)}
     </div>
   );
 }

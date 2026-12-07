@@ -107,6 +107,22 @@ Queda para más adelante: intercepción y defensa por capas (zonas del sistema),
 
 Menú lateral plegable (en el móvil, cajón deslizable) con pestañas propias para Astillero (militar, civil, industrial), Centro de defensa (por tipo), Munición y Dique; las lunas solo muestran lo que se puede hacer en ellas. La cabecera con la barra de recursos queda fija al desplazarse. Se quitó el registro del imperio; los nidos piratas muestran horas fijas en vez de un contador por segundo.
 
+## Asedios, combate espacial y formaciones (save v12)
+
+**Asedio por capas** (`resolveBattle` con `siege: true`, `SIEGE` en `combat/battle.ts`). Cada flota del defensor tiene una capa (`FleetInput.layer`): 0 flota defensora, 1 reserva, 2 órbita (minas, escudos planetarios, defensas orbitales), 3 superficie. El atacante solo apunta a la capa activa más baja; las defensas fijas disparan siempre que tengan alcance y la reserva móvil entra cuando cae su capa. Las primeras rondas son de aproximación (`APPROACH_STEPS`): primero solo largo alcance, después largo y medio. Las minas disparan una vez, cuando su capa pasa al frente. Si la flota defensora se desmoraliza y le queda helio-3 para el salto, huye (con persecución) y las defensas siguen sin moral. Cada ronda gasta helio-3 de maniobra (`COMBAT.fuelPerRound`); sin helio-3 no se puede huir y se rinde menos.
+
+**Flota defensora** (`Planet.guard`, `setGuard`, `guardPreview` en `game/fleet.ts`): toda la flota, una selección o ninguna; % de munición que se repone del depósito al sonar la alarma, % de helio-3 en los tanques (lo que sobra vuelve), doctrina y formación. El resto de naves atracadas sigue una orden: quedarse atracadas (si cae todo, se pierde el 40–80 % en los astilleros), reserva, huir y volver (pagan el salto) o refugiarse en la luna con dique lunar.
+
+**Objetivos del atacante** (`OBJECTIVES` en `data/pirates.ts`): saqueo (respeta los búnkeres por recurso), destruir defensas, bombardeo (daña edificios: rinden menos hasta repararlos con `repairBuilding`, un 25 % del coste) y destrucción total, solo contra nidos: el nido desaparece para siempre y otra banda más fuerte se instala en otro sistema. Las defensas derribadas pasan a `Planet.wrecked` y se reparan en el Centro de defensa por una parte de su coste. Nidos de cuatro clases (`NEST_TYPES`) y cinco niveles repartidos por la galaxia.
+
+**Combate espacial.** Las batallas fuera de un planeta empiezan con una ronda de aproximación (`SPACE_APPROACH`). Los disparos ya no son al azar: cada arma pondera los blancos por idoneidad (`SUIT`: antiaéreas contra cazas, pesadas contra cascos grandes) y remata a los dañados (`focusDamaged`). Defensa de punto: las armas ligeras derriban misiles y torpedos antes del impacto. Las naves grandes sufren daño de subsistemas (motores, armas, escudos). Las naves de reparación (`nave_taller`, `proyector_escudos`, `nodriza_reparacion`) reparan casco y proyectan escudo cada ronda.
+
+**Formaciones** (`data/formations.ts`): cada clase de casco (S, M, L, XL, apoyo) va en vanguardia (recibe ×1,6 y pega un 10 % más), línea o retaguardia (×0,35 mientras aguante lo de delante; sus armas de corto alcance no llegan). Cinco de serie editables y propias (`saveFormation`, `deleteFormation`), por misión y en la flota defensora. **Escaneos** (`game/intel.ts`, `scanAdvice`): resumen del enemigo por clase, fuego por alcance y familia, amenazas y recomendaciones, en espionajes, en incursiones en camino y en el compositor de misiones.
+
+**Interfaz.** Pestaña Defensa planetaria (`web/src/defense.tsx`), editor modal de formaciones (`formations.tsx`) y visor de batalla animado ronda a ronda (`battleviewer.tsx`).
+
+La versión 12 del guardado añade flota defensora, búnkeres, defensas derribadas, daño de edificios, clase de nido y los nidos repartidos.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.
