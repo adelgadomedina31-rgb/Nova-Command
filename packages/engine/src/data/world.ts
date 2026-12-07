@@ -7,6 +7,7 @@
 import type { Resources } from "./buildings";
 import type { Goods, GoodId } from "./goods";
 import type { Officer } from "../game/state";
+import type { BattleResult } from "../combat/types";
 
 /** Coordenadas (copia local del tipo para no depender de game/state en tiempo de ejecución). */
 export interface WCoords {
@@ -131,7 +132,9 @@ export interface WorldEvent {
   outcome?: string;
   outcomeGood?: boolean;
   doneAt?: number;
-  reportId?: number;
+  /** Batalla entre NPC que se vio de lejos (no va a tus informes) y su resumen. */
+  battle?: BattleResult;
+  note?: string;
 }
 
 export type NpcWorldKind = "minera" | "comercial" | "agricola" | "industrial" | "fortaleza";
@@ -177,6 +180,8 @@ export interface Captive {
 }
 
 export interface WorldState {
+  /** Universo vivo apagado (partidas de prueba). */
+  off?: boolean;
   events: WorldEvent[];
   worlds: NpcWorld[];
   captives: Captive[];
@@ -191,7 +196,7 @@ export interface WorldState {
 
 export const WORLD = {
   /** Cada cuántas horas de partida se tira un suceso nuevo, y probabilidad de que salga. */
-  spawnEveryH: 4,
+  spawnEveryH: 6,
   spawnChance: 0.8,
   /** Sucesos activos a la vez como máximo. */
   maxActive: 10,
@@ -211,7 +216,7 @@ export const WORLD = {
   startWorlds: 9,
   maxWorlds: 22,
   /** Horas de partida entre subidas de nivel de un mundo NPC. */
-  worldGrowH: 120,
+  worldGrowH: 240,
   /** Probabilidad de que una patrulla corte una incursión hacia un planeta en seguridad alta (o baja). */
   patrolIntercept: { alta: 0.4, baja: 0.12, sin_ley: 0 } as const,
   /** Emboscadas a transportes y despliegues según la seguridad del destino. */

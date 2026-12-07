@@ -109,9 +109,10 @@ function nearCoords(state: GameState, rng: Rng, min = WORLD.nearMin, max = WORLD
 
 const midway = (a: WCoords, b: WCoords): WCoords => ({ galaxy: a.galaxy, system: Math.round((a.system + b.system) / 2), position: 8 });
 
+/** Las flotas NPC viajan despacio (convoyes cargados): da tiempo a reaccionar. */
 function npcTravelMs(state: GameState, ships: Record<string, number>, a: WCoords, b: WCoords, slow = 1.4): number {
-  const ms = travelTimeMs(distance(a, b), fleetSpeed(ships), state.speed) * slow;
-  return Math.max(gh(state, 2), Math.round(ms));
+  const ms = travelTimeMs(distance(a, b), fleetSpeed(ships), state.speed) * slow * 2;
+  return Math.max(gh(state, 4), Math.round(ms));
 }
 
 const PAY: Record<Security, number> = { alta: 1, baja: 1.6, sin_ley: 2.4 };
@@ -195,7 +196,7 @@ const spawnMercante: Spawner = (state, rng, t) => {
   if (others.length === 0) return null;
   const b = others[rng.int(others.length)]!;
   const ships = convoyShips(rng, rng.chance(0.4));
-  const departAt = t + gh(state, 5 + rng.int(6));
+  const departAt = t + gh(state, 8 + rng.int(9));
   const travel = npcTravelMs(state, ships, a.coords, b.coords);
   const way = midway(a.coords, b.coords);
   const security = securityAt(state, way);
@@ -232,10 +233,10 @@ const spawnColonos: Spawner = (state, rng, t) => {
   }
   if (!to || !colony) return null;
   const ships: Record<string, number> = { colonizadora: 1, carguero_mediano: 1 + rng.int(2), caza_ligero: 2 + rng.int(3) };
-  const departAt = t + gh(state, 5 + rng.int(6));
+  const departAt = t + gh(state, 8 + rng.int(9));
   const travel = npcTravelMs(state, ships, a.coords, to, 1.6);
   const security = securityAt(state, to);
-  const threat = rng.chance({ alta: 0.35, baja: 0.7, sin_ley: 0.9 }[security]) ? pirateRaiders(security, rng, 1.1, "Piratas") : undefined;
+  const threat = rng.chance({ alta: 0.25, baja: 0.55, sin_ley: 0.8 }[security]) ? pirateRaiders(security, rng, 1.1, "Piratas") : undefined;
   return newEvent(state, "colonos", t, to, `Colonos de ${a.name} hacia ${colony.name}`,
     `${a.group} manda colonos a fundar un mundo nuevo en ${colony.name}. Piden escolta: el camino no es seguro.`, departAt + travel, {
       from: a.coords, fromName: a.name, way: midway(a.coords, to), departAt, wayAt: departAt + travel * 0.5, arriveAt: departAt + travel,
@@ -301,7 +302,7 @@ const spawnReparacion: Spawner = (state, rng, t) => {
 const spawnBatalla: Spawner = (state, rng, t) => {
   const w = worldOf(state);
   const base = bases(state)[0]!.coords;
-  const battleAt = t + gh(state, 4 + rng.int(6));
+  const battleAt = t + gh(state, 6 + rng.int(9));
   const variant = rng.int(3);
   const worlds = w.worlds.filter((x) => sysGap(x.coords, base) <= 30 && !(x.raidedUntil && x.raidedUntil > t));
   if (variant === 0 && worlds.length > 0) {
@@ -439,7 +440,7 @@ const spawnElite: Spawner = (state, rng, t) => {
 
 const spawnGran: Spawner = (state, rng, t) => {
   const w = worldOf(state);
-  if (t < state.createdAt + gh(state, 14 * 24)) return null;
+  if (t < state.createdAt + gh(state, 60 * 24)) return null; // ~7,5 días reales a x8
   if (w.lastGrandAt && t - w.lastGrandAt < gh(state, 120)) return null;
   if (w.events.some((e) => !e.done && e.kind === "gran_incursion")) return null;
   const bs = bases(state);
@@ -816,10 +817,18 @@ function splitDefenses(side: NpcSide, alive: Record<string, number>): { ships: R
   return { ships, defenses };
 }
 
-function report(state: GameState, e: WorldEvent, t: number, r: Omit<BattleReport, "id" | "read" | "at">, unread = true): BattleReport {
-  const rep = addReport(state, { ...r, at: t, eventId: e.id });
-  if (!unread) rep.read = true;
-  return rep;
+/**
+ * Informe de un suceso. Si luchó tu flota (o te afecta), va a tus informes; si
+ * fue una batalla entre NPC vista de lejos, se guarda en el propio suceso para
+ * no llenar tu bandeja.
+ */
+function report(state: GameState, e: WorldEvent, t: number, r: Omit<BattleReport, "id" | "read" | "at">, toInbox = true) {
+  if (!toInbox) {
+    if (r.battle) e.battle = r.battle;
+    e.note = r.note;
+    return;
+  }
+  addReport(state, { ...r, at: t, eventId: e.id });
 }
 
 function finish(state: GameState, e: WorldEvent, t: number, outcome: string, good?: boolean) {
@@ -834,8 +843,9 @@ function finish(state: GameState, e: WorldEvent, t: number, outcome: string, goo
 
 /** Restos de una batalla: un suceso nuevo con la chatarra (y a veces una nave rescatable). */
 function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita: number; silicio: number }, lostClasses: string[], salt: number) {
-  if (debris.ferrita + debris.silicio < 1500) return;
+  if (debris.ferrita + debris.silicio < 4000) return;
   const rng = createRng(mixSeed(state.seed, 0xdeb, salt));
+  if (!rng.chance(0.6)) return;
   const can = lostClasses.filter((id) => WRECKABLE.includes(id));
   const wreck = can.length > 0 && rng.chance(0.35) ? { id: can[rng.int(can.length)]!, hull: 0.12 + 0.25 * rng.next() } : undefined;
   const e = newEvent(state, "pecio", t, c, `Restos de batalla en ${systemAt(state, c).name}`,
@@ -1172,7 +1182,7 @@ function stepBatalla(state: GameState, e: WorldEvent, t: number) {
   report(state, e, t, {
     kind: mine ? "ataque" : "suceso", npc: !mine, title: e.title, playerSide: ma.length > 0 ? "atacante" : mb.length > 0 ? "defensor" : undefined,
     battle: r.battle, outcome: ma.length > 0 ? outcomeOf(r.battle, "atacante") : mb.length > 0 ? outcomeOf(r.battle, "defensor") : "informe", loot, bounty, note,
-  }, mine || sysGap(e.coords, bases(state)[0]!.coords) <= 6);
+  }, mine);
   spawnDebris(state, t, e.coords, r.battle.debris, [...lostOf(r.battle.atacante), ...lostOf(r.battle.defensor)], e.id * 19);
   for (const m of [...ma, ...mb]) release(state, m, t, e.coords);
   finish(state, e, t, text, mb.length > 0 ? !aWon : ma.length > 0 ? aWon : !aWon);
@@ -1378,7 +1388,7 @@ export function onNestBattle(state: GameState, nest: PirateNest, won: boolean, o
 /** Una incursión sale hacia uno de tus planetas: en zona vigilada, la Vanguardia puede cortarle el paso. */
 export function onRaidLaunched(state: GameState, raid: Raid) {
   const w = state.world;
-  if (!w || raid.grandId != null) return;
+  if (!w || w.off || raid.grandId != null) return;
   if (w.markedUntil && w.markedUntil > raid.launchAt) return;
   const p = state.planets.find((x) => x.id === raid.planetId);
   const nest = state.nests.find((n) => n.id === raid.nestId);
@@ -1507,7 +1517,7 @@ function growWorld(state: GameState, w: NpcWorld) {
 
 export function worldNextEvent(state: GameState): number {
   const w = state.world;
-  if (!w) return Infinity;
+  if (!w || w.off) return Infinity;
   let next = w.nextSpawnAt;
   for (const e of w.events) if (!e.done && e.nextAt < next) next = e.nextAt;
   for (const x of w.worlds) if (x.growAt < next) next = x.growAt;
@@ -1516,7 +1526,7 @@ export function worldNextEvent(state: GameState): number {
 
 export function processWorldAt(state: GameState, t: number): boolean {
   const w = state.world;
-  if (!w) return false;
+  if (!w || w.off) return false;
   let changed = false;
   for (let guard = 0; guard < 400; guard++) {
     const due = w.events.filter((e) => !e.done && e.nextAt <= t).sort((a, b) => a.nextAt - b.nextAt)[0];

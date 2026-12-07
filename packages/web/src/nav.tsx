@@ -8,7 +8,8 @@ import type { GameState, Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "energia" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
-  | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida";
+  | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida"
+  | "piratas" | "sucesos" | "mundos";
 
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 
@@ -28,6 +29,9 @@ const ICONS = {
   gear: <><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></>,
   market: <path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 20v-6h6v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   bolt: <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
+  skull: <><path d="M5 11a7 7 0 1 1 14 0v3l-2 1v3H7v-3l-2-1z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="9.3" cy="11.5" r="1.5" fill="currentColor" /><circle cx="14.7" cy="11.5" r="1.5" fill="currentColor" /></>,
+  radar: <><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></>,
+  globe: <><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" fill="none" stroke="currentColor" strokeWidth="1.6" /></>,
   chevron: <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
 
@@ -71,7 +75,15 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
         { id: "flotas", label: "Flotas", icon: "fleet" },
         ...(kind === "planeta" ? [{ id: "guardia" as Tab, label: "Defensa planetaria", icon: "shield" as const }] : []),
         { id: "movimientos", label: "Movimientos", icon: "moves" },
+      ],
+    },
+    {
+      title: "Universo",
+      items: [
         { id: "galaxia", label: "Galaxia", icon: "galaxy" },
+        { id: "piratas", label: "Piratas", icon: "skull" },
+        { id: "sucesos", label: "Sucesos", icon: "radar" },
+        { id: "mundos", label: "Mundos vecinos", icon: "globe" },
       ],
     },
     {
@@ -106,7 +118,11 @@ export function SideNav(props: {
     if (id === "municion" && planet.production.fabrica_municion.length > 0) return { kind: "dot" };
     if (id === "dique" && planet.production.dique_lunar.length > 0) return { kind: "dot" };
     if (id === "academia" && planet.academy.length > 0) return { kind: "dot" };
-    if (id === "flotas" && game.raids.length > 0) return { kind: "alert" };
+    if (id === "piratas" && game.raids.length > 0) return { kind: "alert" };
+    if (id === "sucesos") {
+      const n = (game.world?.events ?? []).filter((e) => !e.done).length;
+      return n > 0 ? { kind: "count", n } : null;
+    }
     if (id === "guardia" && game.raids.some((r) => r.planetId === planet.id)) return { kind: "alert" };
     if (id === "movimientos" && game.missions.length > 0) return { kind: "count", n: game.missions.length };
     if (id === "informes" && unread > 0) return { kind: "count", n: unread };

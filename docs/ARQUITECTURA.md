@@ -141,6 +141,15 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - **Armas**: "antiaérea" es un papel, no un arma. Las armas S siguen mejor (`SIZES[s].tracking`, `trackingOf`), las S de tiro directo son antiaéreas (`isAntiFighter`) y los cañones rotativos y láseres S hacen defensa de punto (`isPointDefense`). Familia `rotativo` en lugar de `antiaerea`. Cada variante lleva su propio armamento (`VARIANTS[].weapons`).
 - **Flota atracada** (`fleetdock.tsx`): resumen de fuerza y naves por tipo y clase.
 
+## Universo vivo (save v15)
+
+- **Estado**: `GameState.world` (`data/world.ts`): sucesos (`WorldEvent`), mundos NPC (`NpcWorld`, agrupados en `NPC_GROUPS`, sin reputación ni diplomacia), oficiales capturados (`captives`). Se crea con `createWorld` (`data/worldgen.ts`).
+- **Motor** (`game/world.ts`): `worldNextEvent`/`processWorldAt` dentro de `advance`, todo con semilla, así que corre igual sin conexión. Cada ~6 h de juego puede nacer un suceso (máx. 10 activos; los hostiles no salen los 3 primeros días de juego; la gran incursión no antes de 60). Tipos: convoyes mercantes, botín pirata, patrullas de la Vanguardia, mineros, mercader ambulante, colonos, reparación en el dique lunar, batallas cercanas, guerras entre bandas, pecios, bloqueo del mercado, señales de nido nuevo, jefe de élite, gran incursión.
+- **Misiones**: objetivo `{ type: "suceso", eventId, side }` y misión nueva `escolta`. `eventRoles` dice qué papeles hay y hasta cuándo; `eventMissionArrives` une la flota al suceso. Las batallas solo de NPC se guardan en el suceso, no en Informes.
+- **Piratas**: niebla de guerra (`PirateNest.seen`, `sensorRange`, señales), carteles «Se busca» (`wanted`), élite, rescate de oficiales, emboscadas a transportes y despliegues según la seguridad de la zona, y patrullas que salen al paso de las incursiones en zonas seguras.
+- `NewGameOptions.livingWorld`: activo por defecto en el juego; en las pruebas (con `speed`) va apagado salvo que se pida.
+- **Web**: `universe.tsx` (Piratas, Sucesos, Mundos vecinos, tráfico NPC en Movimientos); el grupo «Universo» del menú; marcadores y rutas NPC en el mapa de la Galaxia.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.

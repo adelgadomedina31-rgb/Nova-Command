@@ -585,6 +585,12 @@ export interface NewGameOptions {
   nowMs: number;
   /** Solo para pruebas y simuladores; por defecto, UNIVERSE_SPEED. */
   speed?: GameSpeed;
+  /**
+   * Universo vivo (sucesos y mundos NPC que actúan solos). Por defecto, encendido
+   * en la partida real y apagado en las de prueba (las que fijan `speed`), para
+   * que las pruebas de otras reglas no dependan de lo que pase alrededor.
+   */
+  livingWorld?: boolean;
   playerName?: string;
   planetName?: string;
 }
@@ -644,7 +650,7 @@ export function createGame(opts: NewGameOptions): GameState {
     market: { impact: {}, orders: [], lastTick: opts.nowMs },
     contracts: [],
     routes: [],
-    world: createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED),
+    world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
   };
 }
 

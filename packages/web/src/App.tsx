@@ -17,6 +17,7 @@ import { MarketView } from "./market";
 import { OrdersPanel } from "./orders";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
+import { EventsView, NpcTraffic, PiratesView, WorldsView, type UniverseNav } from "./universe";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
@@ -231,6 +232,8 @@ function Game(props: {
   const gameRef = useRef(props.initial);
   const [, setTick] = useState(0);
   const [tab, setTab] = useState<Tab>("planeta");
+  const [focus, setFocus] = useState<{ galaxy: number; system: number; n: number } | null>(null);
+  const [reportFocus, setReportFocus] = useState<number | null>(null);
   const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem("nova-command/menu") === "plegado");
   const [navOpen, setNavOpen] = useState(false);
   const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
@@ -298,6 +301,11 @@ function Game(props: {
   const unread = g.reports.filter((r) => !r.read).length;
 
   const view: Tab = tabAllowed(planet, tab) ? tab : "planeta";
+  const uniNav: UniverseNav = {
+    toGalaxy: (c) => { setFocus({ galaxy: c.galaxy, system: c.system, n: Date.now() }); setTab("galaxia"); },
+    toReport: (id) => { setReportFocus(id); setTab("informes"); },
+    toTab: (t) => setTab(t),
+  };
   const toggleNav = () => {
     const next = !navCollapsed;
     setNavCollapsed(next);
@@ -359,11 +367,14 @@ function Game(props: {
           {view === "energia" && <EnergyView game={g} planet={planet} act={act} />}
           {view === "dique" && <DockView game={g} planet={planet} act={act} />}
           {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
-          {view === "flotas" && <FleetView game={g} planet={planet} act={act} />}
+          {view === "flotas" && <FleetView game={g} planet={planet} act={act} onPirates={() => setTab("piratas")} />}
+          {view === "piratas" && <PiratesView game={g} planet={planet} act={act} nav={uniNav} />}
+          {view === "sucesos" && <EventsView game={g} planet={planet} act={act} nav={uniNav} />}
+          {view === "mundos" && <WorldsView game={g} planet={planet} nav={uniNav} />}
           {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
-          {view === "galaxia" && <GalaxyView key={planet.id} game={g} planet={planet} act={act} />}
-          {view === "movimientos" && <Movements game={g} planet={planet} act={act} all />}
-          {view === "informes" && <ReportsView game={g} act={act} rerender={reportsRerender} />}
+          {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} />}
+          {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} /></>}
+          {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} />}
         </div>
@@ -871,6 +882,12 @@ function describe(e: GameEvent): string {
       return `Orden de ${e.side} completada: ${num(e.qty)} de ${ITEM_NAMES[e.item].toLowerCase()}`;
     case "creditos_agotados":
       return "Sin créditos: los puestos avanzados rinden la mitad hasta que vuelvas a tener";
+    case "suceso_nuevo":
+      return `Suceso: ${e.title}`;
+    case "suceso_fin":
+      return `${e.title}: ${e.outcome}`;
+    case "rescate":
+      return `${e.name} vuelve a casa tras su cautiverio`;
   }
 }
 

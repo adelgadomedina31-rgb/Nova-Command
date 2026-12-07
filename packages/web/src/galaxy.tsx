@@ -10,7 +10,9 @@ import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, colonyLimit, constellationName,
   distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
+  NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
 } from "@nova/engine";
+import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
 import { num } from "./format";
@@ -33,11 +35,12 @@ export function bonusParts(bonus: Partial<Record<keyof typeof RES_SHORT, number>
     .map((r) => [r, Math.round((bonus[r] ?? 0) * 100)]);
 }
 
-export function GalaxyView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+export function GalaxyView({ game, planet, act, focus }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null }) {
   const home = game.planets[0]!.coords;
-  const [gal, setGal] = useState(planet.coords.galaxy);
-  const [reg, setReg] = useState(regionOf(planet.coords.system));
-  const [sel, setSel] = useState(planet.coords.system);
+  const start = focus ?? planet.coords;
+  const [gal, setGal] = useState(start.galaxy);
+  const [reg, setReg] = useState(regionOf(start.system));
+  const [sel, setSel] = useState(start.system);
   const [plan, setPlan] = useState<Plan | null>(null);
   const info = region(game.seed, gal, reg, home);
   const systems = useMemo(() => regionSystems(game.seed, gal, reg, home), [game.seed, gal, reg, home]);
@@ -119,6 +122,19 @@ function StarMap({ game, systems, selected, onSelect }: { game: GameState; syste
 
   const owned = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === systems[0]?.galaxy).map((p) => p.coords.system)), [game.planets, game.planets.length, systems]);
   const homeSys = game.planets[0]!.coords;
+  // Universo vivo: nidos que conoces, señales, mundos NPC y sucesos de esta región.
+  const gal = systems[0]?.galaxy ?? homeSys.galaxy;
+  const inRegion = new Set(systems.map((s) => s.system));
+  const marks = new Map<number, { nest?: boolean; signal?: boolean; world?: boolean; event?: boolean }>();
+  const markAt = (sys: number) => (marks.get(sys) ?? marks.set(sys, {}).get(sys))!;
+  for (const n of game.nests) {
+    if (n.coords.galaxy !== gal || !inRegion.has(n.coords.system) || n.destroyedAt !== null || n.gone) continue;
+    if (nestVisible(game, n)) markAt(n.coords.system).nest = true;
+    else if (nestSignal(game, n)) markAt(n.coords.system).signal = true;
+  }
+  for (const w of game.world?.worlds ?? []) if (w.coords.galaxy === gal && inRegion.has(w.coords.system)) markAt(w.coords.system).world = true;
+  const liveEvents = (game.world?.events ?? []).filter((e) => !e.done && e.coords.galaxy === gal);
+  for (const e of liveEvents) if (inRegion.has(e.coords.system) && e.kind !== "senales") markAt(e.coords.system).event = true;
 
   useEffect(() => {
     const el = wrap.current;
@@ -219,6 +235,57 @@ function StarMap({ game, systems, selected, onSelect }: { game: GameState; syste
         ctx.fillText(`${p.s.name} [${p.s.system}]`, p.x + r + 11, p.y - r - 5);
       }
     }
+    // Marcas del universo vivo (sobre cada estrella) y tráfico NPC en ruta.
+    const bySys = new Map(pts.map((p) => [p.s.system, p]));
+    const pulse = (Date.now() % 2000) / 2000;
+    for (const e of liveEvents) {
+      if (!e.from || e.departAt == null || e.arriveAt == null || e.departAt > game.now) continue;
+      const a = bySys.get(e.from.system);
+      const b = bySys.get(e.coords.system);
+      if (!a || !b) continue;
+      const side = WORLD_EVENTS[e.kind].side;
+      const col = side === "enemiga" ? "255,107,107" : side === "amiga" ? "79,209,139" : "255,196,87";
+      ctx.strokeStyle = `rgba(${col},0.45)`;
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const k = Math.max(0, Math.min(1, (game.now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)));
+      ctx.fillStyle = `rgb(${col})`;
+      ctx.shadowColor = `rgb(${col})`;
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.arc(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    }
+    for (const [sys, m] of marks) {
+      const p = bySys.get(sys);
+      if (!p) continue;
+      let dx = 7;
+      const glyph = (color: string, draw: () => void) => {
+        ctx.save();
+        ctx.translate(p.x + dx, p.y + 7);
+        ctx.fillStyle = color;
+        ctx.strokeStyle = color;
+        draw();
+        ctx.restore();
+        dx += 9;
+      };
+      if (m.nest) glyph("#ff6b6b", () => { ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 3); ctx.lineTo(-4, 3); ctx.closePath(); ctx.fill(); });
+      if (m.signal) glyph("#ff9b6b", () => { ctx.font = "bold 10px Inter, system-ui, sans-serif"; ctx.fillText("?", -3, 4); });
+      if (m.world) glyph("#4fd18b", () => { ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 0); ctx.lineTo(0, 4); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill(); });
+      if (m.event) glyph("#ffc457", () => {
+        ctx.globalAlpha = 1 - pulse;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(0, 0, 2 + pulse * 5, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
+      });
+    }
     projected.current = pts.map((p) => ({ s: p.s.system, x: p.x, y: p.y }));
   });
 
@@ -277,6 +344,10 @@ function StarMap({ game, systems, selected, onSelect }: { game: GameState; syste
         <span><i className="lg home" /> Tu planeta natal</span>
         <span><i className="lg own" /> Colonias y puestos</span>
         <span><i className="lg dim" /> Sin explorar</span>
+        <span><i className="lg mk nest" /> Nido pirata</span>
+        <span><i className="lg mk signal">?</i> Señal</span>
+        <span><i className="lg mk world" /> Mundo NPC</span>
+        <span><i className="lg mk event" /> Suceso</span>
         <span>Arrastra para girar · rueda o pellizco para acercar</span>
       </div>
       <div className="map-zoom">
@@ -307,6 +378,7 @@ function SystemPanel({ game, planet, sys, onPlan }: { game: GameState; planet: P
         <span className="chip">{sys.star.name}</span>
       </div>
       <div className="small muted">Distancia desde {planet.name}: {num(dist)}</div>
+      <SystemLife game={game} sys={sys} onPlan={onPlan} />
       {!explored ? (
         <>
           <div className="small">
@@ -326,6 +398,55 @@ function SystemPanel({ game, planet, sys, onPlan }: { game: GameState; planet: P
         </div>
       )}
     </section>
+  );
+}
+
+/** Lo que hay en un sistema además de sus cuerpos: nidos, mundos NPC y sucesos. */
+function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; onPlan: (p: Plan) => void }) {
+  const here = (c: { galaxy: number; system: number }) => c.galaxy === sys.galaxy && c.system === sys.system;
+  const nests = game.nests.filter((n) => here(n.coords) && !n.gone && n.destroyedAt === null);
+  const worlds = (game.world?.worlds ?? []).filter((w) => here(w.coords));
+  const events = (game.world?.events ?? []).filter((e) => !e.done && (here(e.coords) || (e.way && here(e.way)) || (e.from && here(e.from))));
+  if (nests.length + worlds.length + events.length === 0) return null;
+  return (
+    <div className="uv-life">
+      {nests.map((n) =>
+        nestVisible(game, n) ? (
+          <div key={n.id} className="uv-life-row bad">
+            <span className="uv-life-ico">{EV_ICON.botin_pirata}</span>
+            <span><b>{n.name}</b> <span className="small muted">{PIRATE_TIERS[n.tier - 1]!.name} · posición {n.coords.position}</span></span>
+            <span className="row nomt">
+              <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "nido", nestId: n.id } })}>Espiar</button>
+              <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target: { type: "nido", nestId: n.id } })}>Atacar</button>
+            </span>
+          </div>
+        ) : nestSignal(game, n) ? (
+          <div key={n.id} className="uv-life-row warn">
+            <span className="uv-life-ico">{EV_ICON.senales}</span>
+            <span><b>Señal pirata sin confirmar</b> <span className="small muted">explora el sistema para saber qué es</span></span>
+            <span />
+          </div>
+        ) : null,
+      )}
+      {worlds.map((w) => (
+        <div key={w.id} className="uv-life-row good">
+          <span className="uv-life-ico"><span className={`uv-globe k-${w.kind}`} /></span>
+          <span><b>{w.name}</b> <span className="small muted">{NPC_WORLD_KINDS[w.kind].name} de {w.group} · nivel {w.level} · posición {w.coords.position}</span></span>
+          <span className="small muted">Mundo independiente</span>
+        </div>
+      ))}
+      {events.map((e) => (
+        <div key={e.id} className="uv-life-row gold">
+          <span className="uv-life-ico">{EV_ICON[e.kind]}</span>
+          <span><b>{e.title}</b> <span className="small muted">{WORLD_EVENTS[e.kind].name}</span></span>
+          <span className="row nomt">
+            {eventRoles(e).filter((r) => r.at.system === sys.system).map((r) => (
+              <button key={r.role} className="btn small" disabled={game.now > r.by} onClick={() => onPlan({ kind: r.kind, target: eventTarget(e, r.role) })}>{r.label}</button>
+            ))}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }
 

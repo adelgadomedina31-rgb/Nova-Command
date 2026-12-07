@@ -8,6 +8,7 @@ import {
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
+  eventById,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
@@ -20,13 +21,14 @@ import { ScanPanel } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
 import { DockedFleet } from "./fleetdock";
+import { EventBrief } from "./universe";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
 const KIND_TEXT: Record<BattleReport["kind"], string> = {
   ataque: "Ataque", defensa: "Defensa", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
   colonizacion: "Colonización", terraformacion: "Terraformación", mineria: "Minería", transporte: "Transporte", despliegue: "Despliegue",
-  comercio: "Comercio",
+  comercio: "Comercio", escolta: "Escolta", suceso: "Suceso",
 };
 const OUTCOME_TEXT: Record<BattleReport["outcome"], string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "Informe" };
 
@@ -49,7 +51,7 @@ export function ShipList({ ships, empty, planet }: { ships: Record<string, numbe
 
 export type Plan = { kind: MissionKind; target: MissionTarget };
 
-export function FleetView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+export function FleetView({ game, planet, act, onPirates }: { game: GameState; planet: Planet; act: Act; onPirates?: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [moveTo, setMoveTo] = useState("");
   const lim = fleetLimits(planet, game.research);
@@ -136,63 +138,27 @@ export function FleetView({ game, planet, act }: { game: GameState; planet: Plan
         </section>
       )}
 
-      <h2 className="branch">Nidos piratas</h2>
-      <div className="small muted">Bandas de varias clases repartidas por la galaxia: cuanto más lejos, más fuertes. Una sonda te dice qué traen y qué llevar.</div>
-      <div className="cards">
-        {[...game.nests].filter((n) => !n.gone).sort((a, b) => distance(planet.coords, a.coords) - distance(planet.coords, b.coords)).map((n) => (
-          <NestCard key={n.id} nest={n} game={game} planet={planet} onPlan={(kind) => setPlan({ kind, target: { type: "nido", nestId: n.id } })} />
-        ))}
-        {orbitDebris > 0 && (
-          <div className="card">
-            <div className="card-title">Escombros en la órbita de {planet.name}</div>
-            <div className="small"><Amts res={planet.debris} /></div>
-            <button className="btn" onClick={() => setPlan({ kind: "reciclaje", target: { type: "orbita", planetId: planet.id } })}>Reciclar</button>
+      {orbitDebris > 0 && (
+        <section className="panel">
+          <div className="lbl">Escombros en la órbita de {planet.name}</div>
+          <div className="row nomt">
+            <Amts res={planet.debris} />
+            <button className="btn small" onClick={() => setPlan({ kind: "reciclaje", target: { type: "orbita", planetId: planet.id } })}>Reciclar</button>
           </div>
-        )}
-      </div>
+        </section>
+      )}
+      {onPirates && (
+        <button className="uv-jump" onClick={onPirates}>
+          <span className="uv-jump-ico">☠</span>
+          <span>
+            <b>Nidos piratas, señales y carteles «Se busca»</b>
+            <span className="small muted">Ahora tienen su propia pestaña en Universo → Piratas.</span>
+          </span>
+          <span className="uv-jump-go">›</span>
+        </button>
+      )}
       <div className="small muted">Para minar asteroides, lunas o planetas, elige el cuerpo en Galaxia y pulsa «Minar».</div>
     </>
-  );
-}
-
-function NestCard({ nest, game, planet, onPlan }: { nest: PirateNest; game: GameState; planet: Planet; onPlan: (k: MissionKind) => void }) {
-  const tier = PIRATE_TIERS[nest.tier - 1]!;
-  const dead = nest.destroyedAt !== null;
-  const debris = nest.debris.ferrita + nest.debris.silicio;
-  const raidsFrom = game.createdAt + (tier.raidsFromDay * 86_400_000) / game.speed;
-  return (
-    <div className={`card nest tier${nest.tier} ${dead ? "locked" : ""}`}>
-      <div className="card-head">
-        <div className="card-title">{nest.name}</div>
-        <div className="level">Nivel {nest.tier}</div>
-      </div>
-      {nest.type && <div className="small"><span className={`chip nest-type t-${nest.type}`}>{NEST_TYPES[nest.type].name}</span> <span className="muted">{NEST_TYPES[nest.type].description}</span></div>}
-      <div className="small muted">
-        {coords(nest.coords)} · {TERRAINS[nest.terrainId]?.name} · distancia {num(distance(planet.coords, nest.coords))}
-      </div>
-      {dead ? (
-        <div className="small">Destruido. Reaparece más fuerte el {clock(nest.respawnAt ?? game.now)}.</div>
-      ) : nest.intel ? (
-        <div className="small">
-          <div className="muted">Informe de la sonda del {clock(nest.intel.at)}:</div>
-          <div>
-            {Object.entries({ ...nest.intel.ships, ...nest.intel.defenses })
-              .map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`)
-              .join(", ")}
-          </div>
-          <div className="muted">Botín: <Amts res={nest.intel.loot} /></div>
-        </div>
-      ) : (
-        <div className="small muted">Sin información. Una sonda te dirá qué naves hay. Recompensa: {num(tier.bounty)} créditos.</div>
-      )}
-      {!dead && game.now < raidsFrom && <div className="small muted">Sin incursiones hasta el {clock(raidsFrom)}.</div>}
-      {debris > 0 && <div className="small">Escombros: <Amts res={nest.debris} /></div>}
-      <div className="row">
-        {!dead && <button className="btn pri small" onClick={() => onPlan("ataque")}>Atacar</button>}
-        {!dead && <button className="btn small" onClick={() => onPlan("espionaje")}>Espiar</button>}
-        {debris > 0 && <button className="btn small" onClick={() => onPlan("reciclaje")}>Reciclar</button>}
-      </div>
-    </div>
   );
 }
 
@@ -208,12 +174,13 @@ const NO_SHIPS: Record<MissionKind, string> = {
   despliegue: "No hay naves aquí.",
   transporte: "Necesitas cargueros (Astillero pequeño 1, Propulsión de combustión 2).",
   comercio: "Necesitas cargueros (Astillero pequeño 1, Propulsión de combustión 2). Puedes añadir escolta.",
+  escolta: "No tienes naves de combate atracadas.",
 };
 
 /** Cuántas naves de cada tipo se proponen al abrir el compositor. */
 function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number): number {
   // Los cargueros y la logística pueden ir en cualquier misión, pero no se proponen solos (salvo en transporte y comercio).
-  if (kind === "ataque") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
+  if (kind === "ataque" || kind === "escolta") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
   if (kind === "espionaje") return id === "sonda" ? max : 0;
   if (kind === "exploracion") return id === "sonda" ? Math.min(1, max) : 0;
   if (kind === "reciclaje") return id === "reciclador" ? max : 0;
@@ -366,9 +333,11 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const ships: Record<string, number> = {};
   for (const id of ids) ships[id] = Math.max(0, Math.min(available[id]!, Math.floor(Number(sel[id]) || 0)));
   const freeOfficers = game.officers.filter((o) => o.planetId === planet.id && !officerBusy(game, o)).sort((a, b) => b.xp - a.xp);
-  const combat = plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "despliegue";
+  const combat = plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "despliegue" || plan.kind === "escolta";
+  const fights = plan.kind === "ataque" || plan.kind === "escolta";
+  const ev = plan.target.type === "suceso" ? eventById(game, plan.target.eventId) : undefined;
   const [orders, setOrders] = useState<FleetOrders>(() => ({
-    officerId: plan.kind === "ataque" ? freeOfficers[0]?.id ?? null : null, doctrine: "asalto", ammo: "estandar", stance: "huir",
+    officerId: plan.kind === "ataque" || plan.kind === "escolta" ? freeOfficers[0]?.id ?? null : null, doctrine: plan.kind === "escolta" ? "defensa" : "asalto", ammo: "estandar", stance: "huir",
     objective: plan.kind === "ataque" ? "saqueo" : undefined, formation: "linea_cerrada",
   }));
   const [special, setSpecial] = useState("");
@@ -388,7 +357,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const carries = carriesCargo(plan.kind);
   const sendOrders: FleetOrders = {
     ...orders,
-    officerId: plan.kind === "ataque" || plan.kind === "despliegue" ? orders.officerId : null,
+    officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? orders.officerId : null,
     ammoCharges: special.trim() === "" ? undefined : Math.max(0, Math.floor(Number(special) || 0)),
     cargo: carries ? cargoRes : undefined,
     goods: carries ? goodsLoad : undefined,
@@ -427,7 +396,8 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       ) : (
         <ShipPicker ids={ids} available={available} sel={sel} setSel={setSel} />
       )}
-      {(plan.kind === "ataque" || plan.kind === "mineria") && (
+      {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
+      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "escolta") && (
         <div className="small muted">Puestos de combate {pos.military}/{lim.military} · apoyo {pos.support}/{lim.support}</div>
       )}
 
@@ -464,7 +434,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         </div>
       )}
 
-      {plan.kind === "ataque" && (
+      {fights && (
         <div className="orders">
           <label className="field">
             <span>Oficial al mando</span>
@@ -487,20 +457,24 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             {DOCTRINE_TEXT[orders.doctrine ?? "asalto"].text}
             {orders.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
           </div>
-          <div className="lbl">Objetivo</div>
-          <div className="objectives">
-            {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido").map((o) => (
-              <button key={o} className={`order-card ${orders.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setOrders({ ...orders, objective: o })}>
-                <b>{OBJECTIVES[o].name}</b>
-                <span className="small">{OBJECTIVES[o].text}</span>
-              </button>
-            ))}
-          </div>
+          {plan.kind === "ataque" && plan.target.type !== "suceso" && (
+            <>
+              <div className="lbl">Objetivo</div>
+              <div className="objectives">
+                {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido").map((o) => (
+                  <button key={o} className={`order-card ${orders.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setOrders({ ...orders, objective: o })}>
+                    <b>{OBJECTIVES[o].name}</b>
+                    <span className="small">{OBJECTIVES[o].text}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           {targetNest?.intel && <ScanPanel advice={scanAdvice(targetNest.intel.ships, targetNest.intel.defenses)} title={`Escaneo de la sonda (${clock(targetNest.intel.at)})`} />}
         </div>
       )}
 
-      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio") && (
+      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio" || plan.kind === "escolta") && (
         <div className="orders">
           <div className="lbl">Formación</div>
           <FormationPicker game={game} value={orders.formation ?? "linea_cerrada"} onChange={(id) => setOrders({ ...orders, formation: id })} act={act} slots={slotsOf(Object.keys(ships).filter((id) => ships[id]! > 0))} />
@@ -751,9 +725,9 @@ export function RaidBanner({ game, planet }: { game: GameState; planet: Planet }
 
 /* ───────────── Informes ───────────── */
 
-export function ReportsView({ game, act, rerender }: { game: GameState; act: Act; rerender: () => void }) {
+export function ReportsView({ game, act, rerender, focus }: { game: GameState; act: Act; rerender: () => void; focus?: number | null }) {
   const reports = [...game.reports].reverse();
-  const [openId, setOpenId] = useState<number | null>(reports[0]?.id ?? null);
+  const [openId, setOpenId] = useState<number | null>(focus != null && reports.some((r) => r.id === focus) ? focus : reports[0]?.id ?? null);
   const [confirmAll, setConfirmAll] = useState(false);
   const open = reports.find((r) => r.id === openId) ?? reports[0];
   useEffect(() => {
