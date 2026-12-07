@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  HELIX, ITEM_VOLUME, SCHEMA_VERSION, advance, createGame, deserialize, fuelTank, holdsOf, planMission, productionRates, serialize, setHelixPct,
+  HELIX, ITEM_VOLUME, SHIP_CLASSES, SHIP_IDS, carriesCargo, isFreighter, missionAllows, SCHEMA_VERSION, advance, createGame, deserialize, fuelTank, holdsOf, planMission, productionRates, serialize, setHelixPct,
   type GameState,
 } from "../src/index";
 
@@ -136,5 +136,40 @@ describe("bodegas por tipo", () => {
       cargo: { ferrita: 10_000, silicio: 5000, helio3: 0 }, goods: { aleaciones: 2000, helix: 1000, municion: 500 },
     });
     if (!all.ok) throw new Error(all.reason);
+  });
+});
+
+describe("naves elegibles por misión", () => {
+  it("todos los cargueros, de cualquier clase, pueden ir a minar, atacar y reciclar", () => {
+    for (const id of ["carguero_ligero", "carguero_mediano", "carguero_pesado", "carguero_colosal", "granelero", "transporte_rapido", "transporte_blindado"]) {
+      expect(isFreighter(id), id).toBe(true);
+      expect(missionAllows("mineria", id), id).toBe(true);
+      expect(missionAllows("ataque", id), id).toBe(true);
+      expect(missionAllows("reciclaje", id), id).toBe(true);
+      expect(missionAllows("transporte", id), id).toBe(true);
+    }
+    expect(missionAllows("mineria", "mercante_armado")).toBe(true);
+    for (const id of ["reciclador", "sonda", "colonizadora", "nave_minera", "cisterna"]) expect(isFreighter(id), id).toBe(false);
+  });
+
+  it("los cargueros y la logística pueden acompañar cualquier misión", () => {
+    const kinds = ["ataque", "espionaje", "reciclaje", "exploracion", "colonizacion", "puesto", "terraformacion", "mineria", "transporte", "despliegue", "comercio"] as const;
+    for (const id of ["carguero_ligero", "carguero_mediano", "carguero_colosal", "granelero", "mercante_armado", "nave_suministro", "cisterna", "nodriza_flota"]) {
+      for (const k of kinds) expect(missionAllows(k, id), `${id} en ${k}`).toBe(true);
+    }
+  });
+
+  it("los cargueros que van con la colonizadora dejan su carga en la nueva colonia", () => {
+    expect(carriesCargo("colonizacion")).toBe(true);
+    expect(carriesCargo("puesto")).toBe(true);
+    expect(carriesCargo("espionaje")).toBe(false);
+  });
+
+  it("cada nave que se puede tener sirve al menos para una misión además de desplegarse", () => {
+    const kinds = ["ataque", "espionaje", "reciclaje", "exploracion", "colonizacion", "puesto", "terraformacion", "mineria", "transporte", "comercio"] as const;
+    for (const id of SHIP_IDS) {
+      if (SHIP_CLASSES[id]!.immobile) continue;
+      expect(kinds.some((k) => missionAllows(k, id)), id).toBe(true);
+    }
   });
 });
