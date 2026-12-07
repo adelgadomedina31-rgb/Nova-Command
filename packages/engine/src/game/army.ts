@@ -195,7 +195,19 @@ export function releaseOfficer(state: GameState, officerId: number | null | unde
   const rng = createRng((state.seed ^ Math.imul(salt + 13, 0x27d4eb2d)) >>> 0);
   if (rng.chance(OFFICERS.lossChance)) {
     state.officers.splice(state.officers.indexOf(o), 1);
-    pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured: rng.chance(0.4) });
+    const captured = rng.chance(0.4);
+    pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured });
+    // Cautivo: lo guarda el nido activo más cercano a su base (rescate pagando o asaltando el nido).
+    if (captured && state.world) {
+      const base = state.planets.find((p) => p.id === o.planetId)?.coords ?? state.planets[0]!.coords;
+      const nests = state.nests.filter((n) => n.destroyedAt === null && !n.gone);
+      const d = (c: { galaxy: number; system: number }) => (c.galaxy === base.galaxy ? Math.abs(c.system - base.system) : 1000 + c.system);
+      const holder = nests.sort((x, y) => d(x.coords) - d(y.coords))[0];
+      if (holder) {
+        o.missionId = null;
+        state.world.captives.push({ officer: o, nestId: holder.id, at, ransom: Math.round(1500 * 1.6 ** (officerExp(o).level - 1)) });
+      }
+    }
   }
 }
 

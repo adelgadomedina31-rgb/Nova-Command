@@ -20,6 +20,7 @@ import { MOON_SIZE_NAMES } from "../data/universe";
 import { BATTERY, HELIX, rareYieldOf } from "../data/goods";
 import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
 import { marketNextEvent, processMarketAt } from "./market";
+import { processWorldAt, worldNextEvent } from "./world";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -421,6 +422,7 @@ function processEventsAt(state: GameState, t: number) {
     }
     if (processFleetEventsAt(state, t)) changed = true;
     if (processMarketAt(state, t)) changed = true;
+    if (processWorldAt(state, t)) changed = true;
     if (!changed) return;
   }
 }
@@ -469,6 +471,8 @@ export function advance(state: GameState, nowMs: number): GameState {
     if (ff < next) next = Math.max(t, ff);
     const mk = marketNextEvent(state);
     if (mk < next) next = Math.max(t, mk);
+    const wd = worldNextEvent(state);
+    if (wd < next) next = Math.max(t, wd);
     // Créditos: impuestos menos mantenimiento. Quedarse sin ellos cambia la producción de los puestos.
     const cr = creditRates(state);
     if (cr.net < 0 && state.credits > 0) {
