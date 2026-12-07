@@ -165,6 +165,8 @@ export interface SideResult {
   repaired?: { hull: number; shield: number };
   /** Fila de cada clase en la batalla (formación). */
   rows?: Record<string, "vanguardia" | "linea" | "retaguardia">;
+  /** Con varias flotas en el bando: bajas y dañadas de cada una (en el orden de la entrada). */
+  perFleet?: { byClass: Record<string, ClassLosses>; damaged: { classId: string; hullFraction: number }[] }[];
 }
 
 export interface BattleResult {

@@ -373,7 +373,7 @@ function Game(props: {
           {view === "mundos" && <WorldsView game={g} planet={planet} nav={uniNav} />}
           {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
           {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} />}
-          {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} /></>}
+          {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} />}
@@ -705,7 +705,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     case "astillero_mediano":
     case "astillero_orbital": {
       const f = fleetLimits(p, game.research);
-      return `Naves ${x} · ${f.military} puestos de combate, ${f.support} de apoyo${energyUse}`;
+      return `Naves ${x} · por flota: ${f.military} puestos militares, ${f.logistics} logísticos, ${f.transport} de transporte${energyUse}`;
     }
     case "centro_defensa": return `Defensas ${x} más rápidas${energyUse}`;
     case "academia": return `${level} oficiales · cursos hasta nivel ${Math.min(4, Math.floor(level / 2))}${energyUse}`;

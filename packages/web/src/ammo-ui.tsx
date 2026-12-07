@@ -1,6 +1,6 @@
 /**
  * Munición en el envío de flotas: la básica que llevan a bordo (proyectiles,
- * misiles y celdas) y la especial del polvorín, una por tipo de arma.
+ * misiles y celdas) y la especial del polvorín, mezclada por tipo de arma.
  *
  * Arte: si existe `img/municion/<tipo>.webp` (p. ej. `perforante.webp`,
  * `infrarrojo.webp`) o `img/municion/basica_<línea>.webp` (`basica_proyectil`,
@@ -94,14 +94,13 @@ export function BasicAmmoCards({ have, cap }: { have: Supplies; cap: Supplies })
   );
 }
 
-/** Elección de munición especial de un tipo de arma: el tipo y cuántas cargas. */
-export interface SpecialPick {
-  type: string;
-  /** Cantidad escrita ("" = todas las que caben y haya). */
-  n: string;
-}
+/**
+ * Munición especial elegida: cargas por tipo, escritas por el jugador. Un tipo
+ * sin tocar lleva lo que ya tienen a bordo las naves que salen.
+ */
+export type AmmoPicks = Record<string, string>;
 
-interface Slot {
+export interface Slot {
   id: string;
   name: string;
   color: string;
@@ -111,7 +110,14 @@ interface Slot {
 /** Huecos de munición especial (uno por tipo de arma) que usa la flota elegida. */
 export function useAmmoSlots(ships: Record<string, number>): Slot[] {
   const key = Object.entries(ships).filter(([, n]) => n > 0).map(([id]) => id).sort().join(",");
-  return useMemo(() => {
+  return useMemo(() => slotsOfKey(key), [key]);
+}
+
+/** Lo mismo sin hook (para las demás flotas de un envío). */
+export const ammoSlotsOf = (ships: Record<string, number>): Slot[] => slotsOfKey(Object.entries(ships).filter(([, n]) => n > 0).map(([id]) => id).sort().join(","));
+
+function slotsOfKey(key: string): Slot[] {
+  {
     const ids = key ? key.split(",") : [];
     const bySlot = new Map<string, string[]>();
     for (const type of Object.keys(AMMO_BY_TYPE)) {
@@ -126,7 +132,7 @@ export function useAmmoSlots(ships: Record<string, number>): Slot[] {
         color: FAMILY_COLOR[id as WeaponFamily] ?? "#f3c14b",
       };
     });
-  }, [key]);
+  }
 }
 
 /** Cuántas cargas de un tipo puede llevar la flota: las que caben, de lo que hay a bordo y en el polvorín. */
@@ -137,102 +143,100 @@ function available(planet: Planet, ships: Record<string, number>, type: string) 
   return { aboard, stock, room, max: Math.min(room, aboard + stock) };
 }
 
-/** La elección de un tipo de arma: la del jugador o, si no ha tocado nada, la que ya llevan a bordo. */
-function pickOf(picks: Record<string, SpecialPick>, s: Slot, planet: Planet, ships: Record<string, number>): SpecialPick {
-  const p = picks[s.id];
-  if (p) return p;
-  const onBoard = s.types.find((t) => specialForDeparture(planet, ships, [], t) > 0);
-  return { type: onBoard ?? "estandar", n: "" };
+/** Cargas de cada tipo de un hueco: lo escrito, o lo que ya va a bordo; nunca más de lo que hay ni de lo que cabe entre todas. */
+function slotLoads(picks: AmmoPicks, s: Slot, planet: Planet, ships: Record<string, number>): { loads: Record<string, number>; room: number; used: number } {
+  const room = Math.max(0, ...s.types.map((t) => fleetAmmoCapacity(ships, [], t)));
+  const loads: Record<string, number> = {};
+  let used = 0;
+  for (const t of s.types) {
+    const av = available(planet, ships, t);
+    const raw = picks[t];
+    const want = raw === undefined ? av.aboard : Math.max(0, Math.floor(Number(raw) || 0));
+    const n = Math.max(0, Math.min(want, av.max, room - used));
+    if (n > 0) loads[t] = n;
+    used += n;
+  }
+  return { loads, room, used };
 }
 
-/** Pasa las elecciones por tipo de arma a las órdenes de la flota. */
-export function picksToLoads(picks: Record<string, SpecialPick>, slots: Slot[], planet: Planet, ships: Record<string, number>): Record<string, number | undefined> {
+/** Pasa la munición elegida a las órdenes de la flota (cargas por tipo). */
+export function picksToLoads(picks: AmmoPicks, slots: Slot[], planet: Planet, ships: Record<string, number>): Record<string, number | undefined> {
   const out: Record<string, number | undefined> = {};
-  for (const s of slots) {
-    const p = pickOf(picks, s, planet, ships);
-    if (p.type === "estandar") continue;
-    // Nunca más de lo que cabe y hay: la casilla no deja pasarse.
-    const { max } = available(planet, ships, p.type);
-    out[p.type] = p.n.trim() === "" ? undefined : Math.min(max, Math.max(0, Math.floor(Number(p.n) || 0)));
-  }
+  for (const s of slots) Object.assign(out, slotLoads(picks, s, planet, ships).loads);
   return out;
 }
 
 const RECIPE = Object.fromEntries(AMMO_RECIPES.map((r) => [r.type, r]));
 
-/** Munición especial: un bloque por tipo de arma, con fichas para elegir y la cantidad. */
+/**
+ * Munición especial mezclada: por cada tipo de arma, varias municiones a la
+ * vez con su cantidad (p. ej. 15 perforantes y 15 explosivas). En combate,
+ * cada arma dispara en cada ráfaga la que más daño hace a su blanco.
+ */
 export function SpecialAmmoPanel({
   planet, ships, slots, picks, setPicks,
 }: {
   planet: Planet;
   ships: Record<string, number>;
   slots: Slot[];
-  picks: Record<string, SpecialPick>;
-  setPicks: (p: Record<string, SpecialPick>) => void;
+  picks: AmmoPicks;
+  setPicks: (p: AmmoPicks) => void;
 }) {
   if (slots.length === 0) return null;
-  const set = (slot: string, p: SpecialPick) => setPicks({ ...picks, [slot]: p });
   return (
     <div className="am-special">
       {slots.map((s) => {
-        const pick = pickOf(picks, s, planet, ships);
-        const r = pick.type !== "estandar" ? available(planet, ships, pick.type) : undefined;
-        const max = r ? r.max : 0;
-        const value = pick.n.trim() === "" ? max : Math.min(max, Math.max(0, Math.floor(Number(pick.n) || 0)));
+        const cur = slotLoads(picks, s, planet, ships);
+        const free = Math.max(0, cur.room - cur.used);
+        const setN = (t: string, n: number) => setPicks({ ...picks, [t]: String(Math.max(0, Math.floor(n))) });
+        const loaded = s.types.filter((t) => (cur.loads[t] ?? 0) > 0);
         return (
           <div key={s.id} className="am-slot" style={{ ["--c" as string]: s.color }}>
             <div className="am-slot-head">
               <AmmoIcon type={s.types[0]!} size={20} />
               <b>{s.name}</b>
-              <span className="am-slot-sel">{pick.type === "estandar" ? "Solo básica" : `${AMMO_TYPES[pick.type]?.name} · ${num(value)}`}</span>
+              <span className="am-slot-sel">{loaded.length === 0 ? "Solo básica" : `${num(cur.used)} / ${num(cur.room)} cargas especiales`}</span>
             </div>
-            <div className="am-tiles" role="radiogroup" aria-label={`Munición para ${s.name}`}>
-              <button type="button" role="radio" aria-checked={pick.type === "estandar"} className={`am-tile basic ${pick.type === "estandar" ? "on" : ""}`} onClick={() => set(s.id, { type: "estandar", n: "" })}>
-                <span className="am-tile-ico"><Glyph shape={<path d="M5 12h14" />} color="#8d9bb8" size={26} label="Básica" /></span>
-                <b>Básica</b>
-                <span className="small muted">Sin especial</span>
-              </button>
+            <div className="am-mix" title="Reparto de la munición especial en estas armas">
+              {loaded.map((t) => {
+                const fam = AMMO_TYPES[t] ? ammoFamilies(AMMO_TYPES[t]!)[0]! : "proyectil";
+                return <span key={t} style={{ width: `${(100 * cur.loads[t]!) / Math.max(1, cur.room)}%`, ["--c" as string]: FAMILY_COLOR[fam] ?? s.color }} className={`am-mix-${s.types.indexOf(t) % 4}`} title={`${AMMO_TYPES[t]?.name}: ${num(cur.loads[t]!)}`}>{cur.loads[t]! / Math.max(1, cur.room) >= 0.18 ? AMMO_TYPES[t]?.name : ""}</span>;
+              })}
+              {free > 0 && <i style={{ width: `${(100 * free) / Math.max(1, cur.room)}%` }}>{free / Math.max(1, cur.room) >= 0.15 ? "básica" : ""}</i>}
+            </div>
+            <div className="am-tiles mix">
               {[...s.types].sort((a, b) => Number(available(planet, ships, b).max > 0) - Number(available(planet, ships, a).max > 0)).map((type) => {
                 const av = available(planet, ships, type);
                 const stock = av.stock + av.aboard;
                 const rec = RECIPE[type];
+                const n = cur.loads[type] ?? 0;
+                const cap = Math.min(av.max, n + free);
                 return (
-                  <button
-                    type="button" role="radio" aria-checked={pick.type === type} key={type}
-                    className={`am-tile ${pick.type === type ? "on" : ""} ${stock <= 0 ? "empty" : ""}`}
-                    disabled={stock <= 0}
-                    title={rec?.role}
-                    onClick={() => set(s.id, { type, n: "" })}
-                  >
-                    <span className="am-tile-ico"><AmmoIcon type={type} size={30} /></span>
-                    <b>{AMMO_TYPES[type]?.name}</b>
-                    <span className={`small ${stock > 0 ? "" : "muted"}`}>
-                      {stock <= 0 ? `Sin existencias${rec ? ` · fábrica ${rec.factory}` : ""}` : av.aboard > 0 ? `${num(av.aboard)} a bordo · ${num(av.stock)} polvorín` : `${num(av.stock)} en polvorín`}
-                    </span>
+                  <div key={type} className={`am-tile ${n > 0 ? "on" : ""} ${stock <= 0 ? "empty" : ""}`} title={rec?.role}>
+                    <button type="button" className="am-tile-main" disabled={stock <= 0} onClick={() => setN(type, n > 0 ? 0 : cap)} aria-pressed={n > 0}>
+                      <span className="am-tile-ico"><AmmoIcon type={type} size={30} /></span>
+                      <b>{AMMO_TYPES[type]?.name}</b>
+                      <span className={`small ${stock > 0 ? "" : "muted"}`}>
+                        {stock <= 0 ? `Sin existencias${rec ? ` · fábrica ${rec.factory}` : ""}` : av.aboard > 0 ? `${num(av.aboard)} a bordo · ${num(av.stock)} polvorín` : `${num(av.stock)} en polvorín`}
+                      </span>
+                    </button>
+                    {stock > 0 && (
+                      <div className="am-step">
+                        <button type="button" className="btn small ghost" disabled={n <= 0} onClick={() => setN(type, n - 5)} aria-label="Menos">−</button>
+                        <input className="am-num" type="number" min={0} max={cap} inputMode="numeric" value={n} onChange={(e) => setN(type, Math.min(cap, Number(e.target.value) || 0))} aria-label={`Cargas de ${AMMO_TYPES[type]?.name}`} />
+                        <button type="button" className="btn small ghost" disabled={n >= cap} onClick={() => setN(type, Math.min(cap, n + 5))} aria-label="Más">+</button>
+                        <button type="button" className="btn small ghost" disabled={n >= cap} onClick={() => setN(type, cap)}>Todo</button>
+                      </div>
+                    )}
                     {av.aboard > 0 && <span className="am-badge">A bordo</span>}
-                  </button>
+                  </div>
                 );
               })}
             </div>
-            {pick.type !== "estandar" && (
-              <div className="am-qty">
-                {RECIPE[pick.type] && <div className="small muted am-role">{RECIPE[pick.type]!.role}</div>}
-                <div className="am-qty-row">
-                  <input
-                    type="range" min={0} max={Math.max(1, max)} step={1} value={value} disabled={max <= 0}
-                    onChange={(e) => set(s.id, { type: pick.type, n: e.target.value })}
-                    aria-label="Cargas especiales"
-                    style={{ ["--p" as string]: `${max > 0 ? Math.round((value / max) * 100) : 0}%` }}
-                  />
-                  <input
-                    className="am-num" type="number" min={0} max={max} inputMode="numeric" value={pick.n.trim() === "" ? String(max) : pick.n}
-                    onChange={(e) => set(s.id, { type: pick.type, n: e.target.value })} aria-label="Cargas"
-                  />
-                  <button type="button" className="btn small ghost" onClick={() => set(s.id, { type: pick.type, n: "" })}>Máx</button>
-                </div>
-                {r && <div className="small muted">Caben {num(r.room)} en estas armas · {r.aboard > 0 ? `${num(r.aboard)} ya a bordo (se usan primero) · ` : ""}{num(r.stock)} en el polvorín</div>}
-              </div>
-            )}
+            <div className="small muted">
+              Caben {num(cur.room)} cargas especiales en estas armas{free > 0 && cur.used > 0 ? `; quedan ${num(free)}` : ""}. Puedes mezclar varias: en cada ráfaga cada arma
+              dispara la que más daño hace a su blanco (la perforante contra escudos, la expansiva contra casco desnudo…) y, si la básica le rinde igual, guarda la especial.
+            </div>
           </div>
         );
       })}

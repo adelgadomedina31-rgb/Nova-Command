@@ -78,8 +78,8 @@ export function DockedFleet({ game, planet, damagedBy }: { game: GameState; plan
     <div className="dock">
       <div className="dk-tiles">
         <Tile k="Naves" v={num(total)} sub={`${byCat.length} ${byCat.length === 1 ? "tipo" : "tipos"}`} />
-        <Tile k="Puestos de combate" v={`${num(pos.military)} / ${num(lim.military)}`} pct={lim.military > 0 ? pos.military / lim.military : 0} sub={`escuadrones de ${lim.squadron} cazas`} />
-        <Tile k="Puestos de apoyo" v={`${num(pos.support)} / ${num(lim.support)}`} pct={lim.support > 0 ? pos.support / lim.support : 0} />
+        <Tile k="Puestos militares por flota" v={num(lim.military)} sub={`las atracadas ocupan ${num(pos.roles.militar)} · escuadrones de ${lim.squadron} cazas`} />
+        <Tile k="Puestos de apoyo por flota" v={`${num(lim.logistics)} · ${num(lim.transport)} · ${num(lim.mining)}`} sub={`logísticos, de transporte y mineros (atracadas: ${num(pos.roles.logistico)} · ${num(pos.roles.transporte)} · ${num(pos.roles.minero)})`} />
         <Tile k="Potencia de fuego" v={compact(fire)} sub="daño por ronda" />
         <Tile k="Casco total" v={compact(hull)} />
         {holds.general + holds.combustible + holds.municion > 0 && (

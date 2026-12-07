@@ -8,7 +8,7 @@ import {
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, reloadSpecial, unloadSpecial, setSpecialToMagazine, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
-  eventById,
+  eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
@@ -20,7 +20,8 @@ import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./
 import { ScanPanel } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
-import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, picksToLoads, useAmmoSlots, type SpecialPick } from "./ammo-ui";
+import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, ammoSlotsOf, picksToLoads, useAmmoSlots, type AmmoPicks } from "./ammo-ui";
+import { ForceCard, FleetGroupsPanel, SlotMeters, SlotsExplainer } from "./fleetforce";
 import { DockedFleet } from "./fleetdock";
 import { EventBrief } from "./universe";
 
@@ -103,10 +104,12 @@ export function FleetView({ game, planet, act, onPirates }: { game: GameState; p
           Defensas: {num(Object.values(planet.defenses).reduce((a, n) => a + n, 0))} (en Centro de defensa; disparan la munición del depósito).
         </div>
         <div className="small muted">
-          Un puesto de combate es una fragata o un escuadrón de {lim.squadron} cazas; los de apoyo, cargueros, recicladores y mineras (las sondas no cuentan) ·{" "}
-          {lim.attackMissions} {lim.attackMissions === 1 ? "ataque" : "ataques"} a la vez.
+          Cada flota tiene puestos militares, logísticos, de transporte y mineros por separado (un escuadrón de {lim.squadron} cazas ocupa un puesto militar; las sondas no
+          ocupan) · {lim.attackMissions} {lim.attackMissions === 1 ? "flota de combate" : "flotas de combate"} fuera a la vez.
         </div>
       </section>
+
+      <FleetGroupsPanel game={game} planet={planet} act={act} />
 
       <RearmPanel game={game} planet={planet} act={act} />
 
@@ -328,32 +331,86 @@ function FuelPicker({ info, pct, setPct, oneWay }: {
   );
 }
 
+/** Una flota que se prepara en el envío (puede haber varias). */
+interface Draft {
+  key: number;
+  name: string;
+  flagship: string;
+  groupId?: number;
+  sel: Record<string, string>;
+  officerId: number | null;
+  doctrine: Doctrine;
+  formation: string;
+  picks: AmmoPicks;
+  fuel: number | null;
+}
+
+/** Misiones en las que se pueden mandar varias flotas a la vez. */
+const MULTI: MissionKind[] = ["ataque", "escolta", "mineria"];
+
+/** Lo que sabes del objetivo: el escaneo de la sonda (nidos y flotas NPC espiadas). */
+function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnType<typeof scanAdvice>; at: number; title: string } | null {
+  if (target.type === "nido") {
+    const nest = game.nests.find((n) => n.id === target.nestId);
+    if (nest?.intel) return { advice: scanAdvice(nest.intel.ships, nest.intel.defenses), at: nest.intel.at, title: `Base enemiga · ${nest.name}` };
+  }
+  if (target.type === "suceso") {
+    const e = eventById(game, target.eventId);
+    if (e?.intel) return { advice: scanAdvice(e.intel.ships), at: e.intel.at, title: e.title };
+  }
+  return null;
+}
+
 export function MissionComposer(props: { game: GameState; planet: Planet; plan: Plan; act: Act; onClose: () => void }) {
   const { game, planet, plan, act } = props;
   const available: Record<string, number> = {};
   for (const [id, n] of Object.entries(planet.ships)) available[id] = (available[id] ?? 0) + n;
   for (const d of planet.damaged) available[d.id] = (available[d.id] ?? 0) + 1;
   const ids = Object.keys(available).filter((id) => missionAllows(plan.kind, id));
-  const [sel, setSel] = useState<Record<string, string>>(() => {
-    const lim = fleetLimits(planet);
-    const init: Record<string, string> = {};
-    for (const id of ids) init[id] = String(initialPick(plan.kind, id, available[id]!, lim.squadron * lim.military));
-    return init;
-  });
-  const ships: Record<string, number> = {};
-  for (const id of ids) ships[id] = Math.max(0, Math.min(available[id]!, Math.floor(Number(sel[id]) || 0)));
+  const multi = MULTI.includes(plan.kind);
   const freeOfficers = game.officers.filter((o) => o.planetId === planet.id && !officerBusy(game, o)).sort((a, b) => b.xp - a.xp);
   const combat = plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "despliegue" || plan.kind === "escolta";
   const fights = plan.kind === "ataque" || plan.kind === "escolta";
   const ev = plan.target.type === "suceso" ? eventById(game, plan.target.eventId) : undefined;
-  const [orders, setOrders] = useState<FleetOrders>(() => ({
-    officerId: plan.kind === "ataque" || plan.kind === "escolta" ? freeOfficers[0]?.id ?? null : null, doctrine: plan.kind === "escolta" ? "defensa" : "asalto", stance: "huir",
-    objective: plan.kind === "ataque" ? "saqueo" : undefined, formation: "linea_cerrada",
-  }));
-  // Munición especial: una elección por tipo de arma, que no se pierde al cambiar otra.
-  const [picks, setPicks] = useState<Record<string, SpecialPick>>({});
+  const groups = fleetGroupsOf(game, planet.id).filter((g) => !groupMission(game, g.id));
+
+  const newDraft = (i: number, from?: Record<string, number>): Draft => {
+    const lim = fleetLimits(planet);
+    const sel: Record<string, string> = {};
+    for (const id of ids) sel[id] = String(from ? Math.min(from[id] ?? 0, available[id]!) : initialPick(plan.kind, id, available[id]!, lim.squadron * lim.military));
+    return {
+      key: i, name: multi ? `${i + 1}ª Flota` : "", flagship: "", sel,
+      officerId: fights && i === 0 ? freeOfficers[0]?.id ?? null : null,
+      doctrine: plan.kind === "escolta" ? "defensa" : "asalto", formation: "linea_cerrada", picks: {}, fuel: null,
+    };
+  };
+  const [drafts, setDrafts] = useState<Draft[]>(() => [newDraft(0)]);
+  const [cur, setCur] = useState(0);
+  const [nextKey, setNextKey] = useState(1);
+  const [mode, setMode] = useState<"juntas" | "paralelo">("juntas");
+  const [shared, setShared] = useState<FleetOrders>(() => ({ stance: "huir", objective: plan.kind === "ataque" ? "saqueo" : undefined }));
+  const [saved, setSaved] = useState("");
+  const d = drafts[Math.min(cur, drafts.length - 1)]!;
+  const setD = (patch: Partial<Draft>) => setDrafts(drafts.map((x) => (x.key === d.key ? { ...x, ...patch } : x)));
+
+  // Naves libres para cada flota: las atracadas menos las que ya llevan las otras flotas del envío.
+  const shipsOf = (x: Draft, others: Draft[]): Record<string, number> => {
+    const out: Record<string, number> = {};
+    for (const id of ids) {
+      const taken = others.reduce((a, o) => a + Math.max(0, Math.floor(Number(o.sel[id]) || 0)), 0);
+      out[id] = Math.max(0, Math.min(available[id]! - taken, Math.floor(Number(x.sel[id]) || 0)));
+    }
+    return out;
+  };
+  const freeFor = (x: Draft) => {
+    const out: Record<string, number> = {};
+    for (const id of ids) out[id] = Math.max(0, available[id]! - drafts.filter((o) => o.key !== x.key).reduce((a, o) => a + Math.max(0, Math.floor(Number(o.sel[id]) || 0)), 0));
+    return out;
+  };
+  const myFree = freeFor(d);
+  const ships = shipsOf(d, drafts.filter((o) => o.key !== d.key));
   const ammoSlots = useAmmoSlots(ships);
-  const [fuelPct, setFuelPct] = useState<number | null>(null);
+
   const [cargo, setCargo] = useState<Record<keyof Resources, string>>({ ferrita: "0", silicio: "0", helio3: "0" });
   const cargoRes: Resources = { ferrita: Math.max(0, Number(cargo.ferrita) || 0), silicio: Math.max(0, Number(cargo.silicio) || 0), helio3: Math.max(0, Number(cargo.helio3) || 0) };
   const [goodsSel, setGoodsSel] = useState<Partial<Record<GoodId, string>>>({});
@@ -367,245 +424,424 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const buyOrders: Partial<Record<ItemId, number>> = {};
   for (const [it, n] of Object.entries(buy) as [ItemId, string][]) if (Number(n) > 0) buyOrders[it] = Math.floor(Number(n));
   const carries = carriesCargo(plan.kind);
-  const sendOrders: FleetOrders = {
-    ...orders,
-    officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? orders.officerId : null,
-    ammoLoads: picksToLoads(picks, ammoSlots, planet, ships),
-    cargo: carries ? cargoRes : undefined,
-    goods: carries ? goodsLoad : undefined,
-    trade: plan.kind === "comercio" ? { sellAll, buy: buyOrders } : undefined,
+
+  /** Órdenes y plan de una flota del envío. */
+  const planOf = (x: Draft, xs: Record<string, number>, slots: ReturnType<typeof useAmmoSlots>) => {
+    const flag = x.flagship && (xs[x.flagship] ?? 0) > 0 ? x.flagship : undefined;
+    const o: FleetOrders = {
+      ...shared,
+      officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? x.officerId : null,
+      doctrine: x.doctrine, formation: x.formation,
+      ammoLoads: picksToLoads(x.picks, slots, planet, xs),
+      cargo: carries && drafts.length === 1 ? cargoRes : undefined,
+      goods: carries && drafts.length === 1 ? goodsLoad : undefined,
+      trade: plan.kind === "comercio" ? { sellAll, buy: buyOrders } : undefined,
+      fleetName: multi ? x.name : undefined, flagship: flag, groupId: x.groupId,
+    };
+    const base = planMission(game, planet.id, plan.kind, plan.target, xs, o);
+    if (base.ok && x.fuel !== null) o.fuel = Math.min(base.value.tank, x.fuel);
+    const check = x.fuel === null ? base : planMission(game, planet.id, plan.kind, plan.target, xs, o);
+    return { orders: o, base, check };
   };
-  // Combustible: el plan sin cantidad dice lo que cabe y lo que hace falta.
-  const base = planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
-  const fuelInfo = base.ok ? base.value : null;
-  if (fuelInfo && fuelPct !== null) sendOrders.fuel = Math.min(fuelInfo.tank, fuelPct);
-  const check = fuelPct === null ? base : planMission(game, planet.id, plan.kind, plan.target, ships, sendOrders);
-  const pos = fleetPositions(planet, ships);
+  const mine = planOf(d, ships, ammoSlots);
+  const fuelInfo = mine.base.ok ? mine.base.value : null;
+  const check = mine.check;
+  const v = check.ok ? check.value : null;
+  // Las demás flotas del envío (para el botón y las pestañas).
+  const all = drafts.map((x) => {
+    if (x.key === d.key) return { x, ships, ...mine };
+    const xs = shipsOf(x, drafts.filter((o) => o.key !== x.key));
+    return { x, ships: xs, ...planOf(x, xs, slotsFor(xs)) };
+  });
   const lim = fleetLimits(planet, game.research);
+  const outNow = game.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planet.id).length;
+  const tooManyFleets = fights && outNow + drafts.length > lim.attackMissions;
+  const allOk = all.every((r) => r.check.ok) && !tooManyFleets;
+  const arrive = Math.max(...all.map((r) => (r.check.ok ? r.check.value.travelMs : 0)));
+
+  const intel = targetIntel(game, plan.target);
   const targetNest = plan.target.type === "nido" ? game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId) : undefined;
   const terrain = targetNest ? TERRAINS[targetNest.terrainId ?? "abierto"] : undefined;
   const escorts = Object.entries(ships).filter(([id, n]) => n > 0 && isWarship(id)).length;
   const homes = game.planets.filter((p) => p.id !== planet.id && canHostFleet(p));
   const canReturnElsewhere = homes.length > 0 && plan.kind !== "despliegue" && plan.kind !== "colonizacion" && plan.kind !== "puesto" && plan.kind !== "terraformacion";
-  const v = check.ok ? check.value : null;
+  const probes = available.sonda ?? 0;
+  const canProbe = (plan.kind === "ataque" || plan.kind === "escolta") && probes > 0 && (targetNest || plan.target.type === "suceso");
+  const flagOptions = Object.keys(ships).filter((id) => ships[id]! > 0 && slotRole(id));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [props.onClose]);
+
+  const addDraft = (g?: FleetGroup) => {
+    const x = newDraft(nextKey, g ? groupReady(game, g).ships : Object.fromEntries(ids.map((id) => [id, 0])));
+    if (g) Object.assign(x, { name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? x.doctrine, formation: g.formation ?? x.formation });
+    // Que no pida más de lo que queda libre.
+    const free: Record<string, number> = {};
+    for (const id of ids) free[id] = Math.max(0, available[id]! - drafts.reduce((a, o) => a + Math.max(0, Math.floor(Number(o.sel[id]) || 0)), 0));
+    for (const id of ids) x.sel[id] = String(Math.min(free[id]!, Number(x.sel[id]) || 0));
+    if (fights && !x.officerId) x.officerId = freeOfficers.find((o) => !drafts.some((y) => y.officerId === o.id))?.id ?? null;
+    setDrafts([...drafts, x]);
+    setNextKey(nextKey + 1);
+    setCur(drafts.length);
+  };
+  const loadGroupHere = (g: FleetGroup) => {
+    const ready = groupReady(game, g).ships;
+    const sel: Record<string, string> = {};
+    for (const id of ids) sel[id] = String(Math.min(myFree[id] ?? 0, ready[id] ?? 0));
+    setD({ sel, name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? d.doctrine, formation: g.formation ?? d.formation });
+  };
+
+  const send = () => {
+    if (drafts.length === 1) act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now, mine.orders));
+    else act((g, now) => sendFleets(g, planet.id, plan.kind, plan.target, all.map((r) => ({ ships: r.ships, orders: r.orders })), now, mode));
+    props.onClose();
+  };
+
   return (
     <div className="modal-scrim" onClick={props.onClose}>
-    <section className="modal composer" role="dialog" aria-modal="true" aria-label={MISSION_NAMES[plan.kind]} onClick={(e) => e.stopPropagation()}>
+    <section className="modal composer wide" role="dialog" aria-modal="true" aria-label={MISSION_NAMES[plan.kind]} onClick={(e) => e.stopPropagation()}>
       <div className="card-head composer-head">
         <div>
-          <div className="lbl">{MISSION_NAMES[plan.kind]}</div>
+          <div className="lbl">{MISSION_NAMES[plan.kind]}{drafts.length > 1 ? ` · ${drafts.length} flotas` : ""}</div>
           <h2 className="reph">{targetName(game, plan.target)}</h2>
         </div>
         <button className="btn ghost small" onClick={props.onClose}>Cerrar</button>
       </div>
-      {ids.length === 0 ? (
-        <div className="muted small">{NO_SHIPS[plan.kind]}</div>
-      ) : (
-        <ShipPicker ids={ids} available={available} sel={sel} setSel={setSel} />
-      )}
-      {(plan.kind === "ataque" || plan.kind === "escolta") && <TransportHint game={game} planet={planet} ids={ids} ships={ships} />}
-      {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
-      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "escolta") && (
-        <div className="small muted">Puestos de combate {pos.military}/{lim.military} · apoyo {pos.support}/{lim.support}</div>
-      )}
 
-      {plan.kind === "mineria" && (
-        <div className="orders">
-          <div className="field">
-            <span>Si aparecen piratas</span>
-            <div className="seg">
-              {(["huir", "combatir"] as MiningStance[]).map((s) => (
-                <button key={s} className={orders.stance === s ? "on" : ""} onClick={() => setOrders({ ...orders, stance: s })}>
-                  {s === "huir" ? "Huir a la base" : "Combatir"}
+      {multi && ids.length > 0 && (
+        <div className="cmp-fleets">
+          <div className="cmp-tabs" role="tablist">
+            {all.map((r, i) => {
+              const n = Object.values(r.ships).reduce((a, k) => a + k, 0);
+              return (
+                <button key={r.x.key} role="tab" aria-selected={r.x.key === d.key} className={`cmp-tab ${r.x.key === d.key ? "on" : ""} ${r.check.ok ? "ok" : "bad"}`} onClick={() => setCur(i)}>
+                  <span className="cmp-dot" aria-hidden />
+                  <b>{r.x.name || `Flota ${i + 1}`}</b>
+                  <span className="small muted">{num(n)} naves</span>
+                  {drafts.length > 1 && (
+                    <span className="cmp-x" role="button" aria-label="Quitar flota" onClick={(e) => {
+                      e.stopPropagation();
+                      setDrafts(drafts.filter((y) => y.key !== r.x.key));
+                      setCur(0);
+                    }}>×</span>
+                  )}
                 </button>
-              ))}
-            </div>
+              );
+            })}
+            <button className="cmp-tab add" onClick={() => addDraft()} disabled={fights && outNow + drafts.length >= lim.attackMissions} title={fights ? `Flotas de combate a la vez: ${lim.attackMissions} (Estado mayor sube el límite)` : undefined}>+ Otra flota</button>
+            {groups.length > 0 && (
+              <select className="sel cmp-load" value="" onChange={(e) => {
+                const g = groups.find((x) => String(x.id) === e.target.value);
+                if (!g) return;
+                const empty = Object.values(ships).every((n) => n === 0) || drafts.length === 1 && !d.groupId && d.name.endsWith("ª Flota");
+                if (empty) loadGroupHere(g);
+                else addDraft(g);
+              }} aria-label="Cargar una flota organizada">
+                <option value="">Cargar flota organizada…</option>
+                {groups.map((g) => <option key={g.id} value={g.id} disabled={drafts.some((x) => x.groupId === g.id)}>{g.name}{g.flagship ? ` · ★ ${shipName(g.flagship)}` : ""}</option>)}
+              </select>
+            )}
           </div>
-          <div className="small muted">
-            {orders.stance === "huir"
-              ? "Al detectar hostiles se corta la extracción y la flota vuelve sin combatir con la mena que lleve."
-              : "La flota se queda y pelea con su escolta. Si gana, sigue minando; si pierde, los piratas se llevan parte de la mena."}
-          </div>
-          {orders.stance === "combatir" && escorts === 0 && (
-            <div className="danger-note">
-              Sin escolta: las torretas de las mineras solo espantan cazas. Contra fragatas o naves de línea la posibilidad de perder las
-              mineras es muy alta.
+          {drafts.length > 1 && (
+            <div className="cmp-mode">
+              <div className="seg">
+                <button className={mode === "juntas" ? "on" : ""} onClick={() => setMode("juntas")}>Llegan juntas</button>
+                <button className={mode === "paralelo" ? "on" : ""} onClick={() => setMode("paralelo")}>Cada una a su ritmo</button>
+              </div>
+              <span className="small muted">
+                {mode === "juntas"
+                  ? plan.kind === "ataque" && plan.target.type === "nido"
+                    ? "Las rápidas aflojan para llegar a la vez y combaten en la misma batalla, cada una con su oficial, doctrina y munición."
+                    : "Las rápidas aflojan para llegar todas a la vez."
+                  : "Cada flota sale y llega a su velocidad: combaten por separado."}
+              </span>
             </div>
           )}
-          {v?.mining && (
-            <div className="small">
-              Extrae {num(v.mining.perHour)}/h · bodega de mena {num(v.mining.hold)} · llena en {duration(v.mining.fillMs)} · región de{" "}
-              {SECURITY_TEXT[v.mining.security]}: piratas en el {Math.round(v.mining.pirateChance * 100)} % de las salidas.
-              {Object.entries(ships).some(([id, n]) => n > 0 && isFreighter(id)) && " Los cargueros añaden bodega: la flota se queda más tiempo."}
-            </div>
-          )}
+          {tooManyFleets && <div className="danger-note small">Solo puedes tener {lim.attackMissions} {lim.attackMissions === 1 ? "flota" : "flotas"} de combate fuera a la vez ({outNow} ya fuera). Investiga Estado mayor para más.</div>}
         </div>
       )}
 
-      {fights && (
-        <div className="orders">
-          <label className="field">
-            <span>Oficial al mando</span>
-            <select className="sel" value={orders.officerId ?? ""} onChange={(e) => setOrders({ ...orders, officerId: e.target.value ? Number(e.target.value) : null })}>
-              <option value="">Sin oficial (nivel 0)</option>
-              {freeOfficers.map((o) => (
-                <option key={o.id} value={o.id}>{o.name} · {officerTitle(o)} {officerExp(o).level}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Doctrina</span>
-            <select className="sel" value={orders.doctrine} onChange={(e) => setOrders({ ...orders, doctrine: e.target.value as Doctrine })}>
-              {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((d) => (
-                <option key={d} value={d}>{DOCTRINE_TEXT[d].name}</option>
-              ))}
-            </select>
-          </label>
-          <div className="small muted">
-            {DOCTRINE_TEXT[orders.doctrine ?? "asalto"].text}
-            {orders.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
+      <div className="cmp-grid">
+        <div className="cmp-main">
+          {multi && (
+            <div className="cmp-ident">
+              <label className="field">
+                <span>Nombre de la flota</span>
+                <input value={d.name} maxLength={40} onChange={(e) => setD({ name: e.target.value })} />
+              </label>
+              <label className="field">
+                <span>Nave insignia</span>
+                <select className="sel" value={flagOptions.includes(d.flagship) ? d.flagship : ""} onChange={(e) => setD({ flagship: e.target.value })}>
+                  <option value="">Sin insignia</option>
+                  {flagOptions.map((id) => {
+                    const fb = flagshipBonus(id);
+                    return <option key={id} value={id}>{shipName(id)}{fb ? ` · +${fb.n} ${SLOT_ROLE_NAMES[fb.role].one}` : ""}</option>;
+                  })}
+                </select>
+              </label>
+            </div>
+          )}
+          <div className="cmp-sec">
+            <div className="lbl">Naves de {multi ? d.name || "la flota" : "la misión"}</div>
+            {ids.length === 0 ? (
+              <div className="muted small">{NO_SHIPS[plan.kind]}</div>
+            ) : (
+              <ShipPicker ids={ids} available={myFree} sel={d.sel} setSel={(sel) => setD({ sel })} />
+            )}
           </div>
+          {(plan.kind === "ataque" || plan.kind === "escolta") && <TransportHint game={game} planet={planet} ids={ids} ships={ships} />}
+          {multi && (
+            <div className="cmp-sec">
+              <div className="am-head">
+                <div className="lbl">Puestos de la flota</div>
+                {!d.groupId && Object.values(ships).some((n) => n > 0) && (
+                  <button className="btn ghost small" onClick={() => {
+                    let msg = "";
+                    act((g) => {
+                      const r = saveFleetGroup(g, { planetId: planet.id, name: d.name || "Flota", flagship: mine.orders.flagship, ships, doctrine: d.doctrine, formation: d.formation });
+                      msg = r.ok ? `Guardada como «${r.value.name}» en Flotas organizadas.` : r.reason;
+                      if (r.ok) setD({ groupId: r.value.id });
+                      return r;
+                    });
+                    setSaved(msg);
+                  }}>Guardar como flota organizada</button>
+                )}
+              </div>
+              <SlotMeters game={game} planet={planet} kind={plan.kind} ships={ships} flagship={mine.orders.flagship} />
+              {saved && <div className="small good">{saved}</div>}
+              <SlotsExplainer planet={planet} game={game} />
+            </div>
+          )}
+
+          {combat && v && v.ammoCapacity > 0 && (
+            <div className="cmp-sec">
+              <div className="am-head">
+                <div className="lbl">Munición básica a bordo</div>
+                <span className="small muted">caben {num(v.ammoCapacity)} cargas</span>
+              </div>
+              <BasicAmmoCards have={v.supply} cap={v.supplyCap} />
+              {ammoSlots.length > 0 && (
+                <>
+                  <div className="am-head">
+                    <div className="lbl">Munición especial del polvorín</div>
+                    <span className="small muted">mezcla varias por tipo de arma</span>
+                  </div>
+                  <SpecialAmmoPanel planet={planet} ships={ships} slots={ammoSlots} picks={d.picks} setPicks={(picks) => setD({ picks })} />
+                </>
+              )}
+              <div className="am-summary">
+                <span className="small muted">Llevan</span>
+                <span className="chip">munición básica a bordo</span>
+                {Object.entries(v.ammoLoads).map(([type, n]) => (
+                  <span key={type} className="chip am-chip"><AmmoIcon type={type} size={16} /> {num(n)} {AMMO_TYPES[type]?.name.toLowerCase()}</span>
+                ))}
+                <span className="small muted">Lo que no disparen vuelve con ellas.</span>
+              </div>
+              {v.supplyLow && (
+                <div className="warn">
+                  Van con poca munición: sin ella las armas disparan a medio gas.{" "}
+                  <button className="btn small" onClick={() => act((g) => rearmFleet(g, planet.id, 100))}>Repostar al 100 %</button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {carries && drafts.length === 1 && (
+            <CargoPanel
+              planet={planet} kind={plan.kind} ships={ships} damaged={planet.damaged.filter((x) => (ships[x.id] ?? 0) > 0)}
+              free={v?.free} cargo={cargo} setCargo={setCargo} goodsSel={goodsSel} setGoodsSel={setGoodsSel} load={loadVolumes(cargoRes, goodsLoad)}
+            />
+          )}
+
+          {plan.kind === "comercio" && (
+            <div className="orders">
+              <div className="field">
+                <span>Al llegar</span>
+                <div className="seg">
+                  <button className={sellAll ? "on" : ""} onClick={() => setSellAll(true)}>Vender la carga</button>
+                  <button className={!sellAll ? "on" : ""} onClick={() => setSellAll(false)}>Solo entregar contratos</button>
+                </div>
+              </div>
+              <div className="lbl">Comprar allí y traer (con tus créditos, hasta llenar la bodega)</div>
+              <div className="picker">
+                {ITEMS.map((it) => (
+                  <label key={it} className="pick">
+                    <span><ItemIcon item={it} /> {ITEM_NAMES[it]}</span>
+                    <input type="number" min={0} inputMode="numeric" placeholder="0" value={buy[it] ?? ""} onChange={(e) => setBuy({ ...buy, [it]: e.target.value })} />
+                  </label>
+                ))}
+              </div>
+              <div className="small muted">
+                Los contratos de entrega de este mercado se cumplen solos si llevas la mercancía. Fuera de los centros de Vanguardia hay
+                emboscadas piratas{escorts === 0 ? ": una escolta de dos naves de combate o más las reduce a la mitad." : "; tu escolta las reduce a la mitad."}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <aside className="cmp-side">
+          {(fights || plan.kind === "mineria") && (
+            <ForceCard ships={ships} enemy={intel?.advice} title={multi ? `Tus fuerzas · ${d.name || "flota"}` : "Tus fuerzas"} flagship={mine.orders.flagship} />
+          )}
+          {fights && drafts.length > 1 && (
+            <ForceCard ships={sumShips(all.map((r) => r.ships))} enemy={intel?.advice} title="Todas las flotas juntas" />
+          )}
+          {intel ? (
+            <ScanPanel advice={intel.advice} title={`${intel.title} · escaneo ${clock(intel.at)}`} />
+          ) : fights && (targetNest || ev) ? (
+            <div className="scan enemy-unknown">
+              <div className="lbl">Fuerzas enemigas</div>
+              <div className="small">Sin escaneo: no sabes qué te espera.</div>
+              {canProbe ? (
+                <button className="btn small" onClick={() => {
+                  const t: MissionTarget = targetNest ? { type: "nido", nestId: targetNest.id } : plan.target;
+                  act((g, now) => sendMission(g, planet.id, "espionaje", t, { sonda: 1 }, now));
+                }}>Mandar una sonda primero</button>
+              ) : <div className="small muted">Fabrica sondas (Astillero pequeño + Sensores 1) para espiar antes de atacar.</div>}
+            </div>
+          ) : null}
+          {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
+
+          {fights && (
+            <div className="orders">
+              <label className="field">
+                <span>Oficial al mando</span>
+                <select className="sel" value={d.officerId ?? ""} onChange={(e) => setD({ officerId: e.target.value ? Number(e.target.value) : null })}>
+                  <option value="">Sin oficial (nivel 0)</option>
+                  {freeOfficers.map((o) => (
+                    <option key={o.id} value={o.id} disabled={drafts.some((x) => x.key !== d.key && x.officerId === o.id)}>{o.name} · {officerTitle(o)} {officerExp(o).level}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Doctrina</span>
+                <select className="sel" value={d.doctrine} onChange={(e) => setD({ doctrine: e.target.value as Doctrine })}>
+                  {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((x) => (
+                    <option key={x} value={x}>{DOCTRINE_TEXT[x].name}</option>
+                  ))}
+                </select>
+              </label>
+              <div className="small muted">
+                {DOCTRINE_TEXT[d.doctrine].text}
+                {d.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
+              </div>
+            </div>
+          )}
           {plan.kind === "ataque" && plan.target.type !== "suceso" && (
-            <>
-              <div className="lbl">Objetivo</div>
+            <div className="cmp-sec">
+              <div className="lbl">Objetivo{drafts.length > 1 ? " (de todas)" : ""}</div>
               <div className="objectives">
                 {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido").map((o) => (
-                  <button key={o} className={`order-card ${orders.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setOrders({ ...orders, objective: o })}>
+                  <button key={o} className={`order-card ${shared.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setShared({ ...shared, objective: o })}>
                     <b>{OBJECTIVES[o].name}</b>
                     <span className="small">{OBJECTIVES[o].text}</span>
                   </button>
                 ))}
               </div>
-            </>
+            </div>
           )}
-          {targetNest?.intel && <ScanPanel advice={scanAdvice(targetNest.intel.ships, targetNest.intel.defenses)} title={`Escaneo de la sonda (${clock(targetNest.intel.at)})`} />}
-        </div>
-      )}
 
-      {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio" || plan.kind === "escolta") && (
-        <div className="orders">
-          <div className="lbl">Formación</div>
-          <FormationPicker game={game} value={orders.formation ?? "linea_cerrada"} onChange={(id) => setOrders({ ...orders, formation: id })} act={act} slots={slotsOf(Object.keys(ships).filter((id) => ships[id]! > 0))} />
-        </div>
-      )}
-
-      {combat && v && v.ammoCapacity > 0 && (
-        <div className="orders">
-          <div className="am-head">
-            <div className="lbl">Munición básica a bordo</div>
-            <span className="small muted">caben {num(v.ammoCapacity)} cargas</span>
-          </div>
-          <BasicAmmoCards have={v.supply} cap={v.supplyCap} />
-          {ammoSlots.length > 0 && (
-            <>
-              <div className="am-head">
-                <div className="lbl">Munición especial del polvorín</div>
-                <span className="small muted">una por tipo de arma</span>
+          {plan.kind === "mineria" && (
+            <div className="orders">
+              <div className="field">
+                <span>Si aparecen piratas</span>
+                <div className="seg">
+                  {(["huir", "combatir"] as MiningStance[]).map((x) => (
+                    <button key={x} className={shared.stance === x ? "on" : ""} onClick={() => setShared({ ...shared, stance: x })}>
+                      {x === "huir" ? "Huir a la base" : "Combatir"}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <SpecialAmmoPanel planet={planet} ships={ships} slots={ammoSlots} picks={picks} setPicks={setPicks} />
-            </>
-          )}
-          <div className="am-summary">
-            <span className="small muted">Llevan</span>
-            <span className="chip">munición básica a bordo</span>
-            {Object.entries(v.ammoLoads).map(([type, n]) => (
-              <span key={type} className="chip am-chip"><AmmoIcon type={type} size={16} /> {num(n)} {AMMO_TYPES[type]?.name.toLowerCase()}</span>
-            ))}
-            <span className="small muted">Lo que no disparen vuelve con ellas.</span>
-          </div>
-          {v.supplyLow && (
-            <div className="warn">
-              Van con poca munición: sin ella las armas disparan a medio gas.{" "}
-              <button className="btn small" onClick={() => act((g) => rearmFleet(g, planet.id, 100))}>Repostar al 100 %</button>
+              <div className="small muted">
+                {shared.stance === "huir"
+                  ? "Al detectar hostiles se corta la extracción y la flota vuelve sin combatir con la mena que lleve."
+                  : "La flota se queda y pelea con su escolta. Si gana, sigue minando; si pierde, los piratas se llevan parte de la mena."}
+              </div>
+              {shared.stance === "combatir" && escorts === 0 && (
+                <div className="danger-note">
+                  Sin escolta: las torretas de las mineras solo espantan cazas. Contra fragatas o naves de línea la posibilidad de perder las
+                  mineras es muy alta.
+                </div>
+              )}
+              {v?.mining && (
+                <div className="small">
+                  Extrae {num(v.mining.perHour)}/h · bodega de mena {num(v.mining.hold)} · llena en {duration(v.mining.fillMs)} · región de{" "}
+                  {SECURITY_TEXT[v.mining.security]}: piratas en el {Math.round(v.mining.pirateChance * 100)} % de las salidas.
+                  {Object.entries(ships).some(([id, n]) => n > 0 && isFreighter(id)) && " Los cargueros añaden bodega: la flota se queda más tiempo."}
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {carries && (
-        <CargoPanel
-          planet={planet} kind={plan.kind} ships={ships} damaged={planet.damaged.filter((d) => (ships[d.id] ?? 0) > 0)}
-          free={v?.free} cargo={cargo} setCargo={setCargo} goodsSel={goodsSel} setGoodsSel={setGoodsSel} load={loadVolumes(cargoRes, goodsLoad)}
-        />
-      )}
-
-      {plan.kind === "comercio" && (
-        <div className="orders">
-          <div className="field">
-            <span>Al llegar</span>
-            <div className="seg">
-              <button className={sellAll ? "on" : ""} onClick={() => setSellAll(true)}>Vender la carga</button>
-              <button className={!sellAll ? "on" : ""} onClick={() => setSellAll(false)}>Solo entregar contratos</button>
+          {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "comercio" || plan.kind === "escolta") && (
+            <div className="cmp-sec">
+              <div className="lbl">Formación</div>
+              <FormationPicker game={game} value={d.formation} onChange={(id) => setD({ formation: id })} act={act} slots={slotsOf(Object.keys(ships).filter((id) => ships[id]! > 0))} />
             </div>
-          </div>
-          <div className="lbl">Comprar allí y traer (con tus créditos, hasta llenar la bodega)</div>
-          <div className="picker">
-            {ITEMS.map((it) => (
-              <label key={it} className="pick">
-                <span><ItemIcon item={it} /> {ITEM_NAMES[it]}</span>
-                <input type="number" min={0} inputMode="numeric" placeholder="0" value={buy[it] ?? ""} onChange={(e) => setBuy({ ...buy, [it]: e.target.value })} />
-              </label>
-            ))}
-          </div>
-          <div className="small muted">
-            Los contratos de entrega de este mercado se cumplen solos si llevas la mercancía. Fuera de los centros de Vanguardia hay
-            emboscadas piratas{escorts === 0 ? ": una escolta de dos naves de combate o más las reduce a la mitad." : "; tu escolta las reduce a la mitad."}
-          </div>
-        </div>
-      )}
+          )}
 
-      {canReturnElsewhere && (
-        <label className="field">
-          <span>Al terminar, volver a</span>
-          <select className="sel" value={orders.returnTo ?? planet.id} onChange={(e) => setOrders({ ...orders, returnTo: e.target.value === planet.id ? undefined : e.target.value })}>
-            <option value={planet.id}>{planet.name} (salida)</option>
-            {homes.map((p) => (
-              <option key={p.id} value={p.id}>{p.name} {coords(p.coords)}</option>
-            ))}
-          </select>
-        </label>
-      )}
+          {canReturnElsewhere && (
+            <label className="field">
+              <span>Al terminar, volver a</span>
+              <select className="sel" value={shared.returnTo ?? planet.id} onChange={(e) => setShared({ ...shared, returnTo: e.target.value === planet.id ? undefined : e.target.value })}>
+                <option value={planet.id}>{planet.name} (salida)</option>
+                {homes.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} {coords(p.coords)}</option>
+                ))}
+              </select>
+            </label>
+          )}
 
-      {fuelInfo && fuelInfo.tank > 0 && (
-        <FuelPicker info={fuelInfo} pct={fuelPct} setPct={setFuelPct} oneWay={plan.kind === "despliegue" || plan.kind === "colonizacion" || plan.kind === "puesto"} />
-      )}
+          {fuelInfo && fuelInfo.tank > 0 && (
+            <FuelPicker info={fuelInfo} pct={d.fuel} setPct={(fuel) => setD({ fuel })} oneWay={plan.kind === "despliegue" || plan.kind === "colonizacion" || plan.kind === "puesto"} />
+          )}
 
-      {v ? (
-        <div className="small">
-          Llega en {duration(v.travelMs)}
-          {plan.kind === "colonizacion" || plan.kind === "puesto"
-            ? " · la colonizadora se queda allí"
-            : plan.kind === "terraformacion"
-              ? " · se queda en órbita hasta llegar a 100"
-              : plan.kind === "despliegue"
-                ? " · las naves se quedan allí"
-                : plan.kind === "mineria"
-                  ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
-                  : ` · vuelve en ${duration(v.travelMs + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
-          {" "}· hélix <ItemAmt item="helix" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
-          {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
-        </div>
-      ) : (
-        <div className="small why">{check.ok ? "" : check.reason}</div>
-      )}
-      <button
-        className={`btn ${check.ok ? "pri" : ""}`}
-        disabled={!check.ok}
-        onClick={() => {
-          act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now, sendOrders));
-          props.onClose();
-        }}
-      >
-        Enviar flota
-      </button>
+          <div className="cmp-send">
+            {v ? (
+              <div className="small">
+                Llega en {duration(drafts.length > 1 && mode === "juntas" ? arrive : v.travelMs)}
+                {plan.kind === "colonizacion" || plan.kind === "puesto"
+                  ? " · la colonizadora se queda allí"
+                  : plan.kind === "terraformacion"
+                    ? " · se queda en órbita hasta llegar a 100"
+                    : plan.kind === "despliegue"
+                      ? " · las naves se quedan allí"
+                      : plan.kind === "mineria"
+                        ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
+                        : ` · vuelve en ${duration((drafts.length > 1 && mode === "juntas" ? arrive : v.travelMs) + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
+                {" "}· hélix <ItemAmt item="helix" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
+                {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
+              </div>
+            ) : (
+              <div className="small why">{check.ok ? "" : check.reason}</div>
+            )}
+            {drafts.length > 1 && all.some((r) => !r.check.ok && r.x.key !== d.key) && (
+              <div className="small why">{all.filter((r) => !r.check.ok && r.x.key !== d.key).map((r) => `${r.x.name}: ${r.check.ok ? "" : r.check.reason}`).join(" · ")}</div>
+            )}
+            <button className={`btn ${allOk ? "pri" : ""}`} disabled={!allOk} onClick={send}>
+              {drafts.length > 1 ? `Enviar ${drafts.length} flotas${mode === "juntas" ? " juntas" : ""}` : "Enviar flota"}
+            </button>
+          </div>
+        </aside>
+      </div>
     </section>
     </div>
   );
+}
+
+/** Suma de las naves de varias flotas. */
+function sumShips(list: Record<string, number>[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of list) for (const [id, n] of Object.entries(s)) out[id] = (out[id] ?? 0) + n;
+  return out;
+}
+
+/** Huecos de munición de una flota que no es la que se edita (sin hook). */
+function slotsFor(ships: Record<string, number>) {
+  return ammoSlotsOf(ships);
 }
 
 /**
@@ -894,6 +1130,14 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
           {r.formations && (r.formations.atacante || r.formations.defensor) && (
             <div className="small muted">
               Formaciones: {r.playerSide === "atacante" ? "tú" : "ellos"} {r.formations.atacante ?? "sin formación"} · {r.playerSide === "atacante" ? "ellos" : "tú"} {r.formations.defensor ?? "solo defensas"}
+            </div>
+          )}
+          {r.fleetNames && r.fleetNames.length > 1 && (
+            <div className="joint-note small">⚔ Ataque conjunto: {r.fleetNames.join(", ")} combatieron juntas en la misma batalla.</div>
+          )}
+          {me?.fleetUsed && me.fleetUsed.some((f) => Object.keys(f.byType ?? {}).length > 1) && (
+            <div className="small muted">
+              Munición mezclada: {me.fleetUsed.flatMap((f) => Object.entries(f.byType ?? {})).map(([t, n]) => `${num(n)} cargas de ${AMMO_TYPES[t]?.name.toLowerCase() ?? t}`).join(", ")}. Cada arma eligió la que más daño hacía a su blanco.
             </div>
           )}
           <BattleViewer report={r} />

@@ -19,6 +19,8 @@ import { ScanPanel } from "./defense";
 import { SECURITY_TEXT } from "./galaxy";
 import { BattleViewer } from "./battleviewer";
 import { unitName } from "./army";
+import { FleetModal } from "./fleetmodal";
+import { openable } from "./movements";
 
 export interface UniverseNav {
   toGalaxy: (c: { galaxy: number; system: number }) => void;
@@ -778,7 +780,8 @@ export function WorldsView({ game, planet, nav }: { game: GameState; planet: Pla
 /* ═══════════════════════════ Tráfico (Movimientos) ═══════════════════════════ */
 
 /** Flotas NPC moviéndose cerca de tus planetas (para Movimientos). */
-export function NpcTraffic({ game }: { game: GameState }) {
+export function NpcTraffic({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+  const [open, setOpen] = useState<number | null>(null);
   const moving = (game.world?.events ?? [])
     .filter((e) => !e.done && e.from && e.departAt != null && e.arriveAt != null && e.departAt <= game.now && gapToEmpire(game, e.coords) <= 30)
     .sort((a, b) => a.arriveAt! - b.arriveAt!)
@@ -786,12 +789,13 @@ export function NpcTraffic({ game }: { game: GameState }) {
   if (moving.length === 0) return null;
   return (
     <div className="panel moves big">
-      <div className="lbl">Tráfico de la zona</div>
+      <div className="lbl">Tráfico de la zona <span className="muted small">· pulsa una flota para ver su ficha o espiarla</span></div>
+      {open != null && <FleetModal game={game} planet={planet} act={act} at={{ type: "npc", id: open }} onClose={() => setOpen(null)} />}
       {moving.map((e) => {
         const def = WORLD_EVENTS[e.kind];
         const pos = Math.max(0, Math.min(1, (game.now - e.departAt!) / Math.max(1, e.arriveAt! - e.departAt!)));
         return (
-          <div key={e.id} className={`move npc s-${def.side}`}>
+          <div key={e.id} className={`move npc s-${def.side} clickable`} {...openable(() => setOpen(e.id))}>
             <div className="qline">
               <span className="mv-title"><span className={`mv-ico npc s-${def.side}`}>{EV_ICON[e.kind]}</span>{e.title}</span>
               <span className="mono">{duration(e.arriveAt! - game.now)}</span>
@@ -804,7 +808,10 @@ export function NpcTraffic({ game }: { game: GameState }) {
               </div>
               <span className="uv-route-end">{e.placeName.replace(/\s*\[.*\]$/, "")}</span>
             </div>
-            <div className="small muted">{def.side === "enemiga" ? "Hostil" : def.side === "amiga" ? "Amiga" : "Neutral"} · {Object.values(e.ships ?? {}).reduce((a, n) => a + n, 0)} naves</div>
+            <div className="small muted">
+              {def.side === "enemiga" ? "Hostil" : def.side === "amiga" ? "Amiga" : "Neutral"} · {Object.values(e.ships ?? {}).reduce((a, n) => a + n, 0)} naves
+              {def.side !== "amiga" && (e.intel ? ` · espiada ${clock(e.intel.at)}` : " · sin escanear")}
+            </div>
           </div>
         );
       })}

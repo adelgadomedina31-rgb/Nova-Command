@@ -242,3 +242,105 @@ export function unitProfile(id: string): UnitProfile {
 }
 
 const EVASION_UI: Partial<Record<ShipTag, number>> = { caza: 0.6, ligera: 0.4, apoyo: 0.25, media: 0.22, grande: 0.1, capital: 0.04, defensa: 0 };
+
+// ───────────────────────────── Tus fuerzas frente a las suyas ─────────────────────────────
+
+export type ForceVerdict = "aplastante" | "favorable" | "igualada" | "arriesgada" | "desfavorable";
+
+export interface FleetBrief {
+  /** El mismo desglose que el escaneo enemigo (cascos, fuego por alcance y por familia, puntos). */
+  scan: ScanAdvice;
+  /** Daño útil por ronda contra cada tipo de blanco (relativo al mejor = 1). */
+  vs: Record<TargetCol, number>;
+  /** Contra qué rinde más (frases cortas). */
+  goodVs: string[];
+  /** Fuego por tipo de daño (fracción 0..1). */
+  damageMix: Partial<Record<DamageType, number>>;
+  /** Fracción de su fuego con armas S (antiaéreas). */
+  antiFighter: number;
+  /** Frente a un enemigo escaneado: relación de fuerza, veredicto y cómo encaja. */
+  ratio?: number;
+  verdict?: ForceVerdict;
+  /** Lo que juega a favor y en contra frente a ese enemigo. */
+  pros: string[];
+  cons: string[];
+}
+
+export const VERDICT_TEXT: Record<ForceVerdict, string> = {
+  aplastante: "Aplastante: disparas primero y casi no pierdes naves",
+  favorable: "Favorable: deberías ganar con pocas pérdidas",
+  igualada: "Igualada: puedes ganar, pero perderás naves",
+  arriesgada: "Arriesgada: lo más probable es perder buena parte de la flota",
+  desfavorable: "Desfavorable: te faltan fuerzas",
+};
+
+/** Resumen de una flota propia, y cómo encaja contra un enemigo escaneado (si se da). */
+export function fleetBrief(ships: Record<string, number>, enemy?: ScanAdvice): FleetBrief {
+  const scan = scanAdvice(ships);
+  const cols: TargetCol[] = ["caza", "S", "M", "L", "XL"];
+  const raw = { caza: 0, S: 0, M: 0, L: 0, XL: 0 } as Record<TargetCol, number>;
+  const byType: Partial<Record<DamageType, number>> = {};
+  let s = 0;
+  let total = 0;
+  for (const [id, n] of Object.entries(ships)) {
+    const c = SHIP_CLASSES[id];
+    if (!c || n <= 0 || c.weapons.length === 0) continue;
+    const prof = unitProfile(id);
+    for (const col of cols) raw[col] += prof.vs[col] * prof.perRound * n;
+    for (const w of prof.weapons) {
+      if (w.round1Only) continue;
+      const d = w.perRound * n;
+      total += d;
+      byType[w.type] = (byType[w.type] ?? 0) + d;
+      if (w.size === "S") s += d;
+    }
+  }
+  const top = Math.max(...cols.map((c) => raw[c]));
+  const vs = {} as Record<TargetCol, number>;
+  for (const col of cols) vs[col] = top > 0 ? raw[col] / top : 0;
+  const goodVs = top > 0 ? cols.filter((c) => vs[c] >= 0.75).map((c) => TARGET_NAMES[c]) : [];
+  const damageMix: Partial<Record<DamageType, number>> = {};
+  for (const [k, v] of Object.entries(byType) as [DamageType, number][]) damageMix[k] = total > 0 ? v / total : 0;
+  const antiFighter = total > 0 ? s / total : 0;
+  const pros: string[] = [];
+  const cons: string[] = [];
+  if (!enemy) return { scan, vs, goodVs, damageMix, antiFighter, pros, cons };
+
+  const ratio = enemy.points > 0 ? scan.points / enemy.points : scan.points > 0 ? Infinity : 0;
+  const verdict: ForceVerdict = ratio >= 3 ? "aplastante" : ratio >= 1.5 ? "favorable" : ratio >= 1 ? "igualada" : ratio >= 0.6 ? "arriesgada" : "desfavorable";
+  if (Number.isFinite(ratio)) {
+    if (ratio >= 3) pros.push(`Llevas ${ratio.toFixed(1).replace(".", ",")} veces su fuerza: disparas tú primero en cada ronda.`);
+    else if (ratio >= 1.5) pros.push(`Llevas ${ratio.toFixed(1).replace(".", ",")} veces su fuerza. Con 3 veces dispararías tú primero.`);
+    else cons.push(`Solo llevas ${Math.round(ratio * 100)} % de su fuerza (${Math.round(scan.points)} contra ${Math.round(enemy.points)} puntos de tamaño).`);
+  }
+  const ships0 = enemy.hulls.caza + enemy.hulls.S + enemy.hulls.M + enemy.hulls.L + enemy.hulls.XL;
+  if (ships0 > 0 && enemy.hulls.caza / ships0 >= 0.4) {
+    if (antiFighter >= 0.3 || vs.caza >= 0.75) pros.push(`Contra sus ${enemy.hulls.caza} cazas: el ${Math.round(antiFighter * 100)} % de tu fuego son armas S, que los siguen bien.`);
+    else cons.push(`Sus ${enemy.hulls.caza} cazas esquivan tus armas pesadas: solo el ${Math.round(antiFighter * 100)} % de tu fuego son armas S. Añade fragatas, cazas o cañones rotativos.`);
+  }
+  if (enemy.hulls.L + enemy.hulls.XL > 0) {
+    if (vs.L >= 0.75 || vs.XL >= 0.75) pros.push("Tienes artillería para sus naves de línea y capitales.");
+    else cons.push(`Te falta pegada contra sus ${enemy.hulls.L + enemy.hulls.XL} naves grandes: lleva riel, torpedos o armas L.`);
+  }
+  if (enemy.shield && enemy.shield.type !== "deflector") {
+    const share = damageMix[enemy.shield.weakTo] ?? 0;
+    if (share >= 0.3) pros.push(`El ${Math.round(share * 100)} % de tu fuego es del tipo que peor aguantan sus escudos.`);
+    else cons.push("Poco de tu fuego es del tipo que peor aguantan sus escudos: la munición perforante ayuda.");
+  }
+  const myTotal = scan.fireByRange.largo + scan.fireByRange.medio + scan.fireByRange.corto;
+  const theirTotal = enemy.fireByRange.largo + enemy.fireByRange.medio + enemy.fireByRange.corto;
+  if (myTotal > 0 && theirTotal > 0) {
+    const myLong = scan.fireByRange.largo / myTotal;
+    const theirLong = enemy.fireByRange.largo / theirTotal;
+    if (myLong >= 0.25 && enemy.fireByRange.corto / theirTotal >= 0.5) pros.push("Tu fuego de largo alcance les pega durante la aproximación, antes de que lleguen.");
+    if (theirLong >= 0.4 && myLong < 0.15) cons.push("Su fuego de largo alcance te castiga en la aproximación y tú no respondes de lejos.");
+  }
+  const missiles = (enemy.fireByFamily.misil ?? 0) + (enemy.fireByFamily.torpedo ?? 0);
+  if (theirTotal > 0 && missiles / theirTotal >= 0.3) {
+    const pd = Object.keys(ships).some((id) => SHIP_CLASSES[id]?.weapons.some((w) => isPointDefense(w)));
+    if (pd) pros.push("Tu defensa de punto derribará parte de sus misiles.");
+    else cons.push("Mucho misil enemigo y nada de defensa de punto en tu flota (cañones rotativos o láseres S).");
+  }
+  if (enemy.defenses.mines > 0) cons.push(`Su campo de minas (${enemy.defenses.mines}) golpea a lo primero que llega.`);
+  return { scan, vs, goodVs, damageMix, antiFighter, ratio, verdict, pros, cons };
+}

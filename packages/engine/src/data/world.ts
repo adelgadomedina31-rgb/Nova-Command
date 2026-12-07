@@ -98,6 +98,8 @@ export interface WorldEvent {
   stage: number;
   /** Naves NPC del suceso (convoy, mineros, bloqueo, élite) y los dos bandos de una batalla. */
   ships?: Record<string, number>;
+  /** Lo que vio tu última sonda (si mandaste una). */
+  intel?: { at: number; ships: Record<string, number> };
   pilots?: number;
   commander?: number;
   sides?: [NpcSide, NpcSide];

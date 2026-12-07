@@ -3,14 +3,15 @@
  * dónde va, con un icono que avanza con el reloj. Al llegar muestra lo que
  * hace allí: combate, extracción, terraformación o comercio.
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
-  MISSION_NAMES, SHIP_CLASSES, incomingRaids, minedSoFar, recallMission, targetName,
+  MISSION_NAMES, SHIP_CLASSES, incomingRaids, minedSoFar, missionFleetName, recallMission, targetName,
   type BattleReport, type GameState, type Mission, type MissionKind, type Planet,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { duration, num } from "./format";
 import { Amts, GoodsLine } from "./res";
+import { FleetModal, type FleetRef } from "./fleetmodal";
 
 /** Cuánto dura (ms reales) el destello de una batalla recién terminada. */
 const AFTERGLOW = 90_000;
@@ -118,7 +119,14 @@ function Track(props: {
 
 const OUTCOME_TEXT: Record<string, string> = { victoria: "Victoria", derrota: "Derrota", empate: "Empate", informe: "" };
 
+/** Props para que una tarjeta de movimiento abra su ficha al pulsarla. */
+export const openable = (open: () => void) => ({
+  role: "button" as const, tabIndex: 0, onClick: open,
+  onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } },
+});
+
 export function Movements({ game, planet, act, all }: { game: GameState; planet: Planet; act: Act; all?: boolean }) {
+  const [open, setOpen] = useState<FleetRef | null>(null);
   const raids = all ? game.planets.flatMap((p) => incomingRaids(game, p.id)) : incomingRaids(game, planet.id);
   const missions = all ? game.missions : game.missions.filter((m) => m.planetId === planet.id || m.returnTo === planet.id);
   const name = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
@@ -131,13 +139,14 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
     ) : null;
   return (
     <div className={`panel moves ${all ? "big" : ""}`}>
-      <div className="lbl">Movimientos{all ? " del imperio" : ""}</div>
+      <div className="lbl">Movimientos{all ? " del imperio" : ""} <span className="muted small">· pulsa una flota para ver su ficha</span></div>
+      {open && <FleetModal game={game} planet={planet} act={act} at={open} onClose={() => setOpen(null)} />}
       {raids.map((r) => {
         const nest = game.nests.find((n) => n.id === r.nestId);
         const pos = clamp((game.now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
         const soon = r.arriveAt - game.now < 60_000;
         return (
-          <div key={`r${r.id}`} className="move raid">
+          <div key={`r${r.id}`} className="move raid clickable" {...openable(() => setOpen({ type: "raid", id: r.id }))}>
             <div className="qline">
               <span>⚠ Incursión de {nest?.name}{all ? ` → ${name(r.planetId)}` : ""}</span>
               <span className="mono">{duration(r.arriveAt - game.now)}</span>
@@ -175,9 +184,9 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
                   : "En órbita, terraformando";
         const target = targetName(game, m.target);
         return (
-          <div key={m.id} className={`move ${KIND_CLASS[m.kind]}`}>
+          <div key={m.id} className={`move ${KIND_CLASS[m.kind]} clickable`} {...openable(() => setOpen({ type: "mision", id: m.id }))}>
             <div className="qline">
-              <span className="mv-title"><span className={`mv-ico ${KIND_CLASS[m.kind]}`}>{KIND_ICON[m.kind]}</span>{MISSION_NAMES[m.kind]} · {target}</span>
+              <span className="mv-title"><span className={`mv-ico ${KIND_CLASS[m.kind]}`}>{KIND_ICON[m.kind]}</span>{MISSION_NAMES[m.kind]} · {target}{(m.fleetName || m.jointId != null) && <span className="mv-fleet"> · {missionFleetName(game, m)}{m.jointId != null ? " ⚔" : ""}</span>}</span>
               <span className="mono">{Number.isFinite(at) ? `${m.mining && m.phase === "orbita" ? "llena en " : ""}${duration(at - game.now)}` : "—"}</span>
             </div>
             <Track
@@ -201,7 +210,7 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
               </>
             )}
             {m.phase !== "vuelta" && (
-              <button className="btn ghost small" onClick={() => act((g, now) => recallMission(g, m.id, now))}>
+              <button className="btn ghost small" onClick={(e) => { e.stopPropagation(); act((g, now) => recallMission(g, m.id, now)); }} onKeyDown={(e) => e.stopPropagation()}>
                 {m.kind === "mineria" && m.phase === "orbita" ? "Cortar la extracción y volver" : "Hacer volver"}
               </button>
             )}

@@ -1,0 +1,343 @@
+/**
+ * Tus fuerzas: la tarjeta de la flota que envías (como la del escaneo
+ * enemigo), los puestos por tipo explicados, y las flotas organizadas con
+ * nombre y nave insignia.
+ */
+import { useState } from "react";
+import {
+  FAMILIES, FLAGSHIP_BONUS, SHIP_CLASSES, SLOT_PROFILES, SLOT_ROLES, SLOT_ROLE_NAMES, VERDICT_TEXT, deleteFleetGroup, fleetBrief, fleetGroupsOf, fleetLimits,
+  fleetPositions, flagshipBonus, groupMission, groupReady, hullClassOf, missionProfile, missionSlots, saveFleetGroup, slotRole,
+  MISSION_NAMES, targetName,
+  type Doctrine, type FleetGroup, type GameState, type MissionKind, type Planet, type ScanAdvice, type SlotRole, type WeaponFamily,
+} from "@nova/engine";
+import type { Act } from "./common";
+import { duration, num } from "./format";
+import { HullChip } from "./production";
+import { UnitIcon, unitIcon } from "./res";
+import { unitName } from "./army";
+import { FAMILY_COLOR } from "./ammo-ui";
+import { DOCTRINE_TEXT } from "./military";
+import { FormationPicker, slotsOf } from "./formations";
+
+const ROLE_ICON: Record<SlotRole, string> = { militar: "⚔", logistico: "⛽", transporte: "📦", minero: "⛏" };
+
+/** Qué son los puestos, en una frase que se entiende sin haber leído nada. */
+export function SlotsExplainer({ planet, game }: { planet: Planet; game: GameState }) {
+  const lim = fleetLimits(planet, game.research);
+  return (
+    <details className="slot-help">
+      <summary>¿Qué son los puestos?</summary>
+      <p className="small">
+        Los <b>puestos</b> son cuántas naves puede llevar <b>una flota</b>: hasta donde llega su mando. Hay cuatro tipos, cada uno con su cupo, así que las naves
+        de apoyo no quitan sitio a las de combate:
+      </p>
+      <ul className="small">
+        {SLOT_ROLES.map((r) => <li key={r}><b>{ROLE_ICON[r]} {SLOT_ROLE_NAMES[r].name}:</b> {SLOT_ROLE_NAMES[r].text}</li>)}
+        <li><b>Sondas:</b> no ocupan puesto.</li>
+      </ul>
+      <p className="small">
+        Un escuadrón de hasta {lim.squadron} cazas ocupa un solo puesto militar. El reparto cambia con la misión.{" "}
+        <b>{SLOT_PROFILES.combate.name}</b>: {SLOT_PROFILES.combate.text} <b>{SLOT_PROFILES.extraccion.name}</b>: {SLOT_PROFILES.extraccion.text} Desplegar, transportar o
+        explorar no tienen límite. La <b>nave insignia</b> suma puestos de su tipo (casco M +{FLAGSHIP_BONUS.M}, L +{FLAGSHIP_BONUS.L}, XL +{FLAGSHIP_BONUS.XL}; las
+        mineras, el doble). Suben con los astilleros y con Mando de escuadras, Intendencia y Coordinación minera; Estado mayor deja tener más flotas de combate fuera a la vez
+        (ahora {lim.attackMissions}).
+      </p>
+    </details>
+  );
+}
+
+/** Puestos de una flota en una misión: barras por tipo, lo usado y el cupo. */
+export function SlotMeters({ game, planet, kind, ships, flagship, compact }: {
+  game: GameState; planet: Planet; kind: MissionKind; ships: Record<string, number>; flagship?: string; compact?: boolean;
+}) {
+  const slots = missionSlots(planet, game.research, kind, flagship);
+  const used = fleetPositions(planet, ships).roles;
+  const prof = missionProfile(kind);
+  const fb = flagshipBonus(flagship);
+  if (!slots) {
+    return <div className="slot-free small muted">Sin límite de puestos en {MISSION_NAMES[kind].toLowerCase()}: solo cuentan en ataques, escoltas y minería.</div>;
+  }
+  return (
+    <div className={`slots ${compact ? "compact" : ""}`}>
+      {!compact && prof && <div className="slots-prof small"><b>{SLOT_PROFILES[prof].name}</b> · {SLOT_PROFILES[prof].text}</div>}
+      <div className="slots-grid">
+        {SLOT_ROLES.map((r) => {
+          const cap = slots[r];
+          const n = used[r];
+          const over = n > cap;
+          const off = cap === 0;
+          return (
+            <div key={r} className={`slot r-${r} ${over ? "over" : ""} ${off ? "off" : ""}`} title={SLOT_ROLE_NAMES[r].text}>
+              <div className="slot-top">
+                <span className="slot-ico" aria-hidden>{ROLE_ICON[r]}</span>
+                <span className="slot-name">{SLOT_ROLE_NAMES[r].name}</span>
+                <span className="slot-n mono">{off ? (n > 0 ? `${n} / 0` : "—") : `${num(n)} / ${num(cap)}`}</span>
+              </div>
+              <div className="slot-bar"><span style={{ width: `${off ? 0 : Math.min(100, (100 * n) / Math.max(1, cap))}%` }} /></div>
+              {fb && fb.role === r && !off && <span className="slot-flag small">insignia +{fb.n}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Semáforo de la relación de fuerzas. */
+function Semaphore({ verdict }: { verdict: keyof typeof VERDICT_TEXT }) {
+  const lit = verdict === "aplastante" || verdict === "favorable" ? "g" : verdict === "igualada" ? "a" : "r";
+  return (
+    <span className="sema" aria-label={VERDICT_TEXT[verdict]}>
+      <i className={`l r ${lit === "r" ? "on" : ""}`} />
+      <i className={`l a ${lit === "a" ? "on" : ""}`} />
+      <i className={`l g ${lit === "g" ? "on" : ""}`} />
+    </span>
+  );
+}
+
+/** Fuego por familia de armas: una barra de colores con su reparto. */
+export function FamilyBar({ fire }: { fire: Partial<Record<WeaponFamily, number>> }) {
+  const rows = (Object.entries(fire) as [WeaponFamily, number][]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((a, [, v]) => a + v, 0);
+  if (total <= 0) return null;
+  return (
+    <div className="fam-bar-wrap">
+      <div className="fam-bar">
+        {rows.map(([f, v]) => (
+          <span key={f} style={{ width: `${(100 * v) / total}%`, background: FAMILY_COLOR[f] ?? "#8d9bb8" }} title={`${FAMILIES[f].name}: ${Math.round((100 * v) / total)} %`} />
+        ))}
+      </div>
+      <div className="fam-legend small">
+        {rows.slice(0, 4).map(([f, v]) => (
+          <span key={f}><i style={{ background: FAMILY_COLOR[f] ?? "#8d9bb8" }} />{FAMILIES[f].name} {Math.round((100 * v) / total)} %</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * La tarjeta de tus fuerzas, con el mismo detalle que el escaneo del enemigo:
+ * cascos, fuego por alcance y por familia, contra qué rinde y, si hay escaneo,
+ * el semáforo de fuerza y lo que juega a favor y en contra.
+ */
+export function ForceCard({ ships, enemy, title, flagship, name }: { ships: Record<string, number>; enemy?: ScanAdvice; title?: string; flagship?: string; name?: string }) {
+  const b = fleetBrief(ships, enemy);
+  const a = b.scan;
+  const fire = a.fireByRange;
+  const total = fire.largo + fire.medio + fire.corto;
+  const count = Object.values(ships).reduce((x, n) => x + n, 0);
+  const support = Object.entries(ships).filter(([id, n]) => n > 0 && slotRole(id) && slotRole(id) !== "militar").reduce((x, [, n]) => x + n, 0);
+  if (count === 0) return <div className="scan mine empty"><div className="lbl">{title ?? "Tus fuerzas"}</div><div className="small muted">Elige naves para ver su fuerza.</div></div>;
+  return (
+    <div className="scan mine">
+      <div className="mine-head">
+        <div>
+          <div className="lbl">{title ?? "Tus fuerzas"}</div>
+          {name && <div className="mine-name">{name}</div>}
+        </div>
+        {flagship && <span className="flag-chip" title="Nave insignia"><span aria-hidden>★</span>{unitIcon(flagship) && <UnitIcon id={flagship} size={18} />}{unitName(flagship)}</span>}
+      </div>
+      <div className="scan-grid">
+        {(["caza", "S", "M", "L", "XL"] as const).map((k) => (
+          <div key={k} className={`scan-cell ${a.hulls[k] > 0 ? "on" : ""}`}>
+            <span className="scan-n">{a.hulls[k]}</span>
+            <span className="small muted">{k === "caza" ? "cazas" : `clase ${k}`}</span>
+          </div>
+        ))}
+        <div className={`scan-cell sup ${support > 0 ? "on" : ""}`}>
+          <span className="scan-n">{support}</span>
+          <span className="small muted">apoyo</span>
+        </div>
+      </div>
+      {total > 0 && (
+        <div className="range-bar" title="Tu fuego por alcance">
+          <span className="r-largo" style={{ width: `${(100 * fire.largo) / total}%` }}>largo</span>
+          <span className="r-medio" style={{ width: `${(100 * fire.medio) / total}%` }}>medio</span>
+          <span className="r-corto" style={{ width: `${(100 * fire.corto) / total}%` }}>corto</span>
+        </div>
+      )}
+      <FamilyBar fire={a.fireByFamily} />
+      <div className="mine-stats">
+        <span><b className="mono">{Math.round(a.points)}</b> <span className="small muted">puntos de tamaño</span></span>
+        <span><b className="mono">{Math.round(b.antiFighter * 100)} %</b> <span className="small muted">antiaéreo (armas S)</span></span>
+        {b.goodVs.length > 0 && <span className="small">Rinde contra <b>{b.goodVs.join(", ")}</b></span>}
+      </div>
+      {enemy && b.verdict && (
+        <div className={`verdict v-${b.verdict}`}>
+          <Semaphore verdict={b.verdict} />
+          <span>{VERDICT_TEXT[b.verdict]}</span>
+        </div>
+      )}
+      {b.cons.length > 0 && <ul className="scan-list threats">{b.cons.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {b.pros.length > 0 && <ul className="scan-list advice">{b.pros.map((t) => <li key={t}>{t}</li>)}</ul>}
+      {!enemy && <div className="small muted">Sin escaneo del objetivo: manda una sonda para comparar fuerzas.</div>}
+    </div>
+  );
+}
+
+/* ───────────── Flotas organizadas ───────────── */
+
+/** Naves de una flota, en fichas pequeñas. */
+export function ShipChips({ ships, flagship }: { ships: Record<string, number>; flagship?: string }) {
+  const rows = Object.entries(ships).filter(([, n]) => n > 0)
+    .sort((a, b) => "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[b[0]]!)) - "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[a[0]]!)));
+  return (
+    <div className="ship-chips">
+      {rows.map(([id, n]) => (
+        <span key={id} className={`ship-chip ${id === flagship ? "flag" : ""}`} title={id === flagship ? "Nave insignia" : undefined}>
+          {id === flagship && <span aria-hidden>★</span>}
+          <HullChip id={id} />{unitIcon(id) && <UnitIcon id={id} size={18} />}{unitName(id)} <b className="mono">×{num(n)}</b>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Flotas organizadas del asentamiento: crear, editar y ver si están listas. */
+export function FleetGroupsPanel({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
+  const groups = fleetGroupsOf(game, planet.id);
+  const [edit, setEdit] = useState<FleetGroup | "nueva" | null>(null);
+  const lim = fleetLimits(planet, game.research);
+  const out = game.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planet.id).length;
+  return (
+    <section className="panel">
+      <div className="card-head">
+        <div>
+          <div className="lbl">Flotas organizadas de {planet.name}</div>
+          <div className="small muted">Dales nombre y nave insignia y mándalas de un toque, solas o varias a la vez. Flotas de combate fuera: {out} / {lim.attackMissions}.</div>
+        </div>
+        <button className="btn small pri" onClick={() => setEdit("nueva")}>+ Nueva flota</button>
+      </div>
+      {groups.length === 0 ? (
+        <div className="small muted">Aún no hay flotas organizadas. Crea una con las naves atracadas aquí.</div>
+      ) : (
+        <div className="fg-grid">
+          {groups.map((g) => {
+            const ready = groupReady(game, g);
+            const away = groupMission(game, g.id);
+            const missing = Object.values(ready.missing).reduce((a, n) => a + n, 0);
+            const total = Object.values(g.ships).reduce((a, n) => a + n, 0);
+            return (
+              <div key={g.id} className={`fg-card ${away ? "away" : missing > 0 ? "short" : "ready"}`}>
+                <div className="fg-head">
+                  <span className="fg-flag" aria-hidden>{g.flagship && unitIcon(g.flagship) ? <UnitIcon id={g.flagship} size={30} /> : "★"}</span>
+                  <div>
+                    <b>{g.name}</b>
+                    <div className="small muted">{g.flagship ? `Insignia: ${unitName(g.flagship)}` : "Sin nave insignia"} · {num(total)} naves</div>
+                  </div>
+                  <span className={`fg-state ${away ? "away" : missing > 0 ? "short" : "ready"}`}>
+                    {away ? `${MISSION_NAMES[away.kind]} · ${duration((away.phase === "ida" ? away.arriveAt : away.returnAt) - game.now)}` : missing > 0 ? `Faltan ${missing}` : "Lista"}
+                  </span>
+                </div>
+                <ShipChips ships={g.ships} flagship={g.flagship} />
+                {away && <div className="small muted">En {targetName(game, away.target)}.</div>}
+                <div className="row nomt">
+                  <button className="btn small" onClick={() => setEdit(g)}>Editar</button>
+                  <button className="btn small ghost" onClick={() => act((x) => deleteFleetGroup(x, g.id))}>Disolver</button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <SlotsExplainer planet={planet} game={game} />
+      {edit && <FleetGroupEditor game={game} planet={planet} act={act} group={edit === "nueva" ? undefined : edit} onClose={() => setEdit(null)} />}
+    </section>
+  );
+}
+
+/** Editor de una flota organizada. */
+export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: GameState; planet: Planet; act: Act; group?: FleetGroup; onClose: () => void }) {
+  const available: Record<string, number> = {};
+  for (const [id, n] of Object.entries(planet.ships)) if (n > 0 && !SHIP_CLASSES[id]?.immobile) available[id] = n;
+  for (const d of planet.damaged) available[d.id] = (available[d.id] ?? 0) + 1;
+  for (const [id, n] of Object.entries(group?.ships ?? {})) available[id] = Math.max(available[id] ?? 0, n);
+  const [name, setName] = useState(group?.name ?? `${fleetGroupsOf(game, planet.id).length + 1}ª Flota`);
+  const [sel, setSel] = useState<Record<string, number>>(() => ({ ...(group?.ships ?? {}) }));
+  const [flagship, setFlagship] = useState<string>(group?.flagship ?? "");
+  const [doctrine, setDoctrine] = useState<Doctrine>(group?.doctrine ?? "asalto");
+  const [formation, setFormation] = useState(group?.formation ?? "linea_cerrada");
+  const [err, setErr] = useState("");
+  const ids = Object.keys(available).sort((a, b) => "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[b]!)) - "S M L XL".indexOf(hullClassOf(SHIP_CLASSES[a]!)) || unitName(a).localeCompare(unitName(b)));
+  const chosen = Object.fromEntries(Object.entries(sel).filter(([, n]) => n > 0));
+  const flagOptions = Object.keys(chosen).filter((id) => slotRole(id));
+  const flag = flagOptions.includes(flagship) ? flagship : "";
+  const setN = (id: string, n: number) => setSel({ ...sel, [id]: Math.max(0, Math.min(available[id] ?? 0, Math.floor(n) || 0)) });
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <section className="modal fg-editor" role="dialog" aria-modal="true" aria-label="Flota organizada" onClick={(e) => e.stopPropagation()}>
+        <div className="card-head">
+          <div>
+            <div className="lbl">{group ? "Editar flota" : "Nueva flota"} · {planet.name}</div>
+            <input className="fg-name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Nombre de la flota" />
+          </div>
+          <button className="btn ghost small" onClick={onClose}>Cerrar</button>
+        </div>
+        <div className="fg-cols">
+          <div className="fg-pick">
+            <div className="lbl">Naves</div>
+            {ids.length === 0 && <div className="small muted">No hay naves atracadas aquí.</div>}
+            {ids.map((id) => {
+              const n = sel[id] ?? 0;
+              return (
+                <div key={id} className={`srow ${n > 0 ? "on" : ""}`}>
+                  <HullChip id={id} />
+                  {unitIcon(id) && <UnitIcon id={id} size={24} />}
+                  <span className="sname">{unitName(id)}<span className="muted small"> · {slotRole(id) ? SLOT_ROLE_NAMES[slotRole(id)!].one : "sin puesto"} · hay {num(available[id]!)}</span></span>
+                  <div className="stepper">
+                    <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
+                    <input type="number" min={0} max={available[id]} inputMode="numeric" value={n} onChange={(e) => setN(id, Number(e.target.value))} aria-label={unitName(id)} />
+                    <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
+                    <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="fg-side">
+            <label className="field">
+              <span>Nave insignia</span>
+              <select className="sel" value={flag} onChange={(e) => setFlagship(e.target.value)}>
+                <option value="">Sin insignia</option>
+                {flagOptions.map((id) => {
+                  const fb = flagshipBonus(id);
+                  return <option key={id} value={id}>{unitName(id)} · casco {hullClassOf(SHIP_CLASSES[id]!)}{fb ? ` · +${fb.n} ${SLOT_ROLE_NAMES[fb.role].one}` : ""}</option>;
+                })}
+              </select>
+            </label>
+            <div className="small muted">La insignia lleva el puente de mando: suma puestos de su tipo según su casco.</div>
+            <label className="field">
+              <span>Doctrina por defecto</span>
+              <select className="sel" value={doctrine} onChange={(e) => setDoctrine(e.target.value as Doctrine)}>
+                {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((d) => <option key={d} value={d}>{DOCTRINE_TEXT[d].name}</option>)}
+              </select>
+            </label>
+            <div className="field"><span>Formación por defecto</span>
+              <FormationPicker game={game} value={formation} onChange={setFormation} act={act} slots={slotsOf(Object.keys(chosen))} />
+            </div>
+            <div className="lbl">Puestos en un ataque</div>
+            <SlotMeters game={game} planet={planet} kind="ataque" ships={chosen} flagship={flag || undefined} compact />
+            <div className="lbl">Puestos en minería</div>
+            <SlotMeters game={game} planet={planet} kind="mineria" ships={chosen} flagship={flag || undefined} compact />
+            <ForceCard ships={chosen} flagship={flag || undefined} name={name} />
+          </div>
+        </div>
+        {err && <div className="why small">{err}</div>}
+        <div className="row">
+          <button className="btn pri" onClick={() => {
+            let reason = "";
+            act((g) => {
+              const r = saveFleetGroup(g, { id: group?.id, planetId: planet.id, name, flagship: flag || undefined, ships: chosen, doctrine, formation });
+              if (!r.ok) reason = r.reason;
+              return r.ok;
+            });
+            if (reason) setErr(reason);
+            else onClose();
+          }}>{group ? "Guardar flota" : "Crear flota"}</button>
+          <span className="small muted">Las naves siguen atracadas: la flota es tu orden de batalla. Al enviarla salen las que estén aquí.</span>
+        </div>
+      </section>
+    </div>
+  );
+}
