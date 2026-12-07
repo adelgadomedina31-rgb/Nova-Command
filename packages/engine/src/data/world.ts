@@ -107,6 +107,10 @@ export interface WorldEvent {
   goods?: Goods;
   /** Créditos que paga (escolta, reparación, recompensa). */
   reward?: number;
+  /** Parte del pago en bienes (las cisternas pagan la escolta en hélix): se entrega en tu planeta. */
+  rewardGoods?: Goods;
+  /** Convoy cisterna: lleva hélix. */
+  tanker?: boolean;
   /** Pecio: nave rescatable con su casco. */
   wreck?: { id: string; hull: number };
   /** Mercader: ofertas (precio por unidad en créditos). */

@@ -17,7 +17,7 @@ import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./o
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
 import { refillDepot } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
-import { BATTERY, HELIX, rareYieldOf } from "../data/goods";
+import { BATTERY, GOODS_STORE, HELIX, STORED_GOODS, rareYieldOf, type GoodId } from "../data/goods";
 import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
 import { marketNextEvent, processMarketAt } from "./market";
 import { processWorldAt, worldNextEvent } from "./world";
@@ -217,8 +217,36 @@ export function batteryEmptyAt(p: Planet, energy: EnergyBalance, t: number, spee
   return t + Math.ceil(((batteryCapacity(p) - batteriesOf(p)) / rate) * HOUR) + 1;
 }
 
-/** Hélix que cabe en un asentamiento (Depósito de hélix). */
+/** Hélix que cabe en un asentamiento (Almacén de hélix). */
 export const helixCapacity = (p: Planet) => storageCapacity(p.buildings.deposito_helix ?? 0);
+
+/** Tope de cada raro o refinado en un asentamiento (Almacén de bienes). Infinity para los que no tienen tope aquí. */
+export function goodsCapacity(p: Planet, g: GoodId): number {
+  if (g === "helix") return helixCapacity(p);
+  if (!STORED_GOODS.includes(g)) return Infinity;
+  const lvl = p.buildings.almacen_bienes ?? 0;
+  return lvl <= 0 ? GOODS_STORE.base : Math.max(GOODS_STORE.base, Math.floor(storageCapacity(lvl) * GOODS_STORE.share));
+}
+
+/** Helio-3 por unidad de hélix en la Planta (Catálisis de hélix lo baja). */
+export const helixRatio = (research?: Record<TechId, number>) =>
+  Math.max(HELIX.minRatio, HELIX.ratio - HELIX.catalysisRatio * (research?.catalisis_helix ?? 0));
+
+/** Helio-3 por hora que puede consumir la Planta de hélix a pleno (sin contar el ritmo ni la energía). */
+export function helixPlantCap(p: Planet, ctx: EconomyContext | GameSpeed): number {
+  const c: EconomyContext = typeof ctx === "number" ? { speed: ctx, research: {} as Record<TechId, number> } : ctx;
+  const pl = p.buildings.planta_helix ?? 0;
+  if (pl <= 0) return 0;
+  return HELIX.factor * curve(pl) * c.speed * (1 + HELIX.catalysisRate * (c.research?.catalisis_helix ?? 0)) * intact(p, "planta_helix");
+}
+
+/** Activa o quita que la Planta de hélix refine también el helio-3 guardado. */
+export function setHelixFromStock(state: GameState, planetId: string, on: boolean, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  p.helixFromStock = on;
+  return true;
+}
 
 export function energyBalance(p: Planet, research?: Record<TechId, number>): EnergyBalance {
   let produced = 0;
@@ -301,14 +329,15 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   }
   const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
   for (const r of RESOURCES) perHour[r] *= c.speed * penalty;
-  // Planta de hélix: refina el helio-3 que sale del extractor (no toca lo almacenado).
+  // Planta de hélix: refina el helio-3 que sale del extractor y, si se activa, también el del tanque.
   let helix = 0;
   const pl = p.buildings.planta_helix ?? 0;
   if (pl > 0 && !exhausted && (p.goods?.helix ?? 0) < helixCapacity(p)) {
-    const cap = HELIX.factor * curve(pl) * energy.ratio * helixShare(p) * c.speed * intact(p, "planta_helix");
-    const use = Math.max(0, Math.min(cap, perHour.helio3));
+    const cap = helixPlantCap(p, c) * energy.ratio * helixShare(p);
+    const fresh = Math.max(0, perHour.helio3);
+    const use = Math.max(0, p.helixFromStock && p.resources.helio3 > 1e-6 ? cap : Math.min(cap, fresh));
     perHour.helio3 -= use;
-    helix = use / HELIX.ratio;
+    helix = use / helixRatio(c.research);
   }
   const batteries = energy.fromBattery ? -batteryDrainRate(energy, c.speed) : batteryChargeRate(p, energy, c.speed);
   return { perHour, energy, helix, batteries };
@@ -433,6 +462,11 @@ function integrate(p: Planet, rates: Rates, dtMs: number) {
   let mined = 0;
   for (const r of RESOURCES) {
     const cur = p.resources[r];
+    // Gasto neto (la Planta de hélix tirando del tanque): baja aunque se pase del tope.
+    if (rates.perHour[r] < 0) {
+      p.resources[r] = Math.max(0, cur + rates.perHour[r] * h);
+      continue;
+    }
     // Si ya se superó la capacidad (botín, devoluciones) no se pierde nada, pero no se produce más.
     if (cur < cap[r]) {
       p.resources[r] = Math.min(cap[r], cur + rates.perHour[r] * h);
@@ -495,6 +529,14 @@ export function advance(state: GameState, nowMs: number): GameState {
     state.planets.forEach((p, i) => {
       const e = batteryEmptyAt(p, rates[i]!.energy, t, state.speed);
       if (e < next) next = Math.max(t + 1, e);
+      // Un tanque de helio-3 que se vacía (la planta tirando de lo guardado) cambia la producción.
+      for (const r of RESOURCES) {
+        const v = rates[i]!.perHour[r];
+        if (v < 0 && p.resources[r] > 0) {
+          const empty = t + Math.ceil((p.resources[r] / -v) * HOUR) + 1;
+          if (empty < next) next = Math.max(t + 1, empty);
+        }
+      }
       // Con el depósito de hélix lleno, la planta se para.
       const hx = rates[i]!.helix;
       if (hx > 0) {

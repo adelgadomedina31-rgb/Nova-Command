@@ -22,12 +22,14 @@ const InfoCtx = createContext<(s: InfoSubject) => void>(() => {});
 /** Abre la ficha de algo (desde cualquier tarjeta). */
 export const useInfo = () => useContext(InfoCtx);
 
-export function InfoProvider(props: { game: GameState; planet: Planet; buildingEffect: (id: BuildingId, level: number) => string; children: ReactNode }) {
+type LevelFn = (id: BuildingId, level: number) => string;
+
+export function InfoProvider(props: { game: GameState; planet: Planet; buildingEffect: LevelFn; buildingLevel: LevelFn; children: ReactNode }) {
   const [subject, setSubject] = useState<InfoSubject | null>(null);
   return (
     <InfoCtx.Provider value={setSubject}>
       {props.children}
-      {subject && <InfoModal subject={subject} game={props.game} planet={props.planet} buildingEffect={props.buildingEffect} onClose={() => setSubject(null)} />}
+      {subject && <InfoModal subject={subject} game={props.game} planet={props.planet} buildingEffect={props.buildingEffect} buildingLevel={props.buildingLevel} onClose={() => setSubject(null)} />}
     </InfoCtx.Provider>
   );
 }
@@ -47,7 +49,7 @@ const DMG_NAMES: Record<DamageType, string> = { cinetico: "Cinético", termico: 
 const SHIELD_NAMES: Record<string, string> = { deflector: "deflector", reactivo: "reactivo", disipador: "disipador", ionico: "iónico" };
 const COLS: TargetCol[] = ["caza", "S", "M", "L", "XL"];
 
-function InfoModal(props: { subject: InfoSubject; game: GameState; planet: Planet; buildingEffect: (id: BuildingId, level: number) => string; onClose: () => void }) {
+function InfoModal(props: { subject: InfoSubject; game: GameState; planet: Planet; buildingEffect: LevelFn; buildingLevel: LevelFn; onClose: () => void }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
@@ -59,7 +61,7 @@ function InfoModal(props: { subject: InfoSubject; game: GameState; planet: Plane
       <div className="modal info-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <button className="btn ghost small info-close" onClick={props.onClose} aria-label="Cerrar">✕</button>
         {s.kind === "unidad" && <UnitInfo id={s.id} game={props.game} planet={props.planet} />}
-        {s.kind === "edificio" && <BuildingInfo id={s.id} game={props.game} planet={props.planet} effect={props.buildingEffect} />}
+        {s.kind === "edificio" && <BuildingInfo id={s.id} game={props.game} planet={props.planet} output={props.buildingLevel} />}
         {s.kind === "tecnologia" && <TechInfo id={s.id} game={props.game} planet={props.planet} />}
       </div>
     </div>
@@ -245,9 +247,9 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
   );
 }
 
-function BuildingInfo({ id, game, planet, effect }: { id: BuildingId; game: GameState; planet: Planet; effect: (id: BuildingId, level: number) => string }) {
+function BuildingInfo({ id, game, planet, output }: { id: BuildingId; game: GameState; planet: Planet; output: LevelFn }) {
   const d = BUILDINGS[id];
-  const lvl = planet.buildings[id];
+  const lvl = planet.buildings[id] ?? 0;
   const lore = loreOf(id);
   const levels = [lvl + 1, lvl + 2, lvl + 3, lvl + 4, lvl + 5];
   return (
@@ -255,22 +257,29 @@ function BuildingInfo({ id, game, planet, effect }: { id: BuildingId; game: Game
       <Hero art={buildingArt(id, planet.kind)} glyph={initials(d.name)} title={d.name} chips={<><span className="chip">Nivel {lvl}</span><span className="chip">{KIND_NAMES[d.kind]}</span></>} />
       <p className="info-role">{d.description}</p>
       {lore && <p className="info-lore">{lore}</p>}
-      <h3 className="info-h">Próximos niveles</h3>
+      <h3 className="info-h">Rendimiento por nivel</h3>
       <div className="wtable-wrap">
-        <table className="wtable">
-          <thead><tr><th>Nivel</th><th>Coste</th><th>Obra</th></tr></thead>
+        <table className="wtable lvl-table">
+          <thead><tr><th>Nivel</th><th>Rinde</th><th>Coste y obra</th></tr></thead>
           <tbody>
+            <tr className="lvl-now">
+              <td className="mono">{lvl}<span className="lvl-tag">actual</span></td>
+              <td className="small">{output(id, lvl)}</td>
+              <td className="small muted">—</td>
+            </tr>
             {levels.map((n) => (
               <tr key={n}>
                 <td className="mono">{n}</td>
-                <td><CostLine cost={buildCost(id, n)} have={planet.resources} /></td>
-                <td className="small mono">{duration(buildTimeMs(id, n, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion))}</td>
+                <td className="small">{output(id, n)}</td>
+                <td>
+                  <CostLine cost={buildCost(id, n)} have={planet.resources} />
+                  <div className="small mono muted">⏱ {duration(buildTimeMs(id, n, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion))}</div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      {effect(id, lvl) && <div className="small effect">Nivel {lvl + 1}: {effect(id, lvl)}</div>}
       <h3 className="info-h">Requisitos</h3>
       <Reqs reqs={buildingRequirements(planet, id, game.research)} />
     </>

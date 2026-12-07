@@ -153,3 +153,9 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.
+
+### Hélix, almacén de bienes y botín detallado (save v15)
+
+- **Fuentes de hélix**: Planta de hélix (`HELIX.factor` 16) con `Planet.helixFromStock` para refinar también el helio-3 del tanque (gasto neto negativo en `perHour.helio3`; `advance` programa el suceso de tanque vacío); investigación `catalisis_helix` (`helixRatio`, `helixPlantCap`); receta `helix` en la Refinería (1,5 helio-3); minería en gigantes gaseosos (`MINING.mixGas`); convoyes cisterna (`TANKER`, `WorldEvent.tanker`, `rewardGoods` pagado en el planeta de la escolta); el mercader suele traer hélix.
+- **Almacén de bienes** (`almacen_bienes`): tope por bien para `STORED_GOODS` (`goodsCapacity`); `industryStep` deja de producir con el tope lleno. Lo que llega en flotas se guarda aunque se pase. `deserialize` rellena con 0 los edificios nuevos.
+- **Informes**: `salvage` (lo que subió), `salvageFound` (todo lo que había), `stolen` (recursos y bienes que te robaron), `received` (pago en bienes). Un saqueo pirata también se lleva hélix, baterías y bienes (`RAID_GOODS`); al rechazar una incursión se recupera lo de los restos en el planeta.

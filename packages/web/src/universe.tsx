@@ -13,7 +13,7 @@ import {
 } from "@nova/engine";
 import type { Act } from "./common";
 import { clock, compact, duration, num } from "./format";
-import { Amts, ItemIcon, UnitIcon } from "./res";
+import { Amts, GoodsLine, ItemIcon, UnitIcon } from "./res";
 import { MissionComposer, type Plan } from "./military";
 import { ScanPanel } from "./defense";
 import { SECURITY_TEXT } from "./galaxy";
@@ -640,8 +640,11 @@ function EventCard({ game, planet, e, act, nav, onPlan }: { game: GameState; pla
 
       <div className="uv-ev-foot">
         {(e.reward ?? 0) > 0 && <span className="uv-reward">{num(e.reward!)} <small>créditos</small></span>}
+        {e.rewardGoods && <span className="uv-reward hx">+ <GoodsLine goods={e.rewardGoods} /></span>}
         {e.loot && e.kind !== "pecio" && (e.kind === "mercante" || e.kind === "botin_pirata" || e.kind === "mineros") && <span className="small muted">Botín <Amts res={e.loot} /></span>}
+        {e.goods && e.kind !== "pecio" && Object.values(e.goods).some((n) => (n ?? 0) >= 1) && <span className="small muted">Carga <GoodsLine goods={e.goods} /></span>}
       </div>
+      {e.tanker && <div className="small muted">⛽ Cisterna: para llevarte su hélix en un asalto hacen falta tanques (cisternas, naves de suministro o transportes L/XL).</div>}
 
       {(mineFleets.length > 0 || flying.length > 0) && (
         <div className="uv-mine small">

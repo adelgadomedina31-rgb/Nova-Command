@@ -46,6 +46,8 @@ export type BuildingId =
   // Combustible: el helio-3 se refina en hélix y se guarda en su depósito.
   | "planta_helix"
   | "deposito_helix"
+  // Almacén de bienes: raros y refinados.
+  | "almacen_bienes"
   // Baterías: se fabrican con la energía que sobra.
   | "planta_baterias";
 
@@ -278,13 +280,19 @@ Object.assign(BUILDINGS, {
     id: "planta_helix", name: "Planta de hélix", kind: "industria",
     baseCost: { ferrita: 400, silicio: 200, helio3: 0 }, costGrowth: 1.5, energyUse: 10,
     requires: { extractor_helio3: 1 }, onlyOn: EVERYWHERE, moonMax: [5, 8, 12],
-    description: "Refina el helio-3 recién extraído en hélix, el único combustible que queman las naves: 1,25 de helio-3 por unidad. Al mismo nivel que el extractor transforma casi todo; puedes bajar el ritmo para guardar helio-3 para obras. Para cuando el Depósito de hélix está lleno.",
+    description: "Refina helio-3 en hélix, el único combustible que queman las naves: 1,25 de helio-3 por unidad (menos con Catálisis de hélix). Tira del helio-3 recién extraído y, si lo activas, también del que tienes guardado en el tanque. Puedes bajar el ritmo para guardar helio-3 para obras. Se para cuando el Almacén de hélix está lleno.",
   }),
   deposito_helix: def({
-    id: "deposito_helix", name: "Depósito de hélix", kind: "almacen",
+    id: "deposito_helix", name: "Almacén de hélix", kind: "almacen",
     baseCost: { ferrita: 1000, silicio: 1000, helio3: 0 }, costGrowth: 2,
     requires: { planta_helix: 1 }, onlyOn: EVERYWHERE,
-    description: "Tanques blindados y enterrados para el hélix refinado. Cada nivel amplía cuánto hélix cabe en el asentamiento; con el depósito lleno, la Planta de hélix se detiene.",
+    description: "Tanques blindados y enterrados para el hélix refinado. Cada nivel amplía cuánto hélix cabe en el asentamiento; con el almacén lleno, la Planta de hélix se detiene.",
+  }),
+  almacen_bienes: def({
+    id: "almacen_bienes", name: "Almacén de bienes", kind: "almacen",
+    baseCost: { ferrita: 1500, silicio: 1200, helio3: 0 }, costGrowth: 2,
+    requires: { almacen_ferrita: 1 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
+    description: "Naves climatizadas para los bienes: raros (iridio, xenón, cristal de plasma) y refinados (aleaciones, componentes). Cada nivel amplía el tope de cada bien; con el tope lleno, el extractor de raros y la refinería se paran para ese bien. Lo que traen tus flotas se guarda aunque se pase.",
   }),
   planta_baterias: def({
     id: "planta_baterias", name: "Planta de baterías", kind: "energia",

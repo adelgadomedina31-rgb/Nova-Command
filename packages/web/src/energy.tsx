@@ -4,8 +4,8 @@
  * baterías, y el hélix guardado frente a la capacidad del depósito.
  */
 import {
-  BATTERY, BUILDINGS, HELIX, SHIP_CLASSES, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, productionRates,
-  setBatteryPct, setHelixPct, type GameState, type Planet,
+  BATTERY, BUILDINGS, SHIP_CLASSES, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatio, productionRates,
+  setBatteryPct, setHelixPct, setHelixFromStock, TANKER, type GameState, type Planet,
 } from "@nova/engine";
 import { PctSlider, type Act } from "./common";
 import { duration, num, signed } from "./format";
@@ -57,6 +57,9 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
   const hxCap = helixCapacity(planet);
   const hxPlant = planet.buildings.planta_helix ?? 0;
   const hxDepot = planet.buildings.deposito_helix ?? 0;
+  const ratio = helixRatio(game.research);
+  const plantCap = helixPlantCap(planet, ctx) * e.ratio * ((planet.helixPct ?? 100) / 100);
+  const fresh = productionRates({ ...planet, buildings: { ...planet.buildings, planta_helix: 0 } }, ctx).perHour.helio3;
 
   let batNote: string;
   if (rate > 0) batNote = `Cargando ${num(rate)} baterías/h · llenas en ${duration(((cap - bat) / rate) * HOUR)} · gasta ${num(rate * BATTERY.silicio)} de silicio/h`;
@@ -121,20 +124,42 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
         <div className="bar helixbar"><span style={{ width: `${hxCap > 0 ? Math.min(100, (100 * hx) / hxCap) : 0}%` }} /></div>
         <div className="small muted">
           {hx >= hxCap
-            ? "Depósito lleno: la Planta de hélix se detiene y el helio-3 se queda como materia prima. Amplía el Depósito de hélix."
+            ? "Almacén lleno: la Planta de hélix se detiene y el helio-3 se queda como materia prima. Amplía el Almacén de hélix (Planeta → Almacenes)."
             : rates.helix > 0
-              ? `Lleno en ${duration(((hxCap - hx) / rates.helix) * HOUR)} · consume ${num(rates.helix * HELIX.ratio)} de helio-3/h`
+              ? `Lleno en ${duration(((hxCap - hx) / rates.helix) * HOUR)} · consume ${num(rates.helix * ratio)} de helio-3/h`
               : hxPlant === 0
                 ? "Sin Planta de hélix: constrúyela en Planeta → Extracción."
                 : "La planta no refina ahora (ritmo 0 % o sin helio-3 recién extraído)."}
         </div>
         <div className="etiles">
-          <Tile k="Planta de hélix" v={`Nv ${hxPlant}`} sub={`${HELIX.ratio} de helio-3 por hélix`} />
-          <Tile k="Depósito de hélix" v={`Nv ${hxDepot}`} sub={`capacidad ${num(hxCap)}`} />
+          <Tile k="Planta de hélix" v={`Nv ${hxPlant}`} sub={hxPlant > 0 ? `hasta ${num(plantCap / ratio)} hélix/h · ${ratio.toFixed(2)} de helio-3 cada uno` : "sin construir"} />
+          <Tile k="Almacén de hélix" v={`Nv ${hxDepot}`} sub={`capacidad ${num(hxCap)}`} />
+          <Tile k="Helio-3 extraído" v={`${num(Math.max(0, fresh))}/h`} sub={fresh < plantCap ? "el extractor limita la planta" : "la planta va al tope"} tone={fresh < plantCap ? "warn" : "good"} />
         </div>
         {hxPlant > 0 && (
-          <PctSlider label="Ritmo de la Planta de hélix" value={planet.helixPct ?? 100} onCommit={(v) => act((g, now) => setHelixPct(g, planet.id, v, now))} />
+          <>
+            <PctSlider label="Ritmo de la Planta de hélix" value={planet.helixPct ?? 100} onCommit={(v) => act((g, now) => setHelixPct(g, planet.id, v, now))} />
+            <label className="toggle-row">
+              <input type="checkbox" checked={!!planet.helixFromStock} onChange={(ev) => act((g, now) => setHelixFromStock(g, planet.id, ev.target.checked, now))} />
+              <span>
+                <b>Refinar también el helio-3 del tanque</b>
+                <span className="small muted"> · la planta trabaja a tope ({num(plantCap)} helio-3/h) aunque el extractor dé menos, gastando lo guardado ({num(planet.resources.helio3)} ahora). Se para sola al vaciarlo.</span>
+              </span>
+            </label>
+          </>
         )}
+        <details className="hx-sources">
+          <summary>Cómo conseguir más hélix</summary>
+          <ul className="small">
+            <li><b>Planta de hélix</b>: sube el Extractor de helio-3 a la par; si el extractor se queda corto, activa «refinar del tanque».</li>
+            <li><b>Catálisis de hélix</b> (investigación, Química 3): menos helio-3 por unidad (hasta 1:1) y +10 % de planta por nivel.</li>
+            <li><b>Refinería</b>: receta «Hélix» con el helio-3 del tanque (1,5 por unidad), aparte de la planta.</li>
+            <li><b>Gigantes gaseosos</b>: las naves mineras sacan sobre todo helio-3 de su atmósfera.</li>
+            <li><b>Cisternas de hélix</b> (Universo → Sucesos): escóltalas y pagan el {Math.round(TANKER.escortShare * 100)} % de su carga en hélix; o asáltalas con cisternas propias.</li>
+            <li><b>Botín</b>: nidos saqueados, convoyes, restos a la deriva y las incursiones que rechazas dejan hélix.</li>
+            <li><b>Mercado y mercader ambulante</b>: el mercader casi siempre trae hélix barato.</li>
+          </ul>
+        </details>
       </section>
 
       <section className="panel">

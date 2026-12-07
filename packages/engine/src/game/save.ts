@@ -333,6 +333,8 @@ export function deserialize(json: string): GameState {
     v = raw.schemaVersion as number;
   }
   if (!Array.isArray(raw.planets) || typeof raw.now !== "number") throw new Error("Partida no válida");
+  // Edificios nuevos dentro de la misma versión: empiezan a nivel 0.
+  for (const p of raw.planets as Raw[]) p.buildings = { ...emptyBuildings(), ...(p.buildings as Raw) };
   return raw as unknown as GameState;
 }
 

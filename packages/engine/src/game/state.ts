@@ -175,6 +175,8 @@ export interface Planet {
   refinery: RecipeId | null;
   /** Ritmo de la Planta de hélix en % (100 por defecto). */
   helixPct?: number;
+  /** La Planta de hélix también refina el helio-3 guardado en el tanque (no solo el recién extraído). */
+  helixFromStock?: boolean;
   /** Ritmo de la Planta de baterías en % (100 por defecto). Las baterías viven en `goods.bateria`. */
   batteryPct?: number;
   /** Defensa del planeta: flota defensora y órdenes para la flota atracada. */
@@ -409,8 +411,14 @@ export interface BattleReport {
   mined?: Resources;
   /** Raros traídos (minería) o bienes de un convoy. */
   goods?: Goods;
-  /** Botín de bienes rescatado de los restos y almacenes del enemigo (hélix, munición, materiales). */
+  /** Botín de bienes rescatado de los restos y almacenes del enemigo (hélix, munición, materiales): lo que subió a bordo o al planeta. */
   salvage?: Goods;
+  /** Todo lo que había entre los restos y almacenes (aunque no cupiera en las bodegas). */
+  salvageFound?: Goods;
+  /** Lo que el enemigo te robó (recursos y bienes del planeta o de la carga de la flota). */
+  stolen?: Partial<Record<ItemId, number>>;
+  /** Pago en bienes que recibiste (escolta de una cisterna: hélix). */
+  received?: Goods;
   /** Nido o suceso del informe (historial de cada nido). */
   nestId?: string;
   eventId?: number;

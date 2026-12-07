@@ -408,6 +408,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       ) : (
         <ShipPicker ids={ids} available={available} sel={sel} setSel={setSel} />
       )}
+      {(plan.kind === "ataque" || plan.kind === "escolta") && <TransportHint game={game} planet={planet} ids={ids} ships={ships} />}
       {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
       {(plan.kind === "ataque" || plan.kind === "mineria" || plan.kind === "escolta") && (
         <div className="small muted">Puestos de combate {pos.military}/{lim.military} · apoyo {pos.support}/{lim.support}</div>
@@ -603,6 +604,81 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         Enviar flota
       </button>
     </section>
+    </div>
+  );
+}
+
+/**
+ * En un ataque, el botín solo vuelve si hay bodegas: transportes para la mena y
+ * los materiales, y tanques o pañol (cisternas, naves de munición, transportes L/XL)
+ * para el hélix y la munición. Si no hay transportes atracados aquí, dice dónde están.
+ */
+function TransportHint({ game, planet, ids, ships }: { game: GameState; planet: Planet; ids: string[]; ships: Record<string, number> }) {
+  const here = ids.filter((id) => isFreighter(id));
+  const holds = holdsOf(ships, []);
+  if (here.length > 0) {
+    if (holds.general + holds.combustible + holds.municion > 0) return null;
+    return <div className="note-hint small">📦 Sin transportes en la flota: lo que ganes (mena, hélix, munición) se queda en el sitio. Añade transportes abajo en «Transporte».</div>;
+  }
+  const elsewhere: string[] = [];
+  for (const p of game.planets) {
+    if (p.id === planet.id) continue;
+    const n = Object.entries(p.ships).filter(([id]) => isFreighter(id)).reduce((a, [, k]) => a + k, 0);
+    if (n > 0) elsewhere.push(`${num(n)} en ${p.name}`);
+  }
+  const away = game.missions.reduce((a, m) => a + Object.entries(m.ships).filter(([id]) => isFreighter(id)).reduce((x, [, k]) => x + k, 0), 0);
+  if (away > 0) elsewhere.push(`${num(away)} en misión`);
+  return (
+    <div className="note-hint small">
+      📦 No hay transportes atracados en {planet.name}, por eso no salen aquí.{" "}
+      {elsewhere.length > 0 ? <>Tienes {elsewhere.join(", ")}: despliégalos a {planet.name} para llevarlos.</> : <>Fabrícalos en Astillero › Transporte.</>}{" "}
+      Sin bodegas, el botín (mena, hélix y munición) se queda en el sitio.
+    </div>
+  );
+}
+
+/** Una lista de recursos y bienes con sus iconos. */
+function ItemsLine({ items }: { items: Partial<Record<ItemId, number>> }) {
+  return (
+    <span className="amts">
+      {ITEMS.filter((it) => (items[it] ?? 0) >= 1).map((it) => <ItemAmt key={it} item={it} n={Math.floor(items[it]!)} />)}
+    </span>
+  );
+}
+
+/** Botín de hélix, munición y materiales: lo que había, lo que se trajo y lo que se quedó por falta de bodega. */
+function SalvageTable({ r }: { r: BattleReport }) {
+  const found = r.salvageFound ?? r.salvage ?? {};
+  const got = r.salvage ?? {};
+  const rows = GOODS.filter((g) => (found[g] ?? 0) >= 1 || (got[g] ?? 0) >= 1);
+  if (rows.length === 0) return null;
+  const home = r.kind === "defensa";
+  const left = rows.some((g) => (found[g] ?? 0) - (got[g] ?? 0) >= 1);
+  return (
+    <div className="salvage">
+      <span className="lbl">{home ? "Recuperado de los restos pirata" : "Botín de hélix, munición y materiales"}</span>
+      <table className="loot-table">
+        <thead><tr><th></th><th>Había</th><th>{home ? "Al planeta" : "A bordo"}</th>{!home && <th>Se quedó</th>}</tr></thead>
+        <tbody>
+          {rows.map((g) => {
+            const f = Math.floor(found[g] ?? 0);
+            const k = Math.floor(got[g] ?? 0);
+            return (
+              <tr key={g}>
+                <td><span className="loot-item"><ItemIcon item={g} size={18} /> {ITEM_NAMES[g]}</span></td>
+                <td className="mono">{num(f)}</td>
+                <td className="mono good">{num(k)}</td>
+                {!home && <td className={`mono ${f - k >= 1 ? "bad" : "muted"}`}>{num(Math.max(0, f - k))}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <span className="small muted">
+        {home ? "Cae en tu órbita: va directo a tus almacenes." : left
+          ? "Lo que no cupo se quedó en el sitio: el hélix necesita tanques (cisternas, naves de suministro o transportes L/XL), la munición un pañol y el resto bodega de carga."
+          : "Todo cupo en las bodegas: llega con la flota."}
+      </span>
     </div>
   );
 }
@@ -886,7 +962,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {!b && r.kind === "defensa" && <div className="small">No había naves ni defensas para combatir.</div>}
       {r.siege && <SiegeSummary report={r} />}
       {r.advice && <ScanPanel advice={r.advice} />}
-      {r.loot && (
+      {r.loot && !(r.playerSide === "defensor" && r.stolen) && (
         <div className="small">
           {r.playerSide === "defensor" ? "Se llevaron" : "Botín"}: <Amts res={r.loot} />
           {r.playerSide === "atacante" && " (lo que cupo en las bodegas)"}
@@ -895,11 +971,19 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {r.trade && <TradeSummary t={r.trade} />}
       {r.mined && <div className="small">{r.kind === "comercio" ? "Recursos comprados" : "Mena en las bodegas"}: <Amts res={r.mined} /></div>}
       {r.goods && Object.keys(r.goods).length > 0 && <div className="small">{r.kind === "comercio" ? "Bienes a bordo" : "Raros"}: <GoodsLine goods={r.goods} /></div>}
-      {r.salvage && Object.keys(r.salvage).length > 0 && (
+      {(r.salvage || r.salvageFound) && <SalvageTable r={r} />}
+      {r.stolen && Object.values(r.stolen).some((n) => (n ?? 0) >= 1) && (
+        <div className="salvage stolen">
+          <span className="lbl">Te robaron</span>
+          <ItemsLine items={r.stolen} />
+          <span className="small muted">{r.kind === "defensa" ? "Recursos y bienes que los piratas sacaron del planeta (lo que cabe en los búnkeres queda a salvo)." : "Carga que los piratas se llevaron de tu flota."}</span>
+        </div>
+      )}
+      {r.received && Object.values(r.received).some((n) => (n ?? 0) >= 1) && (
         <div className="salvage">
-          <span className="lbl">Rescatado de los restos</span>
-          <GoodsLine goods={r.salvage} />
-          <span className="small muted">Hélix, munición y materiales que cupieron en las bodegas. Llegan con la flota.</span>
+          <span className="lbl">Pago recibido</span>
+          <GoodsLine goods={r.received} />
+          <span className="small muted">Ya está en tu planeta.</span>
         </div>
       )}
       {r.bounty && <div className="small effect">Recompensa: {num(r.bounty)} créditos</div>}

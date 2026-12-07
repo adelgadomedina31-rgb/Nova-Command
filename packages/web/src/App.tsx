@@ -4,7 +4,7 @@ import {
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, goodsCapacity, STORED_GOODS, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
@@ -356,7 +356,7 @@ function Game(props: {
         </div>
       )}
 
-      <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)}>
+      <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
       <main className="layout">
         <div className="content">
           {view === "planeta" && <PlanetView game={g} planet={planet} act={act} />}
@@ -502,14 +502,14 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 /* ───────────── Planeta ───────────── */
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "deposito_helix", "extractor_raros"] },
+  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias"] },
   {
     id: "industria", label: "Industria",
     buildings: ["fabrica_robots", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
     soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
-  { id: "logistica", label: "Logística", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "puerto_comercial"] },
+  { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_bienes", "puerto_comercial"] },
   {
     id: "ciencia", label: "Ciencia", buildings: ["laboratorio", "academia"],
   },
@@ -650,6 +650,7 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
   }
   if (id === "deposito_helix") return `Hélix ${num(helixCapacity(planet))} → ${num(helixCapacity(next))}`;
+  if (id === "almacen_bienes") return `Cada raro o refinado ${num(goodsCapacity(planet, "aleaciones"))} → ${num(goodsCapacity(next, "aleaciones"))}`;
   if (id === "planta_baterias") {
     const a = batteryPlantMax(planet, game.speed);
     const b = batteryPlantMax(next, game.speed);
@@ -664,6 +665,97 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   if (id === "puerto_comercial") return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, next)).toFixed(1)} % en el mercado de la región · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
+}
+
+/**
+ * Lo que tiene, produce o permite un edificio a un nivel dado (valores totales,
+ * no la diferencia): para la tabla de niveles de la ficha. Las minas se cuentan
+ * con la energía al completo, como rendimiento nominal.
+ */
+export function levelOutput(game: GameState, planet: Planet, id: BuildingId, level: number): string {
+  const d = BUILDINGS[id];
+  const ctx = { speed: game.speed, research: game.research };
+  const at = (n: number): Planet => ({ ...planet, buildings: { ...planet.buildings, [id]: n } });
+  const p = at(level);
+  const energyUse = d.energyUse ? ` · −${num(d.energyUse * level * 1.1 ** level)} energía` : "";
+  if (level <= 0) return "—";
+  if (d.produces) {
+    // Rendimiento nominal: energía de sobra y sin la planta de hélix tirando del helio-3.
+    const full = (n: number): Planet => ({ ...at(n), buildings: { ...at(n).buildings, planta_helix: 0 }, ships: { ...planet.ships, satelite_solar: (planet.ships.satelite_solar ?? 0) + 1e7 } });
+    const r = d.produces.resource;
+    const v = productionRates(full(level), ctx).perHour[r] - productionRates(full(0), ctx).perHour[r];
+    return `${num(v)} ${ITEM_NAMES[r].toLowerCase()}/h${energyUse}`;
+  }
+  if (d.energyOut) {
+    const v = energyBalance(p, game.research).produced - energyBalance(at(0), game.research).produced;
+    return `+${num(v)} energía`;
+  }
+  if (d.battery) return `Guarda ${num(batteryCapacity(p))} baterías`;
+  if (d.stores) return `Caben ${num(storageCapacity(level))} de ${ITEM_NAMES[d.stores].toLowerCase()}`;
+  if (d.protects) return `${num(bunkerCapacity(p)[d.protects.resource])} de ${ITEM_NAMES[d.protects.resource].toLowerCase()} a salvo`;
+  const x = `×${1 + level}`;
+  switch (id) {
+    case "fabrica_robots": return `Obras ${x} más rápidas${energyUse}`;
+    case "laboratorio": return `Investigación ${x} más rápida${energyUse}`;
+    case "hangar": {
+      const f = fleetLimits(p, game.research);
+      return `Cazas ${x} · escuadrones de ${f.squadron}${energyUse}`;
+    }
+    case "astillero_pequeno":
+    case "astillero_mediano":
+    case "astillero_orbital": {
+      const f = fleetLimits(p, game.research);
+      return `Naves ${x} · ${f.military} puestos de combate, ${f.support} de apoyo${energyUse}`;
+    }
+    case "centro_defensa": return `Defensas ${x} más rápidas${energyUse}`;
+    case "academia": return `${level} oficiales · cursos hasta nivel ${Math.min(4, Math.floor(level / 2))}${energyUse}`;
+    case "fabrica_municion": {
+      const c = depotCapacities(p);
+      return `${num(c.proyectil)} proyectiles, ${num(c.misil)} misiles, ${num(c.celda)} celdas · polvorín ${num(magazineCapacity(p))}${energyUse}`;
+    }
+    case "base_lunar": return `${1 + 3 * level} casillas en la luna`;
+    case "dique_lunar": return `${level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
+    case "extractor_raros": {
+      const r = rareRates(game, p, 1);
+      const parts = (Object.keys(r) as GoodId[]).map((g) => `${num(r[g] ?? 0)} ${ITEM_NAMES[g].toLowerCase()}/h`);
+      return `${parts.join(" · ") || "Nada que extraer aquí"}${energyUse}`;
+    }
+    case "deposito_helix": return `Caben ${num(helixCapacity(p))} de hélix`;
+    case "almacen_bienes": return `Caben ${num(goodsCapacity(p, "aleaciones"))} de cada raro o refinado`;
+    case "planta_baterias": return `Hasta ${num(batteryPlantMax({ ...p, batteryPct: 100 }, game.speed))} baterías/h con energía de sobra`;
+    case "planta_helix": {
+      const cap = helixPlantCap(p, ctx);
+      return `Refina hasta ${num(cap)} helio-3/h → ${num(cap / helixRatio(game.research))} hélix/h${energyUse}`;
+    }
+    case "refineria": {
+      const r = refineryRate(game, { ...p, refinery: p.refinery ?? "aleaciones" }, 1);
+      return `${num(r)} ${p.refinery ? ITEM_NAMES[p.refinery].toLowerCase() : "aleaciones"}/h${energyUse}`;
+    }
+    case "puerto_comercial": return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, p)).toFixed(1)} %${energyUse}`;
+  }
+  return energyUse.replace(" · ", "");
+}
+
+/** Raros y refinados guardados frente al tope del Almacén de bienes. */
+function GoodsStock({ game, planet }: { game: GameState; planet: Planet }) {
+  const rows = STORED_GOODS.filter((g) => (planet.goods?.[g] ?? 0) >= 1 || (game && planet.refinery === g));
+  if (rows.length === 0) return null;
+  return (
+    <div className="goods-stock">
+      {rows.map((g) => {
+        const have = planet.goods?.[g] ?? 0;
+        const cap = goodsCapacity(planet, g);
+        const full = have >= cap - 0.5;
+        return (
+          <div key={g} className="gs-row small">
+            <span><GoodIcon g={g} size={16} /> {ITEM_NAMES[g]}</span>
+            <span className="bar thin"><span style={{ width: `${Math.min(100, (100 * have) / cap)}%` }} /></span>
+            <span className={`mono ${full ? "bad" : "muted"}`}>{num(have)} / {num(cap)}{full ? " · lleno" : ""}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameState; planet: Planet; act: Act }) {
@@ -707,6 +799,13 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
           onCommit={(v) => act((g, now) => setHelixPct(g, planet.id, v, now))}
         />
       )}
+      {id === "planta_helix" && lvl > 0 && (
+        <label className="toggle-row">
+          <input type="checkbox" checked={!!planet.helixFromStock} onChange={(ev) => act((g, now) => setHelixFromStock(g, planet.id, ev.target.checked, now))} />
+          <span className="small"><b>Refinar también el helio-3 del tanque</b><span className="muted"> · a tope aunque el extractor dé menos</span></span>
+        </label>
+      )}
+      {(id === "almacen_bienes" || id === "refineria" || id === "extractor_raros") && <GoodsStock game={game} planet={planet} />}
       {id === "planta_baterias" && lvl > 0 && (
         <PctSlider
           label={<>Ritmo de carga · {num(Math.max(0, productionRates(planet, { speed: game.speed, research: game.research, state: game }).batteries))} baterías/h</>}

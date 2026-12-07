@@ -151,6 +151,33 @@ describe("búnkeres, defensas derribadas y edificios dañados", () => {
     expect(r.siege!.bunkered!.ferrita).toBe(safe.ferrita);
   });
 
+  it("un saqueo también se lleva hélix y bienes, y el informe dice cuánto", () => {
+    const g = raidGame();
+    const p = g.planets[0]!;
+    nextRaid(g);
+    g.raids[0]!.objective = "saqueo";
+    p.resources = { ferrita: 0, silicio: 0, helio3: 0 };
+    p.goods = { helix: 4000, aleaciones: 500 };
+    advance(g, g.raids[0]!.arriveAt + 1);
+    const r = g.reports.find((x) => x.kind === "defensa")!;
+    expect(r.outcome).toBe("derrota");
+    expect(r.stolen?.helix ?? 0).toBeGreaterThan(0);
+    expect(p.goods.helix).toBe(4000 - r.stolen!.helix!);
+  });
+
+  it("si ganas la defensa, recuperas hélix y munición de los restos pirata", () => {
+    const g = raidGame();
+    const p = g.planets[0]!;
+    p.defenses = { centinela: 60, avispa: 30 } as Record<string, number>;
+    nextRaid(g);
+    const h0 = p.goods.helix ?? 0;
+    advance(g, g.raids[0]!.arriveAt + 1);
+    const r = g.reports.find((x) => x.kind === "defensa")!;
+    expect(r.outcome).toBe("victoria");
+    expect(r.salvage?.helix ?? 0).toBeGreaterThan(0);
+    expect((p.goods.helix ?? 0) - h0).toBeGreaterThanOrEqual(r.salvage!.helix! - 1);
+  });
+
   it("las defensas derribadas no se pierden: se reparan por una parte de su coste", () => {
     const g = raidGame();
     const p = g.planets[0]!;

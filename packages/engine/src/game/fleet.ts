@@ -6,7 +6,7 @@
  * `processFleetEventsAt`, así que todo funciona igual sin conexión.
  */
 import { BUILDINGS, RESOURCES, type BuildingId, type Resources } from "../data/buildings";
-import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId } from "../data/goods";
+import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
 import { addGoods, addStock, goodsTotal, stockOf } from "./industry";
 import { aboardOf, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
@@ -630,6 +630,8 @@ export const MINING = {
   /** Reparto base de la mena (asteroides y el resto de cuerpos). */
   mixAsteroid: { ferrita: 0.6, silicio: 0.35, helio3: 0.05 } as Resources,
   mixBody: { ferrita: 0.5, silicio: 0.35, helio3: 0.15 } as Resources,
+  /** Gigantes gaseosos: las naves mineras recogen sobre todo helio-3 de su atmósfera. */
+  mixGas: { ferrita: 0.04, silicio: 0.06, helio3: 0.9 } as Resources,
 };
 
 export const securityAt = (state: GameState, c: Coords): Security =>
@@ -656,7 +658,8 @@ export function miningCapacity(state: GameState, ships: Record<string, number>, 
 /** Reparto de la mena de un cuerpo según su tipo y sus bonos. */
 export function miningMix(state: GameState, c: Coords, bodyId: string): Resources {
   const body = findBody(systemAt(state, c), bodyId);
-  const base = body?.kind === "asteroide" ? MINING.mixAsteroid : MINING.mixBody;
+  const gas = body?.kind === "planeta" && body.type === "gaseoso";
+  const base = body?.kind === "asteroide" ? MINING.mixAsteroid : gas ? MINING.mixGas : MINING.mixBody;
   const w = ZERO();
   let total = 0;
   for (const r of RESOURCES) {
@@ -1385,6 +1388,25 @@ export function freeHolds(m: Mission): Holds {
   return { general: Math.max(0, cap.general - used.general), combustible: Math.max(0, cap.combustible - used.combustible), municion: Math.max(0, cap.municion - used.municion) };
 }
 
+const nonEmpty = <T extends object>(g: T | undefined): T | undefined => (g && Object.values(g).some((n) => (n as number) > 0) ? g : undefined);
+
+/** Botín de un informe: lo que se encontró y lo que subió a bordo (cada cosa en su bodega). */
+export function salvageInto(ms: Mission[], found: Goods): { salvage?: Goods; salvageFound?: Goods } {
+  const got = stowGoods(ms, found);
+  return { salvage: nonEmpty(got), salvageFound: nonEmpty({ ...found }) };
+}
+
+/** Diferencia entre dos cargas (lo que se perdió o robaron). */
+export function cargoDiff(before: Resources, beforeGoods: Goods | undefined, after: Resources, afterGoods: Goods | undefined): Partial<Record<ItemId, number>> | undefined {
+  const out: Partial<Record<ItemId, number>> = {};
+  for (const r of RESOURCES) if (before[r] - after[r] >= 1) out[r] = Math.floor(before[r] - after[r]);
+  for (const g of GOODS) {
+    const d = (beforeGoods?.[g] ?? 0) - (afterGoods?.[g] ?? 0);
+    if (d >= 1) out[g] = Math.floor(d);
+  }
+  return nonEmpty(out);
+}
+
 /** Sube bienes a las bodegas de las flotas (cada uno en la suya); lo que no cabe se queda. Devuelve lo que subió. */
 export function stowGoods(ms: Mission[], goods: Goods): Goods {
   const got: Goods = {};
@@ -1405,6 +1427,9 @@ export function stowGoods(ms: Mission[], goods: Goods): Goods {
   }
   return got;
 }
+
+/** Bienes que los piratas se llevan de un planeta saqueado (además de los recursos). */
+const RAID_GOODS: GoodId[] = ["helix", "bateria", "aleaciones", "componentes", "iridio", "xenon", "cristal_plasma"];
 
 export function takeLoot(from: Resources, fraction: number, capacity: number): Resources {
   const want = { ferrita: Math.floor(from.ferrita * fraction), silicio: Math.floor(from.silicio * fraction), helio3: Math.floor(from.helio3 * fraction) };
@@ -1456,6 +1481,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   let bounty: number | undefined;
   let destroyed: Resources | undefined;
   let goodsLoot: Goods | undefined;
+  let goodsFound: Goods | undefined;
   const notes: string[] = [];
   const cap = cargoCapacity(m.ships, m.damaged);
   if (won) {
@@ -1499,8 +1525,9 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
       salvageFrom(battle.defensor, battleSeed(state, m.id * 13 + 5)),
       objective === "saqueo" || objective === "destruccion_total" ? nestGoods(nest, battleSeed(state, m.id * 17 + 3)) : undefined,
     );
-    const got = stowGoods([m], salvage);
-    if (Object.keys(got).length > 0) goodsLoot = got;
+    const got = salvageInto([m], salvage);
+    goodsLoot = got.salvage;
+    goodsFound = got.salvageFound;
   } else {
     nest.ships = pirateShips;
     nest.defenses = rebuildDefenses(rng, battle.defensor, nest.defenses).after;
@@ -1514,7 +1541,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   }
   notes.push(...extra.notes);
   addReport(state, {
-    at: t, kind: "ataque", title: `${OBJECTIVES[objective].name} en ${nest.name}`, playerSide: "atacante", battle, outcome, loot, salvage: goodsLoot, bounty, ammoUsed, nestId: nest.id,
+    at: t, kind: "ataque", title: `${OBJECTIVES[objective].name} en ${nest.name}`, playerSide: "atacante", battle, outcome, loot, salvage: goodsLoot, salvageFound: goodsFound, bounty, ammoUsed, nestId: nest.id,
     siege: { objective, layers: SIEGE_LAYERS, breached: won, destroyed, notes: notes.length > 0 ? notes : undefined },
     formations: { atacante: formationById(state, m.formation ?? "linea_cerrada")?.name, defensor: pirateFormationName(nest) },
   });
@@ -1746,6 +1773,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   awardXp(state, p, battle.defensor, battle.atacante, outcome, t, m.officerId);
 
   const before = { ...m.cargo };
+  const beforeGoods = m.goods ? { ...m.goods } : undefined;
   const cap = miningCapacity(state, m.ships, m.damaged);
   const total = m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3;
   // Si pierde el campo, los piratas se llevan parte; lo que no cabe en las bodegas que quedan, se pierde.
@@ -1754,14 +1782,15 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   for (const r of RESOURCES) m.cargo[r] = Math.floor(m.cargo[r] * k);
   if (m.goods) for (const g of GOODS) if (m.goods[g]) m.goods[g] = Math.floor(m.goods[g]! * k);
   const lost: Resources = { ferrita: before.ferrita - m.cargo.ferrita, silicio: before.silicio - m.cargo.silicio, helio3: before.helio3 - m.cargo.helio3 };
-  const salvage = outcome === "victoria" ? stowGoods([m], salvageFrom(battle.atacante, battleSeed(state, m.id * 53 + 7))) : undefined;
+  const stolen = cargoDiff(before, beforeGoods, m.cargo, m.goods);
+  const sv = outcome === "victoria" ? salvageInto([m], salvageFrom(battle.atacante, battleSeed(state, m.id * 53 + 7))) : {};
   x.hold = cap.hold;
   x.perHour = cap.perHour;
   x.banked = m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3;
   const alive = count(m.ships) + m.damaged.length > 0;
   const keepMining = alive && outcome === "victoria" && x.perHour > 0 && x.banked < x.hold;
   addReport(state, {
-    at: t, kind: "mineria", title: `Piratas en ${name}`, playerSide: "defensor", battle, outcome, ammoUsed, mined: { ...m.cargo }, salvage,
+    at: t, kind: "mineria", title: `Piratas en ${name}`, playerSide: "defensor", battle, outcome, ammoUsed, mined: { ...m.cargo }, ...sv, stolen,
     note: !alive
       ? "La flota minera fue destruida con toda la mena."
       : keepMining
@@ -1922,6 +1951,8 @@ function ambushFight(
   awardXp(state, p, battle.defensor, battle.atacante, outcome, t, m.officerId);
   const alive = count(m.ships) + m.damaged.length > 0;
   let lostNote = "";
+  const before = { ...m.cargo };
+  const beforeGoods = m.goods ? { ...m.goods } : undefined;
   if (!alive) {
     m.cargo = ZERO();
     delete m.goods;
@@ -1939,10 +1970,12 @@ function ambushFight(
     }
   }
   // Si gana, rescata de los restos de los piratas lo que quepa en sus bodegas.
-  const salvage = alive && outcome === "victoria" ? stowGoods([m], salvageFrom(battle.atacante, battleSeed(state, m.id * 67 + 23))) : undefined;
+  const stolen = alive ? cargoDiff(before, beforeGoods, m.cargo, m.goods) : undefined;
+  const sv = alive && outcome === "victoria" ? salvageInto([m], salvageFrom(battle.atacante, battleSeed(state, m.id * 67 + 23))) : {};
+  const salvage = sv.salvage;
   if (kind !== "comercio")
     addReport(state, {
-      at: t, kind, title, playerSide: "defensor", battle, outcome, ammoUsed, salvage,
+      at: t, kind, title, playerSide: "defensor", battle, outcome, ammoUsed, ...sv, stolen,
       note: alive ? `La flota sigue su camino.${lostNote}` : lostNote.trim(),
     });
   return { alive, outcome, battle, ammoUsed, lostNote, salvage };
@@ -2378,6 +2411,7 @@ function raidArrives(state: GameState, raidIdx: number) {
 
   let won = false;
   let breached = true;
+  let stolenGoods: Goods | undefined;
   let battle: BattleResult | undefined;
   let defenseAmmo: BattleReport["ammoUsed"];
   const wrecked: Record<string, number> = {};
@@ -2502,6 +2536,20 @@ function raidArrives(state: GameState, raidIdx: number) {
       for (const r of RESOURCES) p.resources[r] -= loot[r];
       if (nestAlive) for (const r of RESOURCES) nest.loot[r] += loot[r];
     }
+    // También se llevan hélix, baterías y bienes que encuentran (con la bodega que les queda).
+    if (objective === "saqueo" || objective === "bombardeo") {
+      const share = objective === "saqueo" ? PIRATES.raidLootFraction * 0.6 : PIRATES.raidLootFraction / 5;
+      let room = Math.max(0, cargoCapacity(pirateSurvivors) - (loot ? loot.ferrita + loot.silicio + loot.helio3 : 0));
+      const took: Goods = {};
+      for (const gId of RAID_GOODS) {
+        const n = Math.min(Math.floor((p.goods?.[gId] ?? 0) * share), Math.floor(room / ITEM_VOLUME[gId]));
+        if (n <= 0) continue;
+        addStock(p, gId, -n);
+        took[gId] = n;
+        room -= n * ITEM_VOLUME[gId];
+      }
+      if (Object.keys(took).length > 0) stolenGoods = took;
+    }
   }
   for (const [id, n] of Object.entries(wrecked)) add((p.wrecked ??= {}), id, n);
 
@@ -2528,8 +2576,16 @@ function raidArrives(state: GameState, raidIdx: number) {
     p.debris.ferrita += c.ferrita * COMBAT.debrisFraction * satellitesLost;
     p.debris.silicio += c.silicio * COMBAT.debrisFraction * satellitesLost;
   }
+  // Si ganas, lo que queda entre los restos de los piratas cae en tu órbita: se recupera todo.
+  let recovered: Goods | undefined;
+  if (won && battle) {
+    const found = salvageFrom(battle.atacante, battleSeed(state, raid.id * 29 + 5));
+    for (const [gId, n] of Object.entries(found) as [GoodId, number][]) if (n > 0) addStock(p, gId, n);
+    recovered = nonEmpty(found);
+  }
+  const stolen = loot || stolenGoods ? nonEmpty<Partial<Record<ItemId, number>>>({ ...(loot ?? {}), ...(stolenGoods ?? {}) }) : undefined;
   addReport(state, {
-    at: t, kind: "defensa", title, playerSide: "defensor", battle, outcome, loot, ammoUsed: defenseAmmo,
+    at: t, kind: "defensa", title, playerSide: "defensor", battle, outcome, loot, ammoUsed: defenseAmmo, stolen, salvage: recovered, salvageFound: recovered,
     satellitesLost: satellitesLost > 0 ? satellitesLost : undefined,
     siege: {
       objective, layers: SIEGE_LAYERS, breached, guard: guardInfo,

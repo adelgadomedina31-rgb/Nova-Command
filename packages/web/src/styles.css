@@ -1366,3 +1366,24 @@ input { font: inherit; }
 @media (max-width: 560px) { .am-arow { grid-template-columns: 44px 1fr; } .am-arow-acts { grid-column: 1 / -1; justify-content: flex-start; } }
 .salvage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; border-radius: 10px; background: linear-gradient(120deg, #1c2a1a55, #0b1222); border: 1px solid #5fdca044; margin-top: 6px; }
 .am-note { grid-column: 1 / -1; line-height: 1.35; }
+
+/* Ficha de edificio: rendimiento por nivel. */
+.lvl-table td:nth-child(2) { min-width: 9rem; }
+.lvl-table tr.lvl-now td { background: rgba(90, 180, 255, 0.08); }
+.lvl-tag { display: inline-block; margin-left: 0.35rem; padding: 0 0.35rem; border-radius: 6px; font-size: 0.68rem; background: rgba(90, 180, 255, 0.2); color: #9fd3ff; vertical-align: middle; }
+.salvage.stolen { background: linear-gradient(120deg, #3a161655, #0b1222); border-color: #ff7a7a44; }
+.loot-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+.loot-table th { text-align: right; font-weight: 500; color: var(--muted, #8a96ad); font-size: 0.72rem; padding: 2px 6px; }
+.loot-table td { text-align: right; padding: 3px 6px; border-top: 1px solid #ffffff10; }
+.loot-table td:first-child, .loot-table th:first-child { text-align: left; }
+.loot-item { display: inline-flex; align-items: center; gap: 6px; }
+.note-hint { padding: 8px 10px; border-radius: 10px; background: #1b2438; border: 1px solid #4f6a9a55; margin: 6px 0; }
+.salvage .loot-table { flex-basis: 100%; }
+.toggle-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; margin-top: 8px; border-radius: 10px; background: #121a2b; border: 1px solid #ffffff14; cursor: pointer; }
+.toggle-row input { margin-top: 3px; width: 18px; height: 18px; accent-color: #4fd1c5; flex: none; }
+.hx-sources { margin-top: 10px; }
+.hx-sources summary { cursor: pointer; font-weight: 600; color: #7fe3d6; }
+.hx-sources ul { margin: 6px 0 0; padding-left: 1.1rem; display: grid; gap: 4px; }
+.goods-stock { display: grid; gap: 4px; margin: 6px 0; }
+.gs-row { display: grid; grid-template-columns: minmax(7rem, auto) 1fr auto; gap: 8px; align-items: center; }
+.gs-row > span:first-child { display: inline-flex; gap: 5px; align-items: center; }

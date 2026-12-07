@@ -25,7 +25,7 @@ import { isExplored, systemAt } from "./colonies";
 import { advance } from "./economy";
 import {
   SIEGE_LAYERS, SPACE_APPROACH, addReport, awardXp, battleSeed, burnAmmo, burnFuel, cargoCapacity, count, defenseFleets, distance, fleetSpeed,
-  goHome, groups, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, securityAt, stowGoods, travelTimeMs,
+  goHome, groups, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
 } from "./fleet";
 import { stations, stationById } from "./market";
 import { addStock } from "./industry";
@@ -202,15 +202,33 @@ const spawnMercante: Spawner = (state, rng, t) => {
   const security = securityAt(state, way);
   const gap = sysGap(a.coords, b.coords);
   const threat = rng.chance({ alta: 0.25, baja: 0.55, sin_ley: 0.8 }[security]) ? pirateRaiders(security, rng, 1.2, "Piratas de ruta") : undefined;
+  // Una de cada tres es una cisterna de hélix: paga la escolta en hélix y, si la asaltas, lleva mucho.
+  if (rng.chance(TANKER.chance)) {
+    delete ships.carguero_mediano;
+    ships.cisterna_ligera = 2 + rng.int(3);
+    if (gap > 10 || rng.chance(0.4)) ships.cisterna_pesada = 1 + rng.int(2);
+    const helix = Math.round(TANKER.helix + TANKER.helixPerSystem * gap + rng.int(TANKER.helix));
+    return newEvent(state, "mercante", t, b.coords, `Cisterna de hélix de ${a.owner} rumbo a ${b.name}`,
+      `Una cisterna de ${a.owner} lleva ${helix.toLocaleString("es-ES")} de hélix de ${a.name} a ${b.name}. Escóltala y te paga parte en hélix; asáltala con naves de tanques (cisternas o naves de suministro) para llevarte el combustible.`, departAt + travel, {
+        from: a.coords, fromName: a.name, way, departAt, wayAt: departAt + travel * 0.5, arriveAt: departAt + travel,
+        threatAt: threat ? departAt + travel * (0.62 + 0.3 * rng.next()) : undefined, threat,
+        ships, pilots: 1, commander: 1, worldId: a.worldId, stationId: b.stationId, toWorldId: b.worldId, tanker: true,
+        reward: Math.round((400 + 50 * gap) * PAY[security]), rewardGoods: { helix: Math.round(helix * TANKER.escortShare) },
+        loot: resLoot(rng, 1500 + 100 * gap), goods: { helix }, nextAt: departAt,
+      });
+  }
   return newEvent(state, "mercante", t, b.coords, `Convoy de ${a.owner} rumbo a ${b.name}`,
     `Un convoy de ${a.owner} sale de ${a.name} hacia ${b.name} con mena y materiales.`, departAt + travel, {
       from: a.coords, fromName: a.name, way, departAt, wayAt: departAt + travel * 0.5, arriveAt: departAt + travel,
       threatAt: threat ? departAt + travel * (0.62 + 0.3 * rng.next()) : undefined, threat,
       ships, pilots: 1, commander: 1, worldId: a.worldId, stationId: b.stationId, toWorldId: b.worldId,
       reward: Math.round((700 + 90 * gap) * PAY[security]), loot: resLoot(rng, 6000 + 400 * gap),
-      goods: { componentes: 10 + rng.int(30), aleaciones: 10 + rng.int(30) }, nextAt: departAt,
+      goods: { componentes: 10 + rng.int(30), aleaciones: 10 + rng.int(30), helix: 200 + rng.int(600) }, nextAt: departAt,
     });
 };
+
+/** Cisternas de hélix: probabilidad entre los convoyes, carga y parte que pagan a la escolta. */
+export const TANKER = { chance: 0.35, helix: 3000, helixPerSystem: 250, escortShare: 0.15 };
 
 const spawnColonos: Spawner = (state, rng, t) => {
   const w = worldOf(state);
@@ -273,7 +291,9 @@ const spawnMercader: Spawner = (state, rng, t) => {
   const pool = [...MERCHANT_GOODS];
   const offers: WorldEvent["offers"] = [];
   for (let i = 0; i < 3; i++) {
-    const item = pool.splice(rng.int(pool.length), 1)[0]!;
+    // Casi siempre trae hélix: es lo que más falta en la frontera.
+    const hx = i === 0 && rng.chance(0.6) ? pool.indexOf("helix") : -1;
+    const item = pool.splice(hx >= 0 ? hx : rng.int(pool.length), 1)[0]!;
     const price = Math.max(1, Math.round(REF_PRICE[item] * (0.62 + 0.22 * rng.next()) * 10) / 10);
     const qty = Math.max(10, Math.round((4000 / Math.max(1, REF_PRICE[item])) * (0.6 + 0.8 * rng.next())));
     offers.push({ item, qty, price });
@@ -874,9 +894,8 @@ function shareLoot(ms: Mission[], loot: Resources, goods?: Goods): Resources {
 }
 
 /** Botín de bienes de una victoria: lo que llevaba el enemigo (convoy) y lo rescatado de sus restos. */
-function winGoods(ms: Mission[], enemy: SideResult, seed: number, carried?: Goods): Goods | undefined {
-  const got = stowGoods(ms, mergeGoods(carried, salvageFrom(enemy, seed)));
-  return Object.keys(got).length > 0 ? got : undefined;
+function winGoods(ms: Mission[], enemy: SideResult, seed: number, carried?: Goods): { salvage?: Goods; salvageFound?: Goods } {
+  return salvageInto(ms, mergeGoods(carried, salvageFrom(enemy, seed)));
 }
 
 const outcomeOf = (battle: BattleResult, mySide: "atacante" | "defensor"): BattleReport["outcome"] =>
@@ -906,10 +925,10 @@ function ambushAtWay(state: GameState, e: WorldEvent, t: number): "none" | "won"
   let note = "";
   let loot: Resources | undefined;
   let bounty: number | undefined;
-  let salvage: Goods | undefined;
+  let sv: { salvage?: Goods; salvageFound?: Goods } = {};
   if (won) {
     loot = shareLoot(atk, e.loot ?? ZERO());
-    salvage = winGoods(atk, r.battle.defensor, e.id * 31 + 7, e.goods);
+    sv = winGoods(atk, r.battle.defensor, e.id * 31 + 7, e.goods);
     if (e.kind === "jefe_elite") {
       bounty = e.reward ?? 0;
       state.credits += bounty;
@@ -919,7 +938,7 @@ function ambushAtWay(state: GameState, e: WorldEvent, t: number): "none" | "won"
   } else note = "El convoy se defendió y siguió su camino.";
   report(state, e, t, {
     kind: "ataque", title: `${e.kind === "mercante" ? "Asalto al convoy" : e.kind === "jefe_elite" ? "Caza del jefe de élite" : "Intercepción pirata"} · ${e.title}`,
-    playerSide: "atacante", battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, salvage, bounty, note,
+    playerSide: "atacante", battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, bounty, note,
   });
   spawnDebris(state, t, e.way!, r.battle.debris, lostOf(r.battle.defensor), e.id);
   for (const m of atk) release(state, m, t, e.way!);
@@ -942,7 +961,7 @@ function threatHits(state: GameState, e: WorldEvent, t: number): boolean {
   if (escorts.length > 0) {
     report(state, e, t, {
       kind: "escolta", title: `Piratas contra ${e.title}`, playerSide: "defensor", battle: r.battle, outcome: outcomeOf(r.battle, "defensor"),
-      salvage: held ? winGoods(escorts, r.battle.atacante, e.id * 37 + 3) : undefined,
+      ...(held ? winGoods(escorts, r.battle.atacante, e.id * 37 + 3) : {}),
       note: held ? "Piratas rechazados: seguís adelante." : "Los piratas se impusieron. Tu escolta vuelve a la base.",
     });
   } else {
@@ -982,7 +1001,7 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
   let note = "";
   let loot: Resources | undefined;
   let bounty: number | undefined;
-  const salvage = won ? winGoods([m], r.battle.defensor, e.id * 41 + m.id) : undefined;
+  const sv = won ? winGoods([m], r.battle.defensor, e.id * 41 + m.id) : {};
   if (won && e.kind === "bloqueo") {
     bounty = e.reward ?? 0;
     state.credits += bounty;
@@ -996,7 +1015,7 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
   } else note = "No pudiste con ellos.";
   report(state, e, t, {
     kind: "ataque", title: `${e.kind === "bloqueo" ? "Romper el bloqueo" : "Saqueo a mineros"} · ${e.placeName}`, playerSide: "atacante",
-    battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, salvage, bounty, note,
+    battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, bounty, note,
   });
   spawnDebris(state, t, e.coords, r.battle.debris, lostOf(r.battle.defensor), e.id * 13 + m.id);
 }
@@ -1014,9 +1033,11 @@ function rescue(state: GameState, e: WorldEvent, m: Mission, t: number) {
   }
   const got = shareLoot([m], loot);
   for (const r of RESOURCES) loot[r] = Math.max(0, loot[r] - got[r]);
+  const found = { ...e.goods };
   const took = stowGoods([m], e.goods);
   for (const [g, n] of Object.entries(took) as [GoodId, number][]) e.goods[g] = Math.max(0, (e.goods[g] ?? 0) - n);
   const salvage = Object.keys(took).length > 0 ? took : undefined;
+  const salvageFound = Object.values(found).some((n) => (n ?? 0) > 0) ? found : undefined;
   let note = "";
   if (e.wreck) {
     m.damaged.push({ id: e.wreck.id, hull: e.wreck.hull });
@@ -1025,7 +1046,7 @@ function rescue(state: GameState, e: WorldEvent, m: Mission, t: number) {
   }
   const left = loot.ferrita + loot.silicio + loot.helio3;
   report(state, e, t, {
-    kind: "reciclaje", title: `Rescate en ${e.placeName}`, outcome: "informe", collected: { ferrita: got.ferrita, silicio: got.silicio }, salvage,
+    kind: "reciclaje", title: `Rescate en ${e.placeName}`, outcome: "informe", collected: { ferrita: got.ferrita, silicio: got.silicio }, salvage, salvageFound,
     note: (left > 0 ? `Quedan ${left.toLocaleString("es-ES")} de chatarra.` : "No queda nada.") + note,
   });
   if (left <= 0) finish(state, e, t, "Restos recogidos por tus recicladores", true);
@@ -1071,9 +1092,16 @@ function stepTravel(state: GameState, e: WorldEvent, t: number) {
   }
   if (escorts.length > 0 && e.reward) {
     state.credits += e.reward;
+    // El pago en bienes (hélix de las cisternas) lo entregan en el planeta de donde salió la escolta.
+    let paid = "";
+    const home = state.planets.find((p) => p.id === escorts[0]!.planetId);
+    if (home && e.rewardGoods) {
+      for (const [g, n] of Object.entries(e.rewardGoods) as [GoodId, number][]) if (n > 0) addStock(home, g, n);
+      paid = ` y ${Object.entries(e.rewardGoods).map(([g, n]) => `${Math.round(n as number).toLocaleString("es-ES")} de ${g === "helix" ? "hélix" : g}`).join(", ")} que dejan en ${home.name}`;
+    }
     report(state, e, t, {
-      kind: "escolta", title: `Escolta cumplida · ${e.title}`, outcome: "victoria", bounty: e.reward,
-      note: `${text}. Te pagan ${e.reward.toLocaleString("es-ES")} créditos. Tu flota vuelve a la base desde ${e.placeName}.`,
+      kind: "escolta", title: `Escolta cumplida · ${e.title}`, outcome: "victoria", bounty: e.reward, received: home && e.rewardGoods ? { ...e.rewardGoods } : undefined,
+      note: `${text}. Te pagan ${e.reward.toLocaleString("es-ES")} créditos${paid}. Tu flota vuelve a la base desde ${e.placeName}.`,
     });
   }
   for (const m of escorts) release(state, m, t, e.coords);
@@ -1194,11 +1222,11 @@ function stepBatalla(state: GameState, e: WorldEvent, t: number) {
     note += ` Te llevas parte del botín.${mark(state, t, e.coords)}`;
   }
   // Quien gana con tu ayuda rescata algo de los restos del vencido.
-  const salvage = ma.length > 0 && aWon ? winGoods(ma, r.battle.defensor, e.id * 43 + 1)
-    : mb.length > 0 && r.battle.winner === "defensor" ? winGoods(mb, r.battle.atacante, e.id * 43 + 2) : undefined;
+  const sv = ma.length > 0 && aWon ? winGoods(ma, r.battle.defensor, e.id * 43 + 1)
+    : mb.length > 0 && r.battle.winner === "defensor" ? winGoods(mb, r.battle.atacante, e.id * 43 + 2) : {};
   report(state, e, t, {
     kind: mine ? "ataque" : "suceso", npc: !mine, title: e.title, playerSide: ma.length > 0 ? "atacante" : mb.length > 0 ? "defensor" : undefined,
-    battle: r.battle, outcome: ma.length > 0 ? outcomeOf(r.battle, "atacante") : mb.length > 0 ? outcomeOf(r.battle, "defensor") : "informe", loot, salvage, bounty, note,
+    battle: r.battle, outcome: ma.length > 0 ? outcomeOf(r.battle, "atacante") : mb.length > 0 ? outcomeOf(r.battle, "defensor") : "informe", loot, ...sv, bounty, note,
   }, mine);
   spawnDebris(state, t, e.coords, r.battle.debris, [...lostOf(r.battle.atacante), ...lostOf(r.battle.defensor)], e.id * 19);
   for (const m of [...ma, ...mb]) release(state, m, t, e.coords);
