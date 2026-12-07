@@ -2,7 +2,7 @@
  * Formaciones de flota: en qué fila va cada clase de casco. La vanguardia
  * recibe más fuego y pega un poco más; la retaguardia está a cubierto mientras
  * aguanten las filas de delante, pero desde allí no llegan las armas de corto
- * alcance (cañones ligeros, antiaéreas, micromisiles).
+ * alcance (las armas S: cañones ligeros y rotativos, láseres de pulso, micromisiles).
  */
 import { hullClassOf, type HullClass, type ShipClass } from "./ships";
 

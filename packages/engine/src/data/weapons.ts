@@ -2,11 +2,12 @@
  * Familias de armas: cómo disparan (ráfagas por disparo), cuánto siguen a un
  * blanco ágil y qué munición usan. Las naves esquivan según su tamaño: un caza
  * es difícil de acertar con un cañón pesado o un torpedo, y casi imposible de
- * fallar con una antiaérea.
+ * fallar con un arma S. "Antiaérea" no es un arma sino un papel: lo hacen las
+ * armas S (cañones rotativos, cañones ligeros, láseres de pulso y micromisiles).
  */
 import type { ShipTag, Weapon } from "./ships";
 
-export type WeaponFamily = "proyectil" | "antiaerea" | "riel" | "laser" | "plasma" | "ionico" | "misil" | "torpedo" | "bomba" | "mina";
+export type WeaponFamily = "proyectil" | "rotativo" | "riel" | "laser" | "plasma" | "ionico" | "misil" | "torpedo" | "bomba" | "mina";
 
 export interface FamilyInfo {
   name: string;
@@ -23,7 +24,7 @@ export interface FamilyInfo {
 
 export const FAMILIES: Record<WeaponFamily, FamilyInfo> = {
   proyectil: { name: "Cañones", ammoName: "proyectiles", burst: 8, tracking: 0.3 },
-  antiaerea: { name: "Antiaéreas", ammoName: "metralla", burst: 12, tracking: 0.85 },
+  rotativo: { name: "Cañones rotativos", ammoName: "metralla", burst: 12, tracking: 0.6 },
   riel: { name: "Cañones de riel", ammoName: "proyectiles de riel", burst: 4, tracking: 0.2 },
   laser: { name: "Láseres", ammoName: "células de enfoque", burst: 10, tracking: 0.55 },
   plasma: { name: "Plasma", ammoName: "cargas de plasma", burst: 3, tracking: 0.1 },
@@ -39,7 +40,7 @@ export const FAMILY_IDS = Object.keys(FAMILIES) as WeaponFamily[];
 /** Familia de un arma por su nombre (y su tipo de daño si el nombre no lo dice). */
 export function familyOf(w: Weapon): WeaponFamily {
   const n = w.name.toLowerCase();
-  if (n.includes("antiaérea")) return "antiaerea";
+  if (n.includes("rotativ")) return "rotativo";
   if (n.includes("riel")) return "riel";
   if (n.includes("láser") || n.includes("laser")) return "laser";
   if (n.includes("plasma")) return "plasma";
@@ -81,11 +82,14 @@ export const usesAmmoFamily = (f: WeaponFamily) => f !== "mina";
  */
 export type WeaponSize = "S" | "M" | "L";
 
-export const SIZES: Record<WeaponSize, { name: string; burst: number; charges: number }> = {
-  /** burst: multiplica la ráfaga de la familia; charges: cargas de munición que gasta cada ráfaga. */
-  S: { name: "ligera", burst: 1.5, charges: 1 },
-  M: { name: "media", burst: 1, charges: 3 },
-  L: { name: "pesada", burst: 0.5, charges: 8 },
+export const SIZES: Record<WeaponSize, { name: string; burst: number; charges: number; tracking: number; role: string }> = {
+  /**
+   * burst: multiplica la ráfaga de la familia; charges: cargas de munición que gasta cada ráfaga;
+   * tracking: seguimiento que suma (las S giran rápido y siguen a los cazas; las L, mal).
+   */
+  S: { name: "ligera", burst: 1.5, charges: 1, tracking: 0.3, role: "antiaérea: cazas, misiles y naves ligeras" },
+  M: { name: "media", burst: 1, charges: 3, tracking: 0, role: "batería principal: fragatas, destructores y cruceros" },
+  L: { name: "pesada", burst: 0.5, charges: 8, tracking: -0.1, role: "artillería pesada: naves de línea, capitales y defensas" },
 };
 
 /** Tamaño de un arma: el que diga su ficha o, si no, el de su nombre. */
@@ -93,8 +97,26 @@ export function sizeOf(w: Weapon): WeaponSize {
   if (w.size) return w.size;
   const n = w.name.toLowerCase();
   if (/pesad|capital|400 mm|torpedo pesado|bombas/.test(n)) return "L";
-  if (/40 mm|20 mm|30 mm|antiaérea\b|micromisil|ligero|torreta|mina/.test(n) && !/láser ligero|riel ligero|torpedo ligero/.test(n)) return "S";
+  if (/40 mm|20 mm|30 mm|rotativo|micromisil|ligero|torreta|mina/.test(n) && !/láser ligero|riel ligero|torpedo ligero/.test(n)) return "S";
   return "M";
+}
+
+/** Cuánto sigue un arma a un blanco ágil (0..0,95): la familia más el tamaño. */
+export const trackingOf = (w: Weapon) => Math.max(0, Math.min(0.95, FAMILIES[familyOf(w)].tracking + SIZES[sizeOf(w)].tracking));
+
+/**
+ * Antiaérea: toda arma S de tiro directo o guiado (cañones rotativos y ligeros,
+ * láseres de pulso, micromisiles). Prefieren a los cazas.
+ */
+export function isAntiFighter(w: Weapon): boolean {
+  const f = familyOf(w);
+  return sizeOf(w) === "S" && f !== "torpedo" && f !== "bomba" && f !== "mina";
+}
+
+/** Defensa de punto: los cañones rotativos (de cualquier tamaño) y los láseres S derriban misiles en vuelo. */
+export function isPointDefense(w: Weapon): boolean {
+  const f = familyOf(w);
+  return f === "rotativo" || (f === "laser" && sizeOf(w) === "S");
 }
 
 /** Proyectiles de una ráfaga de esta arma. */
@@ -103,7 +125,7 @@ export const burstOf = (w: Weapon) => Math.max(1, Math.round(FAMILIES[familyOf(w
 // ───────────── Líneas de suministro ─────────────
 
 /**
- * Munición básica por líneas: proyectiles para cañones, antiaéreas y riel;
+ * Munición básica por líneas: proyectiles para cañones, cañones rotativos y riel;
  * misiles para misiles, torpedos y bombas; y celdas de energía (cargadores de
  * láser, plasma e iónicos), que se cargan con la energía de las baterías.
  */
@@ -132,7 +154,7 @@ export const emptySupplies = (): Supplies => ({ proyectil: 0, misil: 0, celda: 0
  * Alcance de un arma. Al acercarse a un planeta o a una base, primero solo
  * llegan las de largo alcance (riel, torpedos, misiles medianos y pesados y la
  * artillería L), luego las de alcance medio (láser, plasma, iónicos y cañones
- * M) y al final todas (cañones ligeros, antiaéreas, micromisiles, bombas y minas).
+ * M) y al final todas (las armas S, bombas y minas).
  */
 export type WeaponRange = "largo" | "medio" | "corto";
 
@@ -141,7 +163,7 @@ export const RANGE_NAMES: Record<WeaponRange, string> = { largo: "largo alcance"
 export function rangeOf(w: Weapon): WeaponRange {
   const f = familyOf(w);
   const s = sizeOf(w);
-  if (f === "antiaerea" || f === "mina" || f === "bomba") return "corto";
+  if (f === "rotativo" || f === "mina" || f === "bomba") return "corto";
   if (f === "riel" || f === "torpedo") return "largo";
   if (f === "misil") return s === "S" ? "corto" : "largo";
   if (s === "L") return "largo";

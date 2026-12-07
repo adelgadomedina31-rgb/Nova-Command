@@ -7,7 +7,7 @@
 import type { GameState, Planet } from "@nova/engine";
 
 export type Tab =
-  | "planeta" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
+  | "planeta" | "energia" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
   | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida";
 
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
@@ -27,6 +27,7 @@ const ICONS = {
   report: <path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />,
   gear: <><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></>,
   market: <path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 20v-6h6v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
+  bolt: <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
   chevron: <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
 };
 
@@ -42,6 +43,7 @@ export function Icon({ name, size = 20 }: { name: keyof typeof ICONS; size?: num
 export function navGroups(p: Planet): { title: string; items: Item[] }[] {
   const kind = p.kind ?? "planeta";
   const home: Item = { id: "planeta", label: kind === "luna" ? "Luna" : kind === "puesto" ? "Puesto avanzado" : "Planeta", icon: kind === "luna" ? "moon" : "planet" };
+  const energy: Item = { id: "energia", label: "Energía y hélix", icon: "bolt" };
   const prod: Item[] =
     kind === "planeta"
       ? [
@@ -61,7 +63,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
             { id: "municion", label: "Munición", icon: "ammo" },
           ];
   return [
-    { title: kind === "planeta" ? "Planeta" : kind === "luna" ? "Luna" : "Puesto", items: kind === "planeta" ? [home, { id: "investigacion", label: "Investigación", icon: "flask" }] : [home] },
+    { title: kind === "planeta" ? "Planeta" : kind === "luna" ? "Luna" : "Puesto", items: kind === "planeta" ? [home, energy, { id: "investigacion", label: "Investigación", icon: "flask" }] : [home, energy] },
     { title: "Producción", items: prod },
     {
       title: "Flotas",

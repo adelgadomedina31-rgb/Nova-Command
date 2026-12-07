@@ -205,11 +205,11 @@ describe("naves, variantes y defensas", () => {
     }
   });
 
-  it("el destructor Lebrel pega más a cazas y menos a naves grandes", () => {
-    const w = SHIP_CLASSES.destructor_lebrel!.weapons[0]!;
-    expect(vsMultiplier(w, SHIP_CLASSES.caza_ligero!)).toBeCloseTo(1.4);
-    expect(vsMultiplier(w, SHIP_CLASSES.acorazado!)).toBeCloseTo(0.8);
-    expect(vsMultiplier(w, SHIP_CLASSES.crucero!)).toBe(1);
+  it("el destructor Lebrel cambia láseres medios por armas S: más fuego contra cazas, menos contra naves grandes", () => {
+    const by = (id: string, size: "S" | "M" | "L") =>
+      SHIP_CLASSES[id]!.weapons.filter((w) => (w.size ?? "M") === size).reduce((a, w) => a + w.damage * w.shots, 0);
+    expect(by("destructor_lebrel", "S")).toBeGreaterThan(by("destructor", "S") * 1.5);
+    expect(by("destructor_lebrel", "M")).toBeLessThan(by("destructor", "M"));
   });
 
   it("el bombardero de línea destroza defensas pero apenas daña naves", () => {

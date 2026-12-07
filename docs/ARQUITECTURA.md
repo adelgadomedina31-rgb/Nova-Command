@@ -133,6 +133,14 @@ La versión 12 del guardado añade flota defensora, búnkeres, defensas derribad
 
 La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa la mitad del helio-3 guardado a hélix y convierte el combustible de salto en hélix.
 
+## Baterías, depósito de hélix, logística y armas S/M/L (save v14)
+
+- **Baterías** (`goods.bateria`, 25 de energía cada una): las fabrica la Planta de baterías (`planta_baterias`) con la energía que sobra y 4 de silicio, a un ritmo libre de 0 a 100 % (`Planet.batteryPct`, `setBatteryPct`), hasta el tope del Banco de baterías (`batteryCapacity`). Si falta energía se gastan (`batteryDrainRate`). Se comercian y viajan en la bodega general. `productionRates().batteries` da la carga (+) o el gasto (−) por hora. Vista web `energy.tsx` (pestaña "Energía y hélix").
+- **Depósito de hélix** (`deposito_helix`, `helixCapacity` = capacidad de almacén): con el depósito lleno la Planta de hélix para.
+- **Logística**: solo munición y hélix, sin víveres (se quitó la autonomía y `Mission.suppliedUntil`). Munición S/M/L (`nave_suministro`, `nave_suministro_media`, `nave_arsenal`), hélix S/M/L (`cisterna_ligera`, `cisterna`, `cisterna_pesada`) y mixtas L/XL (`nodriza_logistica`, `nodriza_flota`).
+- **Armas**: "antiaérea" es un papel, no un arma. Las armas S siguen mejor (`SIZES[s].tracking`, `trackingOf`), las S de tiro directo son antiaéreas (`isAntiFighter`) y los cañones rotativos y láseres S hacen defensa de punto (`isPointDefense`). Familia `rotativo` en lugar de `antiaerea`. Cada variante lleva su propio armamento (`VARIANTS[].weapons`).
+- **Flota atracada** (`fleetdock.tsx`): resumen de fuerza y naves por tipo y clase.
+
 ## Próximas fases
 
 La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.

@@ -7,7 +7,7 @@
 import { RESOURCES, type ResourceId } from "./buildings";
 import type { TechId } from "./research";
 
-export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "helix" | "municion" | "misiles" | "celda_energia";
+export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "helix" | "bateria" | "municion" | "misiles" | "celda_energia";
 export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma"];
 export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "helix"];
 /**
@@ -15,11 +15,17 @@ export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "h
  * (el helio-3 es solo la materia prima). Se comercia y solo sirve para volar.
  */
 export const FUEL: GoodId = "helix";
+/**
+ * Baterías: energía guardada en unidades que se fabrican en la Planta de
+ * baterías, se guardan en el Banco de baterías, se comercian y viajan en la
+ * bodega de los transportes. Cuando falta energía, el planeta las gasta.
+ */
+export const ENERGY_GOODS: readonly GoodId[] = ["bateria"];
 /** La munición básica también se compra y se vende: en el planeta vive en el depósito de munición. */
 export const MUNITION_GOODS: readonly GoodId[] = ["municion", "misiles", "celda_energia"];
 /** Línea del depósito de munición en la que vive cada bien de munición. */
 export const MUNITION_LINE: Partial<Record<GoodId, "proyectil" | "misil" | "celda">> = { municion: "proyectil", misiles: "misil", celda_energia: "celda" };
-export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...REFINED_GOODS, ...MUNITION_GOODS];
+export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...REFINED_GOODS, ...ENERGY_GOODS, ...MUNITION_GOODS];
 export type Goods = Partial<Record<GoodId, number>>;
 
 /** Todo lo que se compra y se vende: los tres recursos y los bienes. */
@@ -37,6 +43,7 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   aleaciones: "Aleaciones",
   componentes: "Componentes electrónicos",
   helix: "Hélix",
+  bateria: "Baterías",
   municion: "Proyectiles",
   misiles: "Misiles",
   celda_energia: "Celdas de energía",
@@ -53,6 +60,7 @@ export const REF_PRICE: Record<ItemId, number> = {
   aleaciones: 9,
   componentes: 26,
   helix: 5,
+  bateria: 14,
   municion: 12,
   misiles: 70,
   celda_energia: 9,
@@ -110,8 +118,16 @@ export const RECIPE_IDS = Object.keys(RECIPES) as RecipeId[];
 export const HELIX = { factor: 12, ratio: 1.25 };
 
 /**
+ * Baterías. Cada una guarda `energy` de energía (unidades por hora de juego) y
+ * cuesta `silicio` al fabricarla. La Planta de baterías carga como mucho
+ * `plantFactor · N · 1,1^N` por hora a x1, y solo con la energía que sobra.
+ * Sin Banco de baterías, un planeta guarda `planetBase`.
+ */
+export const BATTERY = { energy: 25, silicio: 4, plantFactor: 4, planetBase: 20, bankFactor: 160, emptyBelow: 1e-6 };
+
+/**
  * Bodegas (al estilo de EVE): cada cosa va en su bodega y ocupa un volumen por unidad.
- * General: mena (ferrita, silicio, helio-3, raros) y refinados. Combustible: hélix.
+ * General: mena (ferrita, silicio, helio-3, raros), refinados y baterías. Combustible: hélix.
  * Munición: proyectiles, misiles y celdas. El combustible y la munición abultan más.
  */
 export type HoldId = "general" | "combustible" | "municion";
@@ -119,7 +135,7 @@ export const HOLD_IDS: readonly HoldId[] = ["general", "combustible", "municion"
 export const HOLD_NAMES: Record<HoldId, string> = { general: "Bodega de carga", combustible: "Tanques de carga", municion: "Pañol de munición" };
 export const ITEM_VOLUME: Record<ItemId, number> = {
   ferrita: 1, silicio: 1, helio3: 1, iridio: 1, xenon: 1, cristal_plasma: 1, aleaciones: 1, componentes: 1,
-  helix: 2, municion: 2, misiles: 6, celda_energia: 2,
+  helix: 2, bateria: 2, municion: 2, misiles: 6, celda_energia: 2,
 };
 export const holdOf = (item: ItemId): HoldId => (item === "helix" ? "combustible" : MUNITION_GOODS.includes(item as GoodId) ? "municion" : "general");
 

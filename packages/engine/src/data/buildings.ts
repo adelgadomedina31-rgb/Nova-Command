@@ -43,8 +43,11 @@ export type BuildingId =
   | "bunker_ferrita"
   | "bunker_silicio"
   | "bunker_helio3"
-  // Combustible: el helio-3 se refina en hélix.
-  | "planta_helix";
+  // Combustible: el helio-3 se refina en hélix y se guarda en su depósito.
+  | "planta_helix"
+  | "deposito_helix"
+  // Baterías: se fabrican con la energía que sobra.
+  | "planta_baterias";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
 
@@ -64,7 +67,7 @@ export interface BuildingDef {
   energyUse?: number;
   /** Central: energía producida = factor · N · 1.1^N. */
   energyOut?: number;
-  /** Baterías: energía que guarda (factor · N · 1.1^N). */
+  /** Banco de baterías: baterías que guarda (factor · N · 1.1^N). */
   battery?: number;
   /** Almacén: recurso cuya capacidad amplía. */
   stores?: ResourceId;
@@ -245,9 +248,9 @@ Object.assign(BUILDINGS, {
   }),
   banco_baterias: def({
     id: "banco_baterias", name: "Banco de baterías", kind: "energia",
-    baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.7, battery: 4000,
+    baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.7, battery: 160,
     requires: { central_termica: 4 }, requiresTech: { ingenieria_energetica: 2 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
-    description: "Guarda la energía que sobra. Si las centrales se dañan o caen los satélites, el planeta tira de la reserva sin perder producción hasta vaciarla. También carga las celdas de energía de láseres y plasma, que se pueden vender o descargar de vuelta a la batería.",
+    description: "Central blindada donde se guardan las baterías que fabrica la Planta de baterías: cada nivel amplía el tope. Si las centrales se dañan o caen los satélites, el planeta gasta baterías y no pierde producción hasta vaciarlas.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 
@@ -275,7 +278,19 @@ Object.assign(BUILDINGS, {
     id: "planta_helix", name: "Planta de hélix", kind: "industria",
     baseCost: { ferrita: 400, silicio: 200, helio3: 0 }, costGrowth: 1.5, energyUse: 10,
     requires: { extractor_helio3: 1 }, onlyOn: EVERYWHERE, moonMax: [5, 8, 12],
-    description: "Refina el helio-3 recién extraído en hélix, el único combustible que queman las naves: 1,25 de helio-3 por unidad. Al mismo nivel que el extractor transforma casi todo; puedes bajar el ritmo para guardar helio-3 para obras.",
+    description: "Refina el helio-3 recién extraído en hélix, el único combustible que queman las naves: 1,25 de helio-3 por unidad. Al mismo nivel que el extractor transforma casi todo; puedes bajar el ritmo para guardar helio-3 para obras. Para cuando el Depósito de hélix está lleno.",
+  }),
+  deposito_helix: def({
+    id: "deposito_helix", name: "Depósito de hélix", kind: "almacen",
+    baseCost: { ferrita: 1000, silicio: 1000, helio3: 0 }, costGrowth: 2,
+    requires: { planta_helix: 1 }, onlyOn: EVERYWHERE,
+    description: "Tanques blindados y enterrados para el hélix refinado. Cada nivel amplía cuánto hélix cabe en el asentamiento; con el depósito lleno, la Planta de hélix se detiene.",
+  }),
+  planta_baterias: def({
+    id: "planta_baterias", name: "Planta de baterías", kind: "energia",
+    baseCost: { ferrita: 1500, silicio: 2500, helio3: 300 }, costGrowth: 1.6,
+    requires: { central_termica: 2 }, requiresTech: { ingenieria_energetica: 1 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
+    description: "Fabrica baterías con la energía que sobra (25 de energía y 4 de silicio cada una) al ritmo que elijas. Se guardan en el Banco de baterías, se venden en el mercado y las llevan los transportes. Sin energía sobrante no carga.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

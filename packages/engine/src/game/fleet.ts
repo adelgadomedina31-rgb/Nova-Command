@@ -549,8 +549,6 @@ export interface MissionPlan {
   tank: number;
   /** Con lo cargado no llega para volver: la vuelta irá a la deriva. */
   drift: boolean;
-  /** Cuánto aguanta la flota lejos de casa (víveres y repuestos), en ms de reloj real. */
-  autonomyMs: number;
   cargo: number;
   /** Bodegas de la flota y lo que queda libre después del hélix y la munición del viaje (volumen). */
   holds: Holds;
@@ -836,7 +834,7 @@ export function planMission(
     value: {
       ships: healthy, damaged, distance: leg.distance, travelMs: leg.ms,
       backMs: kind === "despliegue" ? 0 : drift ? driftMs(back.ms, fuel, fuelOneWay, fuelNeed) : back.ms,
-      fuel, fuelNeed, fuelOneWay, combatReserve, tank, drift, cargo, holds, free, autonomyMs: fleetAutonomyMs(state, chosen, damaged), ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
+      fuel, fuelNeed, fuelOneWay, combatReserve, tank, drift, cargo, holds, free, ammoCharges, supply, supplyCap, supplyLow, ammoCapacity, mining,
     },
   };
 }
@@ -907,7 +905,6 @@ export function launchMission(
   for (const l of SUPPLY_IDS) aboard[l] = Math.max(0, aboard[l] - v.supply[l]);
   m.loaded = { ...v.supply };
   m.fuelLoaded = v.fuel;
-  if (Number.isFinite(v.autonomyMs)) m.suppliedUntil = state.now + v.autonomyMs;
   m.fuelNeed = v.fuelNeed;
   m.fuelOneWay = v.fuelOneWay;
   if (v.drift && v.backMs > 0) m.drift = driftMs(1e6, v.fuel, v.fuelOneWay, v.fuelNeed) / 1e6;
@@ -1013,34 +1010,6 @@ export function supplyInHolds(ships: Record<string, number>, damaged: { id: stri
   return vol;
 }
 
-/** Lo que rinden las naves cuando la flota se queda sin víveres ni repuestos. */
-export const OUT_OF_SUPPLY_EFFICIENCY = 0.7;
-
-/**
- * Autonomía de una flota en días de juego: los días de suministro que lleva
- * cada nave más los víveres de las naves logísticas, repartidos entre todas.
- */
-export function fleetAutonomyDays(ships: Record<string, number>, damaged: { id: string }[] = []): number {
-  let stock = 0;
-  let n = 0;
-  const one = (id: string, k: number) => {
-    const c = SHIP_CLASSES[id];
-    if (!c) return;
-    stock += k * (c.supplyDays + (c.logistics?.provisions ?? 0));
-    n += k;
-  };
-  for (const [id, k] of Object.entries(ships)) if (k > 0) one(id, k);
-  for (const d of damaged) one(d.id, 1);
-  return n > 0 ? stock / n : Infinity;
-}
-
-/** Autonomía en ms de reloj real (los días de juego van a la velocidad del universo). */
-export const fleetAutonomyMs = (state: GameState, ships: Record<string, number>, damaged: { id: string }[] = []) =>
-  Math.round((fleetAutonomyDays(ships, damaged) * 24 * HOUR) / state.speed);
-
-/** ¿Se quedó la flota sin suministros en el instante `t`? */
-export const outOfSupply = (m: Mission, t: number) => m.suppliedUntil !== undefined && t > m.suppliedUntil;
-
 /** Los tanques llevan el helio-3 de unos 60 000 km de viaje (ida y vuelta a unas tres galaxias). */
 export const FUEL_TANK_KM = 60;
 
@@ -1051,12 +1020,11 @@ export function missionAmmoType(m: Mission): string | undefined {
   return m.ammo && m.ammo !== "estandar" && (m.ammoLoaded ?? 0) > 0 ? m.ammo : undefined;
 }
 
-/** La flota de una misión para el combate, con su munición a bordo (y sin víveres, rinde menos). */
+/** La flota de una misión para el combate, con su munición y su hélix a bordo. */
 function missionFleet(state: GameState, m: Mission, p: Planet, name: string, commander: { level: number; stars: number }, doctrine: Doctrine, t: number): FleetInput {
   return {
-    name: outOfSupply(m, t) ? `${name} (sin suministros)` : name, commander, doctrine, groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)),
+    name, commander, doctrine, groups: groups(m.ships, m.damaged, crewFn(p), missionAmmoType(m)),
     supply: m.loaded ?? emptySupplies(), specialCharges: m.ammoLoaded ?? 0,
-    efficiency: outOfSupply(m, t) ? OUT_OF_SUPPLY_EFFICIENCY : undefined,
     fuel: missionFuelLeft(m),
     rows: rowsFor(formationById(state, m.formation ?? "linea_cerrada"), [...Object.keys(m.ships), ...m.damaged.map((d) => d.id)], SHIP_CLASSES),
   };
@@ -1503,22 +1471,11 @@ function startMining(state: GameState, m: Mission, t: number) {
   x.since = t;
   x.banked = 0;
   x.fullAt = x.perHour > 0 ? t + Math.round((x.hold / x.perHour) * HOUR) : t;
-  capBySupply(m, t);
   const rng = createRng(battleSeed(state, m.id * 41 + 5));
   const chance = MINING.pirateChance[securityAt(state, target.coords)];
   x.pirateAt = rng.chance(chance) ? Math.round(t + rng.next() * (x.fullAt - t)) : null;
   m.phase = "orbita";
   m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
-}
-
-/** La extracción no dura más que los víveres de la flota. */
-function capBySupply(m: Mission, t: number) {
-  const x = m.mining!;
-  x.supplyEnds = false;
-  if (m.suppliedUntil !== undefined && m.suppliedUntil < x.fullAt) {
-    x.fullAt = Math.max(t, m.suppliedUntil);
-    x.supplyEnds = true;
-  }
 }
 
 /** Las mineras especializadas (draga de gas) sacan sobre todo su recurso: un 70 % de lo que extraen. */
@@ -1552,11 +1509,9 @@ function miningTick(state: GameState, m: Mission) {
   if (x.pirateAt != null && x.pirateAt <= x.fullAt) return miningPirates(state, m, x.pirateAt);
   bankOre(m, x.fullAt);
   addReport(state, {
-    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: ${x.supplyEnds ? "sin suministros" : "bodega llena"}`, outcome: "informe",
+    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: bodega llena`, outcome: "informe",
     mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined,
-    note: x.supplyEnds
-      ? "Se acabaron los víveres y repuestos: la flota corta la extracción y vuelve con lo que lleva. Lleva naves de suministro para quedarte más tiempo."
-      : "La flota vuelve a la base con la mena.",
+    note: "La flota vuelve a la base con la mena.",
   });
   goHome(state, m, t);
 }
@@ -1631,8 +1586,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   if (keepMining) {
     x.since = t;
     x.fullAt = t + Math.round(((x.hold - x.banked) / x.perHour) * HOUR);
-    capBySupply(m, t);
-    m.tickAt = x.fullAt;
+      m.tickAt = x.fullAt;
     return;
   }
   goHome(state, m, t);

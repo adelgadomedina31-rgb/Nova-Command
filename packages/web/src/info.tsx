@@ -138,7 +138,6 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
         <Stat k="Firma" v={c.signature} sub="tamaño ante explosiones" />
         {!c.immobile && <Stat k="Consumo" v={num(c.fuel ?? 0)} sub="hélix por 1.000 km" />}
         {!c.immobile && <Stat k="Tanques" v={num((c.fuel ?? 0) * FUEL_TANK_KM)} sub="hélix propio" />}
-        {!c.immobile && <Stat k="Autonomía" v={`${c.supplyDays} días`} />}
         {holds.general > 0 && <Stat k={HOLD_NAMES.general} v={num(holds.general)} sub="mena y materiales" />}
         {holds.combustible > 0 && <Stat k={HOLD_NAMES.combustible} v={num(holds.combustible / ITEM_VOLUME.helix)} sub="hélix" />}
         {holds.municion > 0 && <Stat k={HOLD_NAMES.municion} v={num(holds.municion)} sub="volumen de munición" />}
@@ -147,7 +146,8 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
         {c.repair?.hull ? <Stat k="Repara casco" v={num(c.repair.hull)} sub="por ronda" /> : null}
         {c.repair?.shield ? <Stat k="Proyecta escudo" v={num(c.repair.shield)} sub="por ronda" /> : null}
         {c.mining ? <Stat k="Extracción" v={`${num(c.mining.rate)}/h`} sub={`mena ${num(c.mining.hold)}`} /> : null}
-        {c.logistics?.provisions ? <Stat k="Víveres" v={num(c.logistics.provisions)} sub="días de nave para la flota" /> : null}
+        {c.logistics?.fuel ? <Stat k="Hélix para la flota" v={num(c.logistics.fuel)} sub="en sus tanques" /> : null}
+        {c.logistics?.ammo ? <Stat k="Munición para la flota" v={`${num(c.logistics.ammo.proyectil ?? 0)} / ${num(c.logistics.ammo.misil ?? 0)} / ${num(c.logistics.ammo.celda ?? 0)}`} sub="proyectiles / misiles / celdas" /> : null}
       </div>
       {c.shield > 0 && (
         <div className="resists">
@@ -168,22 +168,37 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
           <div className="wtable-wrap">
             <table className="wtable">
               <thead>
-                <tr><th>Arma</th><th>Tam.</th><th>Alcance</th><th>Daño</th><th>Ráfaga</th><th>Munición</th><th>Por ronda</th></tr>
+                <tr><th>Arma</th><th>Tam.</th><th>Alcance</th><th>Daño</th><th>Ráfaga</th><th>Seguimiento</th><th>Munición</th><th>Por ronda</th></tr>
               </thead>
               <tbody>
                 {prof.weapons.map((w) => (
                   <tr key={w.name + w.damage}>
-                    <td><b>{w.count}× {w.name}</b><div className="small muted">{FAMILIES[w.family].name} · {DMG_NAMES[w.type].toLowerCase()}{w.round1Only ? " · solo al llegar" : ""}</div></td>
+                    <td>
+                      <b>{w.count}× {w.name}</b>
+                      <div className="small muted">{FAMILIES[w.family].name} · {DMG_NAMES[w.type].toLowerCase()}{w.round1Only ? " · solo al llegar" : ""}</div>
+                      {(w.antiFighter || w.pointDefense) && (
+                        <div className="wroles">
+                          {w.antiFighter && <span className="wrole aa">antiaérea</span>}
+                          {w.pointDefense && <span className="wrole pd">defensa de punto</span>}
+                        </div>
+                      )}
+                    </td>
                     <td><span className={`wsize s-${w.size.toLowerCase()}`}>{w.size}</span><div className="small muted">{SIZES[w.size].name}</div></td>
                     <td className="small">{RANGE_NAMES[w.range]}</td>
                     <td className="mono">{num(w.damage)}</td>
                     <td className="mono">{w.burst}</td>
+                    <td className="mono" title="Cuánto anula la esquiva de un blanco ágil">{Math.round(w.tracking * 100)} %</td>
                     <td className="small">{w.supply ? `${SUPPLY[w.supply].name} · ${SIZES[w.size].charges}/ráfaga` : "—"}</td>
                     <td className="mono">{num(w.perRound)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+          <div className="small muted wlegend">
+            <span><span className="wsize s-s">S</span> {SIZES.S.role}</span>
+            <span><span className="wsize s-m">M</span> {SIZES.M.role}</span>
+            <span><span className="wsize s-l">L</span> {SIZES.L.role}</span>
           </div>
           <h3 className="info-h">Eficacia por blanco</h3>
           <div className="vsbars">
@@ -293,7 +308,7 @@ export function WeaponSummary({ id }: { id: string }) {
       {p.weapons.length > 0 && (
         <div className="wsum-arms">
           {p.weapons.map((w) => (
-            <span key={w.name + w.damage} className="warm" title={`${FAMILIES[w.family].name} · ${RANGE_NAMES[w.range]} · ${num(w.perRound)} de daño por ronda`}>
+            <span key={w.name + w.damage} className="warm" title={`${FAMILIES[w.family].name} · ${RANGE_NAMES[w.range]} · ${num(w.perRound)} de daño por ronda${w.antiFighter ? " · antiaérea" : ""}${w.pointDefense ? " · defensa de punto" : ""}`}>
               <span className={`wsize s-${w.size.toLowerCase()}`}>{w.size}</span>{w.count}× {w.name}
             </span>
           ))}

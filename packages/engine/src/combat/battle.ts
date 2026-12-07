@@ -6,7 +6,7 @@
  */
 import { clamp, createRng, type Rng } from "../rng";
 import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, ammoFamilies, type AmmoType, type DamageType } from "../data/damage";
-import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, burstOf, emptySupplies, familyOf, rangeOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily, type WeaponRange } from "../data/weapons";
+import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, burstOf, emptySupplies, isAntiFighter, isPointDefense, trackingOf, familyOf, rangeOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily, type WeaponRange } from "../data/weapons";
 import { SHIP_CLASSES, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { ROWS, type Row } from "../data/formations";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
@@ -53,12 +53,12 @@ export const COMBAT = {
   noFuelEfficiency: 0.75,
   /**
    * Control de tiro: cada arma busca el blanco que mejor le va según su tamaño
-   * y el del blanco (una pieza L contra una nave de línea, una antiaérea contra
+   * y el del blanco (una pieza L contra una nave de línea, un arma S contra
    * cazas), remata las naves dañadas y tira sobre las filas expuestas. Peso
    * extra por daño del blanco: (1 + focusDamaged · daño).
    */
   focusDamaged: 1.5,
-  /** Defensa de punto: cada proyectil de antiaérea o de láser S cubre esta fracción de un misil por ronda. */
+  /** Defensa de punto: cada proyectil de cañón rotativo o de láser S cubre esta fracción de un misil por ronda. */
   pdPerProjectile: 0.25,
   /** Probabilidad de derribar cada misil o torpedo que entra mientras quede defensa de punto. */
   intercept: { misil: 0.45, torpedo: 0.3 } as Record<string, number>,
@@ -245,7 +245,7 @@ function suitCol(c: ShipClass): "caza" | "S" | "M" | "L" | "XL" {
 function targetWeight(w: Weapon, t: Unit, frontAlive: boolean): number {
   const fam = weaponFamily(w);
   let wt = SUIT[sizeOf(w)][suitCol(t.cls)];
-  if (fam === "antiaerea" && t.cls.tags.includes("caza")) wt *= 2;
+  if (isAntiFighter(w) && t.cls.tags.includes("caza")) wt *= 2;
   if ((fam === "torpedo" || fam === "bomba") && t.cls.tags.includes("caza")) wt *= 0.25;
   if (w.prefers && t.cls.tags.some((x) => w.prefers!.includes(x))) wt *= COMBAT.preferredTargetWeight;
   if (t.row === "retaguardia") wt *= frontAlive ? ROWS.retaguardia.exposure : 1;
@@ -311,9 +311,8 @@ export function weaponFamily(w: Weapon): WeaponFamily {
 
 /** Probabilidad de acertar un disparo de un arma a un blanco (puntería × lo que no esquiva). */
 export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAcc = 0): number {
-  const fam = weaponFamily(w);
   const p = clamp(base + ammoAcc, COMBAT.minAccuracy, COMBAT.maxAccuracy);
-  return p * (1 - evasionOf(target) * (1 - FAMILIES[fam].tracking));
+  return p * (1 - evasionOf(target) * (1 - trackingOf(w)));
 }
 
 /**
@@ -367,7 +366,7 @@ function applyShot(
   const miss = { hit: false, shield: 0, hull: 0 };
   const targetShieldBonus = shieldBonusFor(targetBonus, target.cls);
   const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
-  const p = base * (1 - evasionOf(target.cls) * (1 - FAMILIES[fam].tracking));
+  const p = base * (1 - evasionOf(target.cls) * (1 - trackingOf(w)));
   if (!rng.chance(p)) return miss;
   const type = ammo.damageType ?? w.type;
   const cover = (targetIsDefender ? terrain.defenderCover : 0) + terrain.sharedCover;
@@ -410,8 +409,7 @@ function pointDefense(s: SideState): number {
   for (const u of s.units) {
     if (!active(u) || u.sub.armas) continue;
     for (const w of u.cls.weapons) {
-      const f = weaponFamily(w);
-      if (f === "antiaerea" || (f === "laser" && sizeOf(w) === "S")) pd += w.shots * burstOf(w) * COMBAT.pdPerProjectile;
+      if (isPointDefense(w)) pd += w.shots * burstOf(w) * COMBAT.pdPerProjectile;
     }
   }
   return pd;
@@ -641,7 +639,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
               const ammo = ammoForBurst(s, shooter, w, fam);
               const guided = fam === "misil" || fam === "torpedo";
               for (let b = 0; b < burst; b++) {
-                // Defensa de punto: antiaéreas y láseres ligeros derriban misiles y torpedos en vuelo.
+                // Defensa de punto: cañones rotativos y láseres S derriban misiles y torpedos en vuelo.
                 if (guided) {
                   enemy.missilesFaced++;
                   if (enemy.pd >= 1) {

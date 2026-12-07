@@ -65,7 +65,7 @@ describe("munición para cada arma", () => {
     expect(usesAmmoType("caza_bombardero", "torpedo_guiado")).toBe(true);
   });
 
-  it("la célula infrarroja hace que los láseres acierten más (y no cambia las antiaéreas)", () => {
+  it("la célula infrarroja hace que los láseres acierten más (y no cambia los cañones rotativos)", () => {
     let base = 0;
     let ir = 0;
     let flakBase = 0;
@@ -75,8 +75,8 @@ describe("munición para cada arma", () => {
       const b = resolveBattle(battle({ destructor: 6 }, { fragata: 30 }, seed, "infrarrojo"));
       base += a.atacante.fire!.laser!.hits / a.atacante.fire!.laser!.shots;
       ir += b.atacante.fire!.laser!.hits / b.atacante.fire!.laser!.shots;
-      flakBase += a.atacante.fire!.antiaerea!.hits / a.atacante.fire!.antiaerea!.shots;
-      flakIr += b.atacante.fire!.antiaerea!.hits / b.atacante.fire!.antiaerea!.shots;
+      flakBase += a.atacante.fire!.rotativo!.hits / a.atacante.fire!.rotativo!.shots;
+      flakIr += b.atacante.fire!.rotativo!.hits / b.atacante.fire!.rotativo!.shots;
     }
     expect(ir).toBeGreaterThan(base * 1.08);
     expect(Math.abs(flakIr - flakBase) / flakBase).toBeLessThan(0.05);

@@ -6,7 +6,7 @@
 import { useState } from "react";
 import {
   AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
+  BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
@@ -30,10 +30,8 @@ function stats(c: ShipClass, game?: GameState): string {
   const lg = c.logistics;
   if (lg?.ammo) parts.push(`munición para la flota ${num(lg.ammo.proyectil ?? 0)} proy. / ${num(lg.ammo.misil ?? 0)} mis. / ${num(lg.ammo.celda ?? 0)} celdas`);
   if (lg?.fuel) parts.push(`hélix para la flota ${num(lg.fuel)}`);
-  if (lg?.provisions) parts.push(`víveres ${num(lg.provisions)} días de nave`);
   if (c.repair?.hull) parts.push(`repara ${num(c.repair.hull)} de casco por ronda`);
   if (c.repair?.shield) parts.push(`proyecta ${num(c.repair.shield)} de escudo por ronda`);
-  if (!c.immobile && c.supplyDays) parts.push(`autonomía ${c.supplyDays} días`);
   if (c.sizePoints && c.combatant && !c.immobile && !c.mining) parts.push(`tamaño ${c.sizePoints}`);
   if (c.section) parts.push(SECTION[c.section]!);
   return parts.join(" · ");
@@ -59,9 +57,9 @@ function cardStats(c: ShipClass, game: GameState): string {
 export type ShipCat = "militar" | "transporte" | "mineria" | "logistica" | "otras";
 export const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
   { id: "militar", label: "Militar", text: "Cazas (S), fragatas y destructores (S y M), cruceros (M), naves de línea (L) y capitales (XL)." },
-  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL para mena y materiales: más bodega, más lentos. Los L y XL tienen además tanques de carga y pañol: llevan hélix y munición a la vez, cada cosa en su bodega." },
+  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL para mena, materiales y baterías: más bodega, más lentos. Los L y XL tienen además tanques de carga y pañol: llevan hélix y munición a la vez, cada cosa en su bodega." },
   { id: "mineria", label: "Minería", text: "Mineras S, M, L y XL. La draga de gas saca sobre todo helio-3; la de profundidad, raros." },
-  { id: "logistica", label: "Logística", text: "Naves de suministro y cisternas: las únicas, junto a los transportes L y XL, que llevan hélix y munición. Abastecen a la flota lejos de casa, con víveres, y reparan casco y escudos en combate." },
+  { id: "logistica", label: "Logística", text: "Naves de munición (S, M y L), cisternas de hélix (S, M y L) y mixtas (L y XL): las únicas, junto a los transportes L y XL, que llevan hélix y munición. Abastecen a la flota lejos de casa. También aquí las naves que reparan casco y escudos en combate." },
   { id: "otras", label: "Otras", text: "Sondas, recicladores, colonizadoras, terraformadoras y satélites solares." },
 ];
 const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
@@ -199,7 +197,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
 const DEF_GROUPS: { id: string; label: string; text: string; match: (c: ShipClass) => boolean }[] = [
   { id: "escudo", label: "Escudos planetarios", text: "Blancos enormes que absorben disparos. Uno de cada por planeta.", match: (c) => c.weapons.length === 0 },
   { id: "minas", label: "Minas", text: "Solo dañan a la llegada del enemigo (ronda 1).", match: (c) => c.weapons.some((w) => w.round1Only) },
-  { id: "cinetico", label: "Cañones y antiaérea", text: "Cinéticas: usan la munición del planeta.", match: (c) => c.weapons[0]?.type === "cinetico" },
+  { id: "cinetico", label: "Cañones y rotativos", text: "Cinéticas: usan la munición del planeta.", match: (c) => c.weapons[0]?.type === "cinetico" },
   { id: "termico", label: "Láser y plasma", text: "Térmicas: sin munición, fuertes contra escudos deflectores.", match: (c) => c.weapons[0]?.type === "termico" },
   { id: "explosivo", label: "Misiles y torpedos", text: "Explosivas: mucho daño contra blancos grandes.", match: (c) => c.weapons[0]?.type === "explosivo" },
   { id: "em", label: "Iónicas", text: "EM: derriban escudos.", match: (c) => c.weapons[0]?.type === "em" },
@@ -273,6 +271,8 @@ const SUPPLY_FAMILIES = Object.fromEntries(
   SUPPLY_IDS.map((l) => [l, (Object.keys(FAMILIES) as WeaponFamily[]).filter((f) => supplyOf(f) === l).map((f) => FAMILIES[f].name.toLowerCase()).join(", ")]),
 ) as Record<SupplyId, string>;
 
+const fmtBat = (n: number) => n.toLocaleString("es", { maximumFractionDigits: 2 });
+
 const cost = (id: string) => {
   const c = SHIP_CLASSES[id]!.cost;
   return c.ferrita + c.silicio + c.helio3;
@@ -285,7 +285,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
   const ratio = energyBalance(planet, game.research).ratio;
   const caps = depotCapacities(planet);
   const depot = planet.depot ?? { proyectil: 0, misil: 0, celda: 0 };
-  const battery = planet.battery ?? 0;
+  const battery = planet.goods?.bateria ?? 0;
   const batCap = batteryCapacity(planet);
   const [cells, setCells] = useState("");
   return (
@@ -322,8 +322,8 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
                     ? "Lleno: la fábrica espera sin gastar nada."
                     : planet.ammoAuto === false
                       ? "Reposición en pausa."
-                      : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}${d.energy > 0 ? ` y ${d.energy} de energía de las baterías` : ""}.`}
-                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && battery < d.energy && <span className="warn"> Sin energía en las baterías: no se cargan celdas.</span>}
+                      : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}${d.energy > 0 ? ` y ${d.energy} de energía (${fmtBat(d.energy / BATTERY.energy)} baterías)` : ""}.`}
+                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && battery < d.energy / BATTERY.energy && <span className="warn"> Sin baterías: no se cargan celdas. Fabrícalas en la Planta de baterías (vista Energía).</span>}
               </div>
             </div>
           );
@@ -342,7 +342,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
         )}
         <div className="battery-box mt">
           <div className="card-head">
-            <div><b>Baterías</b> <span className="muted small">· energía guardada</span></div>
+            <div><b>Baterías</b> <span className="muted small">· {BATTERY.energy} de energía cada una</span></div>
             <div className="level">{num(battery)} / {num(batCap)}</div>
           </div>
           <div className="bar battery"><span style={{ width: `${batCap > 0 ? (100 * battery) / batCap : 0}%` }} /></div>
@@ -353,7 +353,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
               Descargar celdas en las baterías
             </button>
           </div>
-          <div className="small muted">Cada celda devuelve {SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE} de energía (se pierde una cuarta parte).</div>
+          <div className="small muted">Cada celda devuelve {SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE} de energía ({fmtBat((SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE) / BATTERY.energy)} baterías; se pierde una cuarta parte).</div>
         </div>
       </section>
 
@@ -383,7 +383,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
 
 /** Grupos de la munición especial, por las armas que la usan. */
 const AMMO_GROUPS: { id: string; name: string }[] = [
-  { id: "proyectil", name: "Cañones y antiaéreas (proyectiles)" },
+  { id: "proyectil", name: "Cañones, rotativos y riel (proyectiles)" },
   { id: "riel", name: "Cañones de riel" },
   { id: "laser", name: "Láseres (células de enfoque)" },
   { id: "plasma", name: "Plasma (cargas)" },

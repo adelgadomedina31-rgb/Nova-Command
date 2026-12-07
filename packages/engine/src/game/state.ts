@@ -12,7 +12,7 @@ import type { Formation } from "../data/formations";
 import type { ScanAdvice } from "./intel";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 13;
+export const SCHEMA_VERSION = 14;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -159,8 +159,6 @@ export interface Planet {
   depot: Supplies;
   /** Munición a bordo de las naves atracadas (se reabastece a mano, como reparar). */
   aboard: Supplies;
-  /** Energía guardada en las baterías (unidades de energía por hora). */
-  battery: number;
   /** Lo que gastaron en su último combate las flotas de este asentamiento (para reabastecer). */
   lastSupply?: { at: number; reportId: number; used: Supplies; special: number; specialType?: string };
   /** La fábrica repone sola el depósito básico (se puede pausar). */
@@ -171,6 +169,8 @@ export interface Planet {
   refinery: RecipeId | null;
   /** Ritmo de la Planta de hélix en % (100 por defecto). */
   helixPct?: number;
+  /** Ritmo de la Planta de baterías en % (100 por defecto). Las baterías viven en `goods.bateria`. */
+  batteryPct?: number;
   /** Defensa del planeta: flota defensora y órdenes para la flota atracada. */
   guard?: PlanetGuard;
   /** Defensas derribadas (no se pierden del todo): no combaten hasta repararlas en el Centro de defensa. */
@@ -270,10 +270,8 @@ export interface MiningState {
   /** Cuándo aparecen piratas (null: no aparecen). */
   pirateAt: number | null;
   stance: MiningStance;
-  /** Bodega llena (o fin de los víveres, si llega antes). */
+  /** Bodega llena. */
   fullAt: number;
-  /** La extracción termina porque se acaban los víveres, no porque se llene la bodega. */
-  supplyEnds?: boolean;
   /** Raros que salen con la mena (parte de la mena total por bien), si hay mineros de profundidad. */
   rare?: Goods;
 }
@@ -326,8 +324,6 @@ export interface Mission {
   /** Helio-3 cargado en los tanques y el que necesita el viaje de ida y vuelta. */
   fuelLoaded?: number;
   fuelNeed?: number;
-  /** Hasta cuándo le duran los víveres y repuestos (después rinde menos y la minería vuelve). */
-  suppliedUntil?: number;
   /** Sin combustible para volver: la vuelta va a la deriva (factor de lentitud). */
   drift?: number;
   /** Asentamiento propio al que vuelve (por defecto, el de salida). */
@@ -663,7 +659,6 @@ export const emptyMilitary = () => ({
   academy: [] as AcademyItem[],
   depot: emptySupplies(),
   aboard: emptySupplies(),
-  battery: 0,
   ammoAuto: true,
   goods: {} as Goods,
   refinery: null as RecipeId | null,

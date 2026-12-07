@@ -299,3 +299,36 @@ export function QueuePanel(props: {
     </section>
   );
 }
+
+/**
+ * Ritmo de producción en % (planta de hélix, planta de baterías): un deslizador
+ * libre de 0 a 100 (de 1 en 1) con atajos. Se aplica al soltar.
+ */
+export function PctSlider({ value, onCommit, label }: { value: number; onCommit: (v: number) => void; label: ReactNode }) {
+  const [v, setV] = useState<number | null>(null);
+  const shown = v ?? value;
+  const commit = () => {
+    if (v != null && v !== value) onCommit(v);
+    setV(null);
+  };
+  return (
+    <div className="pct">
+      <div className="pct-head small">
+        <span>{label}</span>
+        <b className="mono">{shown} %</b>
+      </div>
+      <input
+        type="range" min={0} max={100} step={1} value={shown}
+        style={{ ["--p" as string]: `${shown}%` }}
+        onChange={(e) => setV(Number(e.target.value))}
+        onPointerUp={commit} onKeyUp={commit} onBlur={commit} onTouchEnd={commit}
+        aria-label="Ritmo en %"
+      />
+      <div className="pct-quick">
+        {[0, 25, 50, 75, 100].map((q) => (
+          <button key={q} className={shown === q ? "on" : ""} onClick={() => { setV(null); onCommit(q); }}>{q}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
