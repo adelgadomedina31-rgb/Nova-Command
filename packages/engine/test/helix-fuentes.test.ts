@@ -98,5 +98,7 @@ describe("almacén de bienes", () => {
     delete raw.planets[0].buildings.almacen_bienes;
     const back = deserialize(JSON.stringify(raw));
     expect(back.planets[0]!.buildings.almacen_bienes).toBe(0);
+    delete raw.research.catalisis_helix;
+    expect(deserialize(JSON.stringify(raw)).research.catalisis_helix).toBe(0);
   });
 });
