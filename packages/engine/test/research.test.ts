@@ -105,7 +105,7 @@ describe("investigación", () => {
 });
 
 describe("casillas y planeta", () => {
-  it("cada edificio ocupa casillas y la represa ocupa 2 por nivel", () => {
+  it("cada edificio ocupa casillas una vez y la represa ocupa 2", () => {
     const g = withLab();
     const p = getPlanet(g, "p1");
     const used = usedFields(p);
@@ -118,7 +118,13 @@ describe("casillas y planeta", () => {
     const g = withLab();
     const p = getPlanet(g, "p1");
     p.fields = usedFields(p);
-    expect(canBuild(p, "mina_ferrita", g.research)).toMatchObject({ ok: false, reason: "No quedan casillas libres" });
+    // Mejorar lo que ya hay no gasta casillas; un edificio nuevo sí.
+    expect(canBuild(p, "mina_ferrita", g.research).ok).toBe(true);
+    const fresh = (["almacen_ferrita", "almacen_silicio", "tanque_helio3", "hangar"] as const).find((b) => (p.buildings[b] ?? 0) === 0)!;
+    expect(canBuild(p, fresh, g.research)).toMatchObject({ ok: false, reason: expect.stringContaining("No quedan casillas libres") });
+    const before = usedFields(p);
+    p.buildings.mina_ferrita += 5;
+    expect(usedFields(p)).toBe(before);
   });
 
   it("la represa necesita agua", () => {

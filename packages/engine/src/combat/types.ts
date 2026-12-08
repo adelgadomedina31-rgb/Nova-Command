@@ -90,6 +90,12 @@ export interface BattleInput {
   siege?: boolean;
   /** Nombres de las capas del defensor, para el informe. */
   layerNames?: string[];
+  /**
+   * Sin cuartel (orden del atacante): si tras las rondas normales nadie gana,
+   * la flota atacante se retira tácticamente, se reagrupa y vuelve a atacar
+   * sin retirarse hasta un resultado definitivo.
+   */
+  noQuarter?: boolean;
 }
 
 export type SideKey = "atacante" | "defensor";
@@ -174,6 +180,8 @@ export interface BattleResult {
   reason: string;
   roundsFought: number;
   rounds: RoundSnapshot[];
+  /** Sin cuartel: ronda tras la que el atacante se reagrupó y volvió a atacar. */
+  regroupedAfter?: number;
   atacante: SideResult;
   defensor: SideResult;
   debris: { ferrita: number; silicio: number };

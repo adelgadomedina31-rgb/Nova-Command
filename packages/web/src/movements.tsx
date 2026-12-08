@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import {
   MISSION_NAMES, SHIP_CLASSES, incomingRaids, minedSoFar, missionFleetName, recallMission, targetName,
   type BattleReport, type GameState, type Mission, type MissionKind, type Planet,
+  raidSourceName,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { duration, num } from "./format";
@@ -148,11 +149,11 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
         return (
           <div key={`r${r.id}`} className="move raid clickable" {...openable(() => setOpen({ type: "raid", id: r.id }))}>
             <div className="qline">
-              <span>⚠ Incursión de {nest?.name}{all ? ` → ${name(r.planetId)}` : ""}</span>
+              <span>⚠ {r.civId ? "Ataque" : "Incursión"} de {raidSourceName(game, r)}{all ? ` → ${name(r.planetId)}` : ""}</span>
               <span className="mono">{duration(r.arriveAt - game.now)}</span>
             </div>
             <Track
-              from={nest?.name ?? "Piratas"} to={name(r.planetId)} toIcon={ICON.planet} pos={pos} kind="war" enemy ship={ICON.pirate}
+              from={raidSourceName(game, r)} to={name(r.planetId)} toIcon={ICON.planet} pos={pos} kind="war" enemy ship={ICON.pirate}
               event={soon ? "llegando" : null}
             />
             <div className="small muted">{Object.entries(r.ships).map(([id, n]) => `${n} ${SHIP_CLASSES[id]?.name.toLowerCase() ?? id}`).join(", ")}</div>

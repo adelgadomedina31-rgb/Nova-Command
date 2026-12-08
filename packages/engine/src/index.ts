@@ -30,3 +30,5 @@ export * from "./game/intel";
 export * from "./data/world";
 export * from "./data/worldgen";
 export * from "./game/world";
+export * from "./data/diplomacy";
+export * from "./game/diplomacy";

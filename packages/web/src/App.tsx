@@ -21,6 +21,7 @@ import { OrdersPanel } from "./orders";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { EventsView, NpcTraffic, PiratesView, WorldsView, type UniverseNav } from "./universe";
+import { DiplomacyView } from "./diplomacy";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { AcademyView, unitName } from "./army";
@@ -524,7 +525,8 @@ function Game(props: {
           {view === "flotas" && <FleetView game={g} planet={planet} act={act} onPirates={() => setTab("piratas")} />}
           {view === "piratas" && <PiratesView game={g} planet={planet} act={act} nav={uniNav} />}
           {view === "sucesos" && <EventsView game={g} planet={planet} act={act} nav={uniNav} />}
-          {view === "mundos" && <WorldsView game={g} planet={planet} nav={uniNav} />}
+          {view === "mundos" && <WorldsView game={g} planet={planet} act={act} nav={uniNav} />}
+          {view === "diplomacia" && <DiplomacyView game={g} planet={planet} act={act} nav={uniNav} />}
           {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
           {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} />}
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
@@ -668,7 +670,7 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   },
   { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_bienes", "puerto_comercial"] },
   {
-    id: "ciencia", label: "Ciencia", buildings: ["laboratorio", "academia"],
+    id: "ciencia", label: "Ciencia y diplomacia", buildings: ["laboratorio", "academia", "embajada"],
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
@@ -714,6 +716,7 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
             Casillas {used} / {planet.fields}
             {planet.kind === "planeta" && planet.id !== home.id && planet.fields < planet.maxFields && ` (crece hasta ${planet.maxFields} con los edificios)`}
             {planet.kind === "luna" && " (la Base lunar da 3 más por nivel)"}
+            <span className="small muted"> · cada edificio ocupa su sitio una vez: mejorarlo no gasta casillas</span>
           </div>
           <div className="bar"><span style={{ width: `${(100 * used) / Math.max(1, planet.fields)}%` }} /></div>
           {planet.deposit !== null && (
@@ -1115,7 +1118,7 @@ function describe(e: GameEvent): string {
     case "flota_regresa":
       return "Una flota volvió al planeta";
     case "incursion_detectada":
-      return `¡Incursión pirata de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
+      return `¡${e.civ ? "Ataque" : "Incursión pirata"} de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
     case "nido_reaparece":
       return `Reapareció un nido pirata más fuerte: ${e.nestName}`;
     case "nido_nuevo":
@@ -1150,6 +1153,8 @@ function describe(e: GameEvent): string {
       return `${e.title}: ${e.outcome}`;
     case "rescate":
       return `${e.name} vuelve a casa tras su cautiverio`;
+    case "diplomacia":
+      return `Diplomacia · ${e.text}`;
   }
 }
 

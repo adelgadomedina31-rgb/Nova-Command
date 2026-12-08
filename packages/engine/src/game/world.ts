@@ -28,6 +28,8 @@ import {
   goHome, groups, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
 } from "./fleet";
 import { stations, stationById } from "./market";
+import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
+import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import {
   getPlanet, makeNest, nestBase, pushLog,
@@ -107,10 +109,10 @@ function nearCoords(state: GameState, rng: Rng, min = WORLD.nearMin, max = WORLD
   return { galaxy: b.coords.galaxy, system: Math.max(1, Math.min(499, s)), position: 1 + rng.int(15) };
 }
 
-const midway = (a: WCoords, b: WCoords): WCoords => ({ galaxy: a.galaxy, system: Math.round((a.system + b.system) / 2), position: 8 });
+export const midway = (a: WCoords, b: WCoords): WCoords => ({ galaxy: a.galaxy, system: Math.round((a.system + b.system) / 2), position: 8 });
 
 /** Las flotas NPC viajan despacio (convoyes cargados): da tiempo a reaccionar. */
-function npcTravelMs(state: GameState, ships: Record<string, number>, a: WCoords, b: WCoords, slow = 1.4): number {
+export function npcTravelMs(state: GameState, ships: Record<string, number>, a: WCoords, b: WCoords, slow = 1.4): number {
   const ms = travelTimeMs(distance(a, b), fleetSpeed(ships), state.speed) * slow * 2;
   return Math.max(gh(state, 4), Math.round(ms));
 }
@@ -125,7 +127,7 @@ function resLoot(rng: Rng, base: number): Resources {
   };
 }
 
-function scaleShips(ships: Record<string, number>, k: number): Record<string, number> {
+export function scaleShips(ships: Record<string, number>, k: number): Record<string, number> {
   const out: Record<string, number> = {};
   for (const [id, n] of Object.entries(ships)) {
     const x = Math.max(0, Math.round(n * k));
@@ -177,7 +179,7 @@ function points(state: GameState): { name: string; coords: WCoords; worldId?: st
   return out;
 }
 
-function newEvent(state: GameState, kind: WorldEventKind, t: number, coords: WCoords, title: string, text: string, endAt: number, extra: Partial<WorldEvent>): WorldEvent {
+export function newEvent(state: GameState, kind: WorldEventKind, t: number, coords: WCoords, title: string, text: string, endAt: number, extra: Partial<WorldEvent>): WorldEvent {
   return {
     id: state.nextId++, kind, title, text, coords, placeName: placeName(state, coords), startAt: t, endAt, nextAt: endAt, stage: 0, joins: [], ...extra,
   };
@@ -757,7 +759,7 @@ function splitSide(side: SideResult, entries: Record<string, number>[]): { ships
   return out;
 }
 
-interface FightSide {
+export interface FightSide {
   npc: NpcSide[];
   missions: Mission[];
   doctrine: Doctrine;
@@ -771,7 +773,7 @@ interface FightResult {
 }
 
 /** Combate entre dos bandos con flotas NPC y flotas del jugador mezcladas. Actualiza las misiones. */
-function fight(state: GameState, t: number, salt: number, a: FightSide, b: FightSide, opts: { siege?: boolean; terrainId?: string } = {}): FightResult {
+export function fight(state: GameState, t: number, salt: number, a: FightSide, b: FightSide, opts: { siege?: boolean; terrainId?: string } = {}): FightResult {
   const build = (s: FightSide) => {
     const fleets: FleetInput[] = [];
     const entries: Record<string, number>[] = [];
@@ -800,6 +802,7 @@ function fight(state: GameState, t: number, salt: number, a: FightSide, b: Fight
     maxRounds: opts.siege ? SIEGE.maxRounds : undefined,
     siege: opts.siege,
     layerNames: opts.siege ? SIEGE_LAYERS : undefined,
+    noQuarter: a.missions.some((m) => m.noQuarter),
   });
   const apply = (s: FightSide, built: ReturnType<typeof build>, res: SideResult, enemy: SideResult, won: boolean, lost: boolean) => {
     const split = splitSide(res, built.entries);
@@ -826,7 +829,7 @@ function fight(state: GameState, t: number, salt: number, a: FightSide, b: Fight
 }
 
 /** Separa naves y defensas supervivientes de un bando NPC. */
-function splitDefenses(side: NpcSide, alive: Record<string, number>): { ships: Record<string, number>; defenses: Record<string, number> } {
+export function splitDefenses(side: NpcSide, alive: Record<string, number>): { ships: Record<string, number>; defenses: Record<string, number> } {
   const ships: Record<string, number> = {};
   const defenses: Record<string, number> = {};
   for (const [id, n] of Object.entries(alive)) {
@@ -862,7 +865,7 @@ function finish(state: GameState, e: WorldEvent, t: number, outcome: string, goo
 }
 
 /** Restos de una batalla: un suceso nuevo con la chatarra (y a veces una nave rescatable). */
-function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita: number; silicio: number }, lostClasses: string[], salt: number) {
+export function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita: number; silicio: number }, lostClasses: string[], salt: number) {
   if (debris.ferrita + debris.silicio < 4000) return;
   const rng = createRng(mixSeed(state.seed, 0xdeb, salt));
   if (!rng.chance(0.6)) return;
@@ -875,10 +878,10 @@ function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita:
   pushLog(state, { at: t, type: "suceso_nuevo", eventId: e.id, title: e.title });
 }
 
-const lostOf = (res: SideResult) => Object.entries(res.byClass).filter(([, c]) => c.destroyed + c.lostInRetreat > 0).map(([id]) => id);
+export const lostOf = (res: SideResult) => Object.entries(res.byClass).filter(([, c]) => c.destroyed + c.lostInRetreat > 0).map(([id]) => id);
 
 /** Reparte un botín entre las bodegas de las flotas (lo que no cabe se queda). */
-function shareLoot(ms: Mission[], loot: Resources, goods?: Goods): Resources {
+export function shareLoot(ms: Mission[], loot: Resources, goods?: Goods): Resources {
   const got = ZERO();
   for (const m of ms) {
     let free = cargoCapacity(m.ships, m.damaged) - (m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3);
@@ -894,11 +897,11 @@ function shareLoot(ms: Mission[], loot: Resources, goods?: Goods): Resources {
 }
 
 /** Botín de bienes de una victoria: lo que llevaba el enemigo (convoy) y lo rescatado de sus restos. */
-function winGoods(ms: Mission[], enemy: SideResult, seed: number, carried?: Goods): { salvage?: Goods; salvageFound?: Goods } {
+export function winGoods(ms: Mission[], enemy: SideResult, seed: number, carried?: Goods): { salvage?: Goods; salvageFound?: Goods } {
   return salvageInto(ms, mergeGoods(carried, salvageFrom(enemy, seed)));
 }
 
-const outcomeOf = (battle: BattleResult, mySide: "atacante" | "defensor"): BattleReport["outcome"] =>
+export const outcomeOf = (battle: BattleResult, mySide: "atacante" | "defensor"): BattleReport["outcome"] =>
   battle.winner === mySide ? "victoria" : battle.winner === "empate" ? "empate" : "derrota";
 
 function mark(state: GameState, t: number, c: WCoords): string {
@@ -1080,10 +1083,19 @@ function stepTravel(state: GameState, e: WorldEvent, t: number) {
   // Llegada.
   const escorts = joined(state, e, ["escolta"]);
   let text = e.kind === "colonos" ? "Los colonos llegaron" : "El convoy llegó a su destino";
-  if (e.kind === "colonos" && e.colony && e.worldId) {
+  if (e.kind === "colonos" && e.colony && e.newCiv) {
+    const w = worldOf(state);
+    if (w.worlds.length < DIPLO.maxWorlds) {
+      const kinds = ["minera", "agricola", "comercial", "industrial"] as const;
+      const nw = makeNpcWorld(`w${state.nextId++}`, e.colony.name, e.newCiv, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed);
+      w.worlds.push(nw);
+      onCivArrived(state, e.newCiv, nw, t);
+      text = `${e.newCiv} funda su primer mundo: ${nw.name}`;
+    }
+  } else if (e.kind === "colonos" && e.colony && e.worldId) {
     const w = worldOf(state);
     const parent = w.worlds.find((x) => x.id === e.worldId);
-    if (parent && w.worlds.length < WORLD.maxWorlds) {
+    if (parent && w.worlds.length < DIPLO.maxWorlds) {
       const kinds = ["minera", "agricola", "comercial", "industrial"] as const;
       const nw = makeNpcWorld(`w${state.nextId++}`, e.colony.name, parent.group, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed, parent.id);
       w.worlds.push(nw);
@@ -1208,6 +1220,10 @@ function stepBatalla(state: GameState, e: WorldEvent, t: number) {
       text = `${world.name} fue saqueado y pierde un nivel`;
     } else text = `${world.name} rechazó a los piratas`;
   } else text = aWon ? `Ganaron ${sa.name}` : `Ganó ${sb.name}`;
+  if (e.civWar && world) {
+    const extra = onCivBattle(state, e.civWar, aWon, world, aAlive, ma.length > 0 ? "a" : mb.length > 0 ? "b" : null, t, e.id);
+    if (extra) text += `. ${extra}`;
+  }
   const mine = ma.length + mb.length > 0;
   let bounty: number | undefined;
   let loot: Resources | undefined;
@@ -1566,7 +1582,7 @@ export function worldNextEvent(state: GameState): number {
   let next = w.nextSpawnAt;
   for (const e of w.events) if (!e.done && e.nextAt < next) next = e.nextAt;
   for (const x of w.worlds) if (x.growAt < next) next = x.growAt;
-  return next;
+  return Math.min(next, diplomacyNextEvent(state));
 }
 
 export function processWorldAt(state: GameState, t: number): boolean {
@@ -1592,6 +1608,7 @@ export function processWorldAt(state: GameState, t: number): boolean {
     spawn(state);
     changed = true;
   }
+  if (processDiplomacyAt(state, t)) changed = true;
   if (changed) tidy(state);
   return changed;
 }

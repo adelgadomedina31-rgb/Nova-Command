@@ -344,19 +344,19 @@ Object.assign(TECHS, {
     id: "mando_escuadras", name: "Mando de escuadras", branch: "Doctrina y mando",
     baseCost: { ferrita: 2500, silicio: 2000, helio3: 800 }, costGrowth: 2, lab: 3,
     requires: { logistica_flota: 1 },
-    effect: "+2 puestos militares por flota y nivel (en minería, la mitad: la escolta).",
+    effect: "+2 puestos militares por flota y nivel.",
   }),
   intendencia: t({
     id: "intendencia", name: "Intendencia", branch: "Doctrina y mando",
     baseCost: { ferrita: 1500, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { logistica_flota: 1, propulsion_combustion: 2 },
-    effect: "+1 puesto logístico y +1 de transporte por flota y nivel (en minería, +2 de transporte).",
+    effect: "+1 puesto logístico y +1 de transporte por flota de combate y nivel.",
   }),
   coordinacion_minera: t({
     id: "coordinacion_minera", name: "Coordinación minera", branch: "Industria",
     baseCost: { ferrita: 1500, silicio: 1500, helio3: 800 }, costGrowth: 2, lab: 3,
     requires: { mineria_espacial: 2 },
-    effect: "+3 puestos mineros por flota de extracción y nivel.",
+    effect: "+5 % de extracción de las flotas de minería por nivel, coordinando los turnos de las naves mineras.",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 

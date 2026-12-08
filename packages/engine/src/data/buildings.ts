@@ -49,9 +49,11 @@ export type BuildingId =
   // Almacén de bienes: raros y refinados.
   | "almacen_bienes"
   // Baterías: se fabrican con la energía que sobra.
-  | "planta_baterias";
+  | "planta_baterias"
+  // Diplomacia con las civilizaciones vecinas.
+  | "embajada";
 
-export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa";
+export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa" | "diplomacia";
 
 /** Rasgos del planeta que condicionan algunos edificios. */
 export type PlanetTrait = "atmosfera" | "agua";
@@ -136,7 +138,7 @@ export const BUILDINGS = {
     id: "represa_hidro", name: "Represa hidroeléctrica", kind: "energia",
     baseCost: { ferrita: 400, silicio: 200, helio3: 0 }, costGrowth: 1.6,
     energyOut: 34, requiresTech: { ingenieria_energetica: 2 }, requiresTrait: "agua", fields: 2,
-    description: "Más energía que el viento, pero ocupa 2 casillas por nivel.",
+    description: "Más energía que el viento, pero ocupa 2 casillas.",
   }),
   almacen_ferrita: def({
     id: "almacen_ferrita", name: "Almacén de ferrita", kind: "almacen",
@@ -299,6 +301,12 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 1500, silicio: 2500, helio3: 300 }, costGrowth: 1.6,
     requires: { central_termica: 2 }, requiresTech: { ingenieria_energetica: 1 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
     description: "Fabrica baterías con la energía que sobra (25 de energía y 4 de silicio cada una) al ritmo que elijas. Se guardan en el Banco de baterías, se venden en el mercado y las llevan los transportes. Sin energía sobrante no carga.",
+  }),
+  embajada: def({
+    id: "embajada", name: "Embajada", kind: "diplomacia",
+    baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.8, energyUse: 15,
+    requires: { laboratorio: 1 },
+    description: "Casa de embajadores y traductores. Abre la Diplomacia con las civilizaciones vecinas: ver su actitud, declarar la guerra, firmar la paz, regalos y trueques de recursos por hora. Cada nivel da más trueques a la vez, más volumen y menos comisión; nivel 2 mejora la actitud de las no belicosas, 3 te deja ver su fuerza y sus planes, 4 permite pactos de no agresión y 6 alianzas. Sirve una para todo el imperio (cuenta la de mayor nivel).",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

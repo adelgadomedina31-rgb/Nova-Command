@@ -15,6 +15,10 @@ import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, Sid
 /** Constantes de equilibrio (todas en un sitio para ajustarlas con el simulador). */
 export const COMBAT = {
   maxRounds: 6,
+  /** Sin cuartel: rondas extra como mucho tras reagruparse (si nadie puede dañar al otro, empate). */
+  noQuarterRounds: 40,
+  /** Moral con la que vuelve la flota tras reagruparse (no baja de la que tenía). */
+  regroupMorale: 50,
   /** Armas caras (M, L, torpedos y bombas) no disparan a blancos con menos de esta probabilidad de acierto. */
   holdFireBelow: 0.2,
   /** Lo que conservan de su puntería contra cazas: torpedos y bombas, armas L y armas M. */
@@ -639,7 +643,9 @@ export function resolveBattle(input: BattleInput): BattleResult {
   let defenderMoraleOff = false;
   const fuelOf = (s: SideState) => s.fleets.some((f) => f.fuel !== undefined);
 
-  for (let round = 1; round <= maxRounds; round++) {
+  let limit = maxRounds;
+  let regrouped = false;
+  for (let round = 1; round <= limit; round++) {
     fought = round;
     const step: WeaponRange[] | null = round <= approach ? APPROACH_STEPS[Math.min(round - 1, APPROACH_STEPS.length - 1)]! : null;
     const frontLayer = layered ? frontLayerOf(def) : 0;
@@ -848,6 +854,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     }
     if (step) last.phase = `Aproximación: ${step.map((r) => RANGE_NAMES[r]).join(" y ")}`;
     else if (layered && Number.isFinite(frontLayer)) last.phase = input.layerNames?.[frontLayer] ?? `Capa ${frontLayer + 1}`;
+    if (regrouped) last.phase = `Sin cuartel${last.phase ? ` · ${last.phase}` : ""}`;
 
     // 6b. Asedio: si la flota defensora se desmoraliza, huye (si tiene helio-3);
     // las defensas fijas siguen peleando sin moral.
@@ -867,7 +874,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
     }
 
     // 7. ¿Alguien se retira o cae?
-    const moraleBroken = (s: SideState) => s.morale < COMBAT.retreatMorale && !(s === def && defenderMoraleOff);
+    // Sin cuartel: tras reagruparse, el atacante ya no se retira.
+    const moraleBroken = (s: SideState) => s.morale < COMBAT.retreatMorale && !(s === def && defenderMoraleOff) && !(s === att && regrouped);
     const broken = (s: SideState) => points(s.units) <= 0 || moraleBroken(s);
     let ab = broken(att);
     let db = broken(def);
@@ -903,10 +911,19 @@ export function resolveBattle(input: BattleInput): BattleResult {
       }
       break;
     }
+    // Sin cuartel: empate al acabar las rondas → retirada táctica, reagrupación y vuelta al ataque.
+    if (round === limit && input.noQuarter && !regrouped && points(att.units) > 0 && points(def.units) > 0) {
+      regrouped = true;
+      limit = maxRounds + COMBAT.noQuarterRounds;
+      att.morale = Math.max(att.morale, COMBAT.regroupMorale);
+      last.phase = "Retirada táctica: la flota se reagrupa y vuelve sin cuartel";
+      reason = `Sin cuartel: ambos siguen en pie tras ${limit} rondas`;
+    }
   }
 
   return {
     winner, reason, roundsFought: fought, rounds,
+    ...(regrouped ? { regroupedAfter: maxRounds } : {}),
     atacante: summarize(att, winner === "defensor"),
     defensor: summarize(def, winner === "atacante"),
     debris: debris([att, def], winner),

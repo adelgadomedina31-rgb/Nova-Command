@@ -8,6 +8,7 @@ import {
   AMMO_TYPES, MISSION_NAMES, OBJECTIVES, SUPPLY, SUPPLY_IDS, WORLD_EVENTS, eventById, formationById, minedSoFar, missionFleetName, missionLoads,
   recallMission, scanAdvice, sendMission, targetName,
   type GameState, type MissionTarget, type Planet,
+  raidSourceName,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { clock, duration, num } from "./format";
@@ -135,7 +136,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
     if (!r) return <Modal title="Ya no está en vuelo" sub="Incursión" onClose={onClose}><div className="small muted">La incursión ya llegó o se deshizo.</div></Modal>;
     const nest = game.nests.find((n) => n.id === r.nestId);
     return (
-      <Modal title={`Incursión de ${nest?.name ?? "piratas"}`} sub={`Hostil · hacia ${name(r.planetId)}`} onClose={onClose}>
+      <Modal title={`${r.civId ? "Ataque" : "Incursión"} de ${raidSourceName(game, r)}`} sub={`Hostil · hacia ${name(r.planetId)}`} onClose={onClose}>
         <div className="fm-facts">
           <Fact k="Llega" v={`en ${duration(r.arriveAt - game.now)} (${clock(r.arriveAt)})`} />
           <Fact k="Buscan" v={OBJECTIVES[r.objective ?? "saqueo"].name} />

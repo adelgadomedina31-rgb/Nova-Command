@@ -300,7 +300,9 @@ export type MissionTarget =
   | { type: "cuerpo"; coords: Coords; body: string }
   | { type: "estacion"; stationId: string }
   /** Un suceso del universo vivo: el punto de encuentro y, en una batalla, el bando al que ayudas. */
-  | { type: "suceso"; eventId: number; coords: Coords; side?: "a" | "b" };
+  | { type: "suceso"; eventId: number; coords: Coords; side?: "a" | "b" }
+  /** Un mundo de una civilización vecina (atacarlo o espiarlo). */
+  | { type: "mundo"; worldId: string };
 
 /** Órdenes de un convoy de comercio: qué vender y qué comprar al llegar. */
 export interface TradeOrders {
@@ -368,6 +370,8 @@ export interface Mission {
   flagship?: string;
   /** Ataque conjunto: las misiones con el mismo id que llegan a la vez combaten juntas. */
   jointId?: number;
+  /** Sin cuartel: si tras las rondas hay empate, se reagrupa y vuelve a atacar hasta un resultado definitivo. */
+  noQuarter?: boolean;
 }
 
 /**
@@ -398,6 +402,9 @@ export interface Raid {
   arriveAt: number;
   /** Parte de una gran incursión (suceso). */
   grandId?: number;
+  /** Ataque de una civilización en guerra contigo (no de un nido): su id y el mundo del que sale. */
+  civId?: string;
+  worldId?: string;
 }
 
 export interface BattleReport {
@@ -485,7 +492,7 @@ export type GameEvent =
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
   | { at: number; type: "flota_desplegada"; planetId: string; missionId: number }
   | { at: number; type: "transporte_entregado"; planetId: string; cargo: Resources }
-  | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number }
+  | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number; civ?: boolean }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
   | { at: number; type: "nido_nuevo"; nestName: string; tier: number; coords: Coords }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
@@ -501,7 +508,8 @@ export type GameEvent =
   | { at: number; type: "creditos_agotados" }
   | { at: number; type: "suceso_nuevo"; eventId: number; title: string }
   | { at: number; type: "suceso_fin"; eventId: number; title: string; outcome: string }
-  | { at: number; type: "rescate"; name: string };
+  | { at: number; type: "rescate"; name: string }
+  | { at: number; type: "diplomacia"; civId: string; text: string };
 
 /** Una orden de compra o de venta a precio fijo en el mercado de la región de un puerto. */
 export interface MarketOrder {
