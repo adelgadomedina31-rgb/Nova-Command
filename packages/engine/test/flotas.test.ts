@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  advance, createGame, deleteFleetGroup, fleetGroupsOf, fleetLimits, fleetPositions, groupReady, missionSlots, planMission, resolveBattle,
+  advance, createGame, deleteFleetGroup, fleetGroupsOf, fleetLimits, fleetPositions, groupReady, missionSlots, slotsCheck, planMission, resolveBattle,
   saveFleetGroup, saveFleetGroups, sendFleets, unassignedShips, sendMission, slotRole, type GameState,
 } from "../src/index";
 
@@ -34,14 +34,16 @@ describe("puestos por tipo", () => {
     expect(pos.roles).toEqual({ militar: 4, logistico: 2, transporte: 3, minero: 0 });
   });
 
-  it("el reparto cambia con la misión: minería da muchos puestos mineros y de transporte y pocos de escolta", () => {
+  it("el reparto cambia con la misión: minería no limita mineras, transportes ni logísticas y lleva pocos de escolta", () => {
     const g = fleetGame();
     const p = g.planets[0]!;
     const atk = missionSlots(p, g.research, "ataque")!;
     const min = missionSlots(p, g.research, "mineria")!;
     expect(atk.minero).toBe(0);
-    expect(min.minero).toBeGreaterThan(atk.militar);
-    expect(min.transporte).toBe(atk.transporte * 2);
+    expect(min.minero).toBe(Infinity);
+    expect(min.transporte).toBe(Infinity);
+    expect(min.logistico).toBe(Infinity);
+    expect(slotsCheck(p, g.research, "mineria", { nave_minera: 500, carguero_ligero: 300 }).ok).toBe(true);
     expect(min.militar).toBeLessThan(atk.militar);
     expect(missionSlots(p, g.research, "despliegue")).toBeNull();
   });

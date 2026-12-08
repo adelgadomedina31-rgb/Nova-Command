@@ -4,6 +4,7 @@ import {
   bunkerCapacity, buildingRepairCost, defenseLayer, enqueueDefenseRepair, guardOf, guardPreview, incomingRaids, isWarship,
   repairBuilding, scanAdvice, setGuard, wreckQuote,
   type BuildingId, type Doctrine, type DockedOrder, type GameState, type Planet, type ScanAdvice,
+  raidSourceName,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { duration, num } from "./format";
@@ -80,7 +81,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
               <span className="pill derrota">{OBJECTIVES[r.objective ?? "saqueo"].name}</span>
             </div>
             <div className="small">
-              {nest?.name}{nest?.type ? ` · ${NEST_TYPES[nest.type].name}` : ""}. Tus sensores la han escaneado:
+              {raidSourceName(game, r)}{nest?.type ? ` · ${NEST_TYPES[nest.type].name}` : ""}. Tus sensores la han escaneado:
             </div>
             <ShipList ships={r.ships} />
             <ScanPanel advice={adv} title="Qué traen y qué te conviene" />

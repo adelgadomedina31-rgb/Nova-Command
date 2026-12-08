@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  AMMO_TYPES, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
+  AMMO_TYPES, COMBAT, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
   deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, isFreighter, carriesCargo, minedSoFar, missionAllows,
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
@@ -10,6 +10,8 @@ import {
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
   eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
+  raidSourceName,
+  embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -358,6 +360,11 @@ function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnTy
     const e = eventById(game, target.eventId);
     if (e?.intel) return { advice: scanAdvice(e.intel.ships), at: e.intel.at, title: e.title };
   }
+  // Mundos vecinos: con Inteligencia en la Embajada se conoce su guarnición.
+  if (target.type === "mundo" && embassyLevel(game) >= EMBASSY.intelLevel) {
+    const w = worldById(game, target.worldId);
+    if (w) return { advice: scanAdvice(w.ships, w.defenses), at: game.now, title: `${w.name} · guarnición (Embajada)` };
+  }
   return null;
 }
 
@@ -466,7 +473,9 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const homes = game.planets.filter((p) => p.id !== planet.id && canHostFleet(p));
   const canReturnElsewhere = homes.length > 0 && plan.kind !== "despliegue" && plan.kind !== "colonizacion" && plan.kind !== "puesto" && plan.kind !== "terraformacion";
   const probes = available.sonda ?? 0;
-  const canProbe = (plan.kind === "ataque" || plan.kind === "escolta") && probes > 0 && (targetNest || plan.target.type === "suceso");
+  const targetWorld = plan.target.type === "mundo" ? worldById(game, plan.target.worldId) : undefined;
+  const targetCiv = targetWorld ? civOfWorld(game, targetWorld) : undefined;
+  const canProbe = (plan.kind === "ataque" || plan.kind === "escolta") && probes > 0 && (targetNest || targetWorld || plan.target.type === "suceso");
   const flagOptions = Object.keys(ships).filter((id) => ships[id]! > 0 && slotRole(id));
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
@@ -690,7 +699,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           )}
           {intel ? (
             <ScanPanel advice={intel.advice} title={`${intel.title} · escaneo ${clock(intel.at)}`} />
-          ) : fights && (targetNest || ev) ? (
+          ) : fights && (targetNest || ev || targetWorld) ? (
             <div className="scan enemy-unknown">
               <div className="lbl">Fuerzas enemigas</div>
               <div className="small">Sin escaneo: no sabes qué te espera.</div>
@@ -733,12 +742,39 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             <div className="cmp-sec">
               <div className="lbl">Objetivo{drafts.length > 1 ? " (de todas)" : ""}</div>
               <div className="objectives">
-                {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido").map((o) => (
+                {(Object.keys(OBJECTIVES) as AttackObjective[]).filter((o) => !OBJECTIVES[o].onlyNests || plan.target.type === "nido" || plan.target.type === "mundo").map((o) => (
                   <button key={o} className={`order-card ${shared.objective === o ? "on" : ""} ${o === "destruccion_total" ? "total" : ""}`} onClick={() => setShared({ ...shared, objective: o })}>
                     <b>{OBJECTIVES[o].name}</b>
                     <span className="small">{OBJECTIVES[o].text}</span>
                   </button>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {plan.kind === "ataque" && targetCiv && !targetCiv.war && (
+            <div className="danger-note">
+              Atacar {targetWorld!.name} es declarar la guerra a {targetCiv.name} ({TEMPERS[targetCiv.temper].name.toLowerCase()}) en cuanto salga la flota.
+              {targetCiv.pact ? ` Rompes vuestro ${PACTS[targetCiv.pact].name.toLowerCase()}: el resto de civilizaciones dejará de fiarse de ti.` : ""}
+              {targetCiv.temper === "pacifica" ? " Atacar a pacíficos enfada a las demás civilizaciones." : ""}
+              {" "}Destrucción total borra el mundo si es de nivel 2 o menos.
+            </div>
+          )}
+          {plan.kind === "ataque" && (
+            <div className="cmp-sec">
+              <div className="lbl">Si hay empate{drafts.length > 1 ? " (todas)" : ""}</div>
+              <div className="objectives">
+                <button className={`order-card ${!shared.noQuarter ? "on" : ""}`} onClick={() => setShared({ ...shared, noQuarter: false })}>
+                  <b>Volver con empate</b>
+                  <span className="small">Si nadie gana en las rondas del combate, la flota vuelve a casa con lo que le queda.</span>
+                </button>
+                <button className={`order-card total ${shared.noQuarter ? "on" : ""}`} onClick={() => setShared({ ...shared, noQuarter: true })}>
+                  <b>Sin cuartel</b>
+                  <span className="small">
+                    Si tras las rondas hay empate, la flota se retira tácticamente, se reagrupa y vuelve a atacar segundos después, sin retirarse, hasta un
+                    resultado definitivo (como mucho {COMBAT.noQuarterRounds} rondas más).
+                  </span>
+                </button>
               </div>
             </div>
           )}
@@ -1037,7 +1073,7 @@ export function RaidBanner({ game, planet }: { game: GameState; planet: Planet }
       <div>
         <b>⚠ Incursión pirata en {duration(r.arriveAt - game.now)} · {OBJECTIVES[r.objective ?? "saqueo"].name.toLowerCase()}</b>
         <div className="small">
-          {nest?.name} manda {total} naves contra {planet.name}. Pelearán por capas tu flota defensora, la órbita y la superficie; si cae
+          {raidSourceName(game, r)} manda {total} naves contra {planet.name}. Pelearán por capas tu flota defensora, la órbita y la superficie; si cae
           todo, cumplen su objetivo. Revisa la pestaña Defensa planetaria. {raids.length > 1 ? `Hay ${raids.length} incursiones en camino.` : ""}
         </div>
       </div>
@@ -1129,6 +1165,9 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
       {b && me && them && (
         <>
           <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
+          {b.regroupedAfter != null && (
+            <div className="small warn-note">⚔ Sin cuartel: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
+          )}
           {r.formations && (r.formations.atacante || r.formations.defensor) && (
             <div className="small muted">
               Formaciones: {r.playerSide === "atacante" ? "tú" : "ellos"} {r.formations.atacante ?? "sin formación"} · {r.playerSide === "atacante" ? "ellos" : "tú"} {r.formations.defensor ?? "solo defensas"}

@@ -21,6 +21,7 @@ import { BATTERY, GOODS_STORE, HELIX, STORED_GOODS, rareYieldOf, type GoodId } f
 import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
 import { marketNextEvent, processMarketAt } from "./market";
 import { processWorldAt, worldNextEvent } from "./world";
+import { applyDeals } from "./diplomacy";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -86,13 +87,21 @@ export function capacities(p: Planet): Resources {
   };
 }
 
-/** Casillas ocupadas (contando lo que ya está en cola). */
+/**
+ * Casillas ocupadas (contando lo que ya está en cola). Cada edificio ocupa su
+ * sitio una sola vez, sea del nivel que sea: mejorarlo no gasta casillas.
+ */
 export function usedFields(p: Planet): number {
+  const placed = new Set<BuildingId>();
+  for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) if (lvl > 0) placed.add(id);
+  for (const q of p.queue) placed.add(q.building);
   let used = 0;
-  for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) used += lvl * (BUILDINGS[id].fields ?? 1);
-  for (const q of p.queue) used += BUILDINGS[q.building].fields ?? 1;
+  for (const id of placed) used += BUILDINGS[id]?.fields ?? 1;
   return used;
 }
+
+/** ¿Ya ocupa casilla ese edificio (construido o en cola)? Entonces mejorarlo no pide sitio. */
+export const hasPlot = (p: Planet, id: BuildingId) => (p.buildings[id] ?? 0) > 0 || p.queue.some((q) => q.building === id);
 
 /** Lo que funciona de un edificio según el daño del bombardeo (1 = intacto). */
 export const intact = (p: Planet, id: BuildingId) => 1 - Math.min(1, Math.max(0, p.buildingDamage?.[id] ?? 0));
@@ -329,6 +338,8 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   }
   const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
   for (const r of RESOURCES) perHour[r] *= c.speed * penalty;
+  // Trueques con civilizaciones vecinas: das un recurso y recibes otro cada hora.
+  applyDeals(c.state, p, perHour);
   // Planta de hélix: refina el helio-3 que sale del extractor y, si se activa, también el del tanque.
   let helix = 0;
   const pl = p.buildings.planta_helix ?? 0;
@@ -660,7 +671,7 @@ export function canBuild(
   if (p.queue.length >= MAX_QUEUE) return { ok: false, reason: "La cola de construcción está llena" };
   const lock = buildingLock(p, building, research);
   if (lock) return { ok: false, reason: lock };
-  if (usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres" };
+  if (!hasPlot(p, building) && usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres para un edificio nuevo (mejorar los que tienes no gasta casillas)" };
   const level = nextLevel(p, building);
   const cost = buildCost(building, level);
   const missing = opts.wait ? null : missingResources(p, cost);

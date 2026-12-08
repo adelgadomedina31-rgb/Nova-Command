@@ -46,8 +46,7 @@ export function SlotsExplainer({ planet, game }: { planet: Planet; game: GameSta
       <p className="small">
         Un escuadrón de hasta {lim.squadron} cazas ocupa un solo puesto militar. El reparto cambia con la misión.{" "}
         <b>{SLOT_PROFILES.combate.name}</b>: {SLOT_PROFILES.combate.text} <b>{SLOT_PROFILES.extraccion.name}</b>: {SLOT_PROFILES.extraccion.text} Desplegar, transportar o
-        explorar no tienen límite. La <b>nave insignia</b> suma puestos de su tipo (casco M +{FLAGSHIP_BONUS.M}, L +{FLAGSHIP_BONUS.L}, XL +{FLAGSHIP_BONUS.XL}; las
-        mineras, el doble). Suben con los astilleros y con Mando de escuadras, Intendencia y Coordinación minera; Estado mayor deja tener más flotas de combate fuera a la vez
+        explorar no tienen límite. La <b>nave insignia</b> suma puestos de su tipo (casco M +{FLAGSHIP_BONUS.M}, L +{FLAGSHIP_BONUS.L}, XL +{FLAGSHIP_BONUS.XL}). Suben con los astilleros y con Mando de escuadras e Intendencia; Estado mayor deja tener más flotas de combate fuera a la vez
         (ahora {lim.attackMissions}).
       </p>
     </details>
@@ -79,10 +78,10 @@ export function SlotMeters({ game, planet, kind, ships, flagship, compact }: {
               <div className="slot-top">
                 <span className="slot-ico" aria-hidden>{ROLE_ICON[r]}</span>
                 <span className="slot-name">{SLOT_ROLE_NAMES[r].name}</span>
-                <span className="slot-n mono">{off ? (n > 0 ? `${n} / 0` : "—") : `${num(n)} / ${num(cap)}`}</span>
+                <span className="slot-n mono">{off ? (n > 0 ? `${n} / 0` : "—") : `${num(n)} / ${cap === Infinity ? "∞" : num(cap)}`}</span>
               </div>
-              <div className="slot-bar"><span style={{ width: `${off ? 0 : Math.min(100, (100 * n) / Math.max(1, cap))}%` }} /></div>
-              {fb && fb.role === r && !off && <span className="slot-flag small">insignia +{fb.n}</span>}
+              <div className="slot-bar"><span style={{ width: `${off || cap === Infinity ? 0 : Math.min(100, (100 * n) / Math.max(1, cap))}%` }} /></div>
+              {fb && fb.role === r && !off && cap !== Infinity && <span className="slot-flag small">insignia +{fb.n}</span>}
             </div>
           );
         })}

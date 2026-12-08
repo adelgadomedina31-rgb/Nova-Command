@@ -11,6 +11,7 @@ import {
   distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
   NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
+  DIPLO_STATUS, diploStatus,
 } from "@nova/engine";
 import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
@@ -432,7 +433,15 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
         <div key={w.id} className="uv-life-row good">
           <span className="uv-life-ico"><span className={`uv-globe k-${w.kind}`} /></span>
           <span><b>{w.name}</b> <span className="small muted">{NPC_WORLD_KINDS[w.kind].name} de {w.group} · nivel {w.level} · posición {w.coords.position}</span></span>
-          <span className="small muted">Mundo independiente</span>
+          <span className="row nomt">
+            {(() => {
+              const c = (game.world?.diplomacy?.civs ?? []).find((x) => x.name === w.group);
+              const st = c ? DIPLO_STATUS[diploStatus(c)] : null;
+              return st ? <span className={`chip dp-st t-${st.tone}`}>{st.name}</span> : null;
+            })()}
+            <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "mundo", worldId: w.id } })}>Espiar</button>
+            <button className="btn small danger" onClick={() => onPlan({ kind: "ataque", target: { type: "mundo", worldId: w.id } })}>Atacar</button>
+          </span>
         </div>
       ))}
       {events.map((e) => (

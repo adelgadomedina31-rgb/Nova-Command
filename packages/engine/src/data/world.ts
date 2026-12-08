@@ -10,6 +10,8 @@ import type { Officer } from "../game/state";
 import type { BattleResult } from "../combat/types";
 
 /** Coordenadas (copia local del tipo para no depender de game/state en tiempo de ejecución). */
+import type { DiplomacyState } from "./diplomacy";
+
 export interface WCoords {
   galaxy: number;
   system: number;
@@ -126,6 +128,10 @@ export interface WorldEvent {
   raidId?: number;
   /** Fundación de colonia (colonos): cuerpo de destino. */
   colony?: { name: string; position: number };
+  /** Colonos de una civilización nueva que llega de fuera (funda su primer mundo). */
+  newCiv?: string;
+  /** Batalla de una guerra entre civilizaciones: atacante, defensor y el mundo del que sale el atacante. */
+  civWar?: { a: string; b: string; fromWorldId: string };
   /** Reparación aceptada. */
   acceptedAt?: number;
   /** Jefe de élite: su nombre. */
@@ -198,6 +204,8 @@ export interface WorldState {
   markedUntil?: number;
   /** Última gran incursión (para espaciarlas). */
   lastGrandAt?: number;
+  /** Civilizaciones (los grupos de los mundos vecinos), trueques y diplomacia. */
+  diplomacy?: DiplomacyState;
 }
 
 export const WORLD = {
@@ -207,7 +215,7 @@ export const WORLD = {
   /** Sucesos activos a la vez como máximo. */
   maxActive: 10,
   /** Terminados que se guardan para el historial. */
-  keepDone: 24,
+  keepDone: 6,
   /** Sistemas alrededor de tus planetas donde pasan los sucesos (mín. y máx.). */
   nearMin: 1,
   nearMax: 22,

@@ -28,6 +28,7 @@ import { scanAdvice } from "./intel";
 import {
   convoyAmbushCheck, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, stationBlockade,
 } from "./world";
+import { attackWorld, civRaidNest, civRaidResolved, onWorldAttackLaunched, spyWorld, worldById } from "./diplomacy";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES, hullClassOf, type HullClass } from "../data/ships";
@@ -407,8 +408,8 @@ export const SLOT_PROFILES: Record<SlotProfile, { name: string; text: string; k:
     k: { militar: 1, logistico: 1, transporte: 1, minero: 0 },
   },
   extraccion: {
-    name: "Flota de extracción", text: "Minería: muchas mineras y transportes para la mena, y la mitad de puestos militares para la escolta.",
-    k: { militar: 0.5, logistico: 1, transporte: 2, minero: 1 },
+    name: "Flota de extracción", text: "Minería: todas las mineras, transportes y logísticas que quieras (sin límite), y la mitad de puestos militares para la escolta.",
+    k: { militar: 0.5, logistico: Infinity, transporte: Infinity, minero: Infinity },
   },
 };
 
@@ -438,7 +439,8 @@ export function missionSlots(p: Planet, research: Record<TechId, number> | undef
   const base: Record<SlotRole, number> = { militar: lim.military, logistico: lim.logistics, transporte: lim.transport, minero: lim.mining };
   const k = SLOT_PROFILES[prof].k;
   const out = {} as Record<SlotRole, number>;
-  for (const r of SLOT_ROLES) out[r] = k[r] <= 0 ? 0 : Math.max(1, Math.ceil(base[r] * k[r]));
+  // Infinity: sin límite de ese tipo (minería lleva todas las mineras, transportes y logísticas).
+  for (const r of SLOT_ROLES) out[r] = k[r] <= 0 ? 0 : k[r] === Infinity ? Infinity : Math.max(1, Math.ceil(base[r] * k[r]));
   const fb = flagshipBonus(flagship);
   if (fb && out[fb.role] > 0) out[fb.role] += fb.n;
   return out;
@@ -740,6 +742,10 @@ export function targetCoords(state: GameState, target: MissionTarget): Coords {
   if (target.type === "suceso") return { ...target.coords };
   if (target.type === "orbita") return getPlanet(state, target.planetId).coords;
   if (target.type === "sistema") return { ...target.coords, position: 8 };
+  if (target.type === "mundo") {
+    const w = worldById(state, target.worldId);
+    return w ? { ...w.coords } : { ...state.planets[0]!.coords };
+  }
   const body = findBody(systemAt(state, target.coords), target.body);
   return { galaxy: target.coords.galaxy, system: target.coords.system, position: body?.position ?? target.coords.position };
 }
@@ -749,6 +755,10 @@ export function targetName(state: GameState, target: MissionTarget): string {
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)?.name ?? "Nido";
   if (target.type === "suceso") return eventTargetName(state, target);
   if (target.type === "orbita") return `Órbita de ${getPlanet(state, target.planetId).name}`;
+  if (target.type === "mundo") {
+    const w = worldById(state, target.worldId);
+    return w ? `${w.name} (${w.group})` : "Mundo arrasado";
+  }
   const sys = systemAt(state, target.coords);
   if (target.type === "sistema") return `Sistema ${sys.name} [${sys.galaxy}:${sys.system}]`;
   return findBody(sys, target.body)?.name ?? target.body;
@@ -799,6 +809,8 @@ export interface FleetOrders {
   arriveAt?: number;
   /** Ataque conjunto (lo pone `sendFleets`). */
   jointId?: number;
+  /** Ataque: si tras las rondas hay empate, retirada táctica, reagrupación y otra vez al ataque sin cuartel. */
+  noQuarter?: boolean;
 }
 
 export interface MissionPlan {
@@ -851,8 +863,8 @@ const hasHold = (id: string) => {
 export function missionAllows(kind: MissionKind, id: string): boolean {
   const c = SHIP_CLASSES[id];
   if (!c || c.immobile) return false;
-  // Las naves de carga (de cualquier clase) y las de logística acompañan cualquier misión.
-  const escort = isFreighter(id) || isLogistics(id);
+  // Las naves de carga (de cualquier clase), las de logística y las de reparación o escudos acompañan cualquier misión.
+  const escort = isFreighter(id) || isLogistics(id) || !!c.repair;
   switch (kind) {
     case "ataque":
     case "escolta":
@@ -899,7 +911,7 @@ export const securityAt = (state: GameState, c: Coords): Security =>
 
 /** Extracción y bodega de mena de un grupo de naves. */
 export function miningCapacity(state: GameState, ships: Record<string, number>, damaged: DamagedShip[] = []): { perHour: number; hold: number } {
-  const rate = 1 + TECH_BONUS.miningRatePerLevel * (state.research.laseres_extraccion ?? 0);
+  const rate = 1 + TECH_BONUS.miningRatePerLevel * (state.research.laseres_extraccion ?? 0) + 0.05 * (state.research.coordinacion_minera ?? 0);
   const holdK = 1 + TECH_BONUS.miningHoldPerLevel * (state.research.bodegas_mineras ?? 0);
   let perHour = 0;
   let hold = 0;
@@ -992,6 +1004,9 @@ export function planMission(
     if (target.type !== "estacion") return { ok: false, reason: "Elige un mercado o un centro de Vanguardia" };
     if (!stationById(state, target.stationId)) return { ok: false, reason: "Ese mercado no existe" };
     if ((state.research.comercio ?? 0) < 1) return { ok: false, reason: "Investiga Comercio interestelar 1" };
+  } else if (target.type === "mundo") {
+    if (kind !== "ataque" && kind !== "espionaje") return { ok: false, reason: "A un mundo vecino se va a atacar o a espiar" };
+    if (!worldById(state, target.worldId)) return { ok: false, reason: "Ese mundo ya no existe" };
   } else if (kind === "espionaje" && target.type === "suceso") {
     const e = eventById(state, target.eventId);
     if (!e || e.done) return { ok: false, reason: "Esa flota ya no está" };
@@ -1226,7 +1241,9 @@ export function launchMission(
     m.doctrine = orders.doctrine ?? (kind === "escolta" ? "defensa" : "asalto");
     m.officerId = orders.officerId ?? null;
     m.objective = orders.objective ?? "destruccion_total";
+    if (orders.noQuarter && kind === "ataque") m.noQuarter = true;
   }
+  if (kind === "ataque" && target.type === "mundo") onWorldAttackLaunched(state, target.worldId, state.now);
   if (orders.formation && (kind === "ataque" || kind === "mineria" || kind === "comercio" || kind === "escolta")) m.formation = orders.formation;
   if (kind === "despliegue" && orders.officerId != null) m.officerId = orders.officerId;
   if (kind === "mineria") m.mining = {
@@ -1623,7 +1640,7 @@ export function nestFleet(nest: PirateNest, doctrine: FleetInput["doctrine"], sh
   const t = tierOf(nest);
   const fleets: FleetInput[] = [
     {
-      name: `Piratas de ${nest.name}`, commander: { level: t.commander, stars: 0 }, doctrine, groups: groups(ships, [], t.pilots), layer: 0,
+      name: nest.id.startsWith("civ:") ? `Flota de ${nest.name}` : `Piratas de ${nest.name}`, commander: { level: t.commander, stars: 0 }, doctrine, groups: groups(ships, [], t.pilots), layer: 0,
       rows: rowsFor(formationById(undefined, PIRATE_FORMATION[nest.type ?? "saqueadores"]!), Object.keys(ships), SHIP_CLASSES),
     },
   ];
@@ -1780,6 +1797,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   const battle = resolveBattle({
     attacker, defender, terrainId: nest.terrainId, seed: battleSeed(state, m.id * 7 + t % 997),
     siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,
+    noQuarter: team.some((x) => x.noQuarter),
   });
   const ammoUsed = mergeAmmoUsed(team.map((x, i) => burnAmmo(x, battle.atacante, i)));
   team.forEach((x, i) => {
@@ -2280,6 +2298,9 @@ function arrive(state: GameState, m: Mission) {
   else if (m.kind === "colonizacion" || m.kind === "puesto") settle(state, m, t);
   else if (m.kind === "terraformacion") {
     if (startTerraform(state, m, t)) return;
+  } else if (m.target.type === "mundo") {
+    if (m.kind === "ataque") attackWorld(state, m, t);
+    else spyWorld(state, m, t);
   } else if (m.target.type === "nido") {
     const nestId = m.target.nestId;
     const nest = state.nests.find((n) => n.id === nestId)!;
@@ -2695,10 +2716,10 @@ function raidArrives(state: GameState, raidIdx: number) {
   state.raids.splice(raidIdx, 1);
   const t = raid.arriveAt;
   const p = getPlanet(state, raid.planetId);
-  const nest = state.nests.find((n) => n.id === raid.nestId)!;
+  const nest = raid.civId ? civRaidNest(state, raid) : state.nests.find((n) => n.id === raid.nestId)!;
   const nestAlive = nest.destroyedAt === null;
   const objective = raid.objective ?? "saqueo";
-  const title = `Incursión de ${nest.name} · ${OBJECTIVES[objective].name.toLowerCase()}`;
+  const title = `${raid.civId ? "Ataque" : "Incursión"} de ${nest.name} · ${OBJECTIVES[objective].name.toLowerCase()}`;
   const attacker = nestFleet(nest, "asalto", raid.ships, false);
   const rng = createRng(battleSeed(state, raid.id * 17));
   const notes: string[] = [];
@@ -2991,8 +3012,9 @@ function raidArrives(state: GameState, raidIdx: number) {
       notes: notes.length > 0 ? notes : undefined,
     },
     formations: { atacante: pirateFormationName(nest), defensor: gGroups.length > 0 ? formationById(state, g.formation ?? "pantalla")?.name : undefined },
-    nestId: nest.id,
+    nestId: raid.civId ? undefined : nest.id,
   });
+  if (raid.civId) civRaidResolved(state, raid, outcome, pirateSurvivors);
   onRaidResolved(state, raid, outcome, loot);
 }
 

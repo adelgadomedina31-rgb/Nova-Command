@@ -10,6 +10,7 @@ import {
   isWarship, legOf, nestSignal, nestVisible, officerExp, officerTitle, payRansom, scanAdvice, securityAt, sensorRange, sysGap, unitCost,
   type BattleReport, type Coords, type GameState, type MissionKind, type MissionTarget, type NestTypeId, type NpcWorld, type PirateNest,
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
+  raidSourceName, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -25,11 +26,11 @@ import { openable } from "./movements";
 export interface UniverseNav {
   toGalaxy: (c: { galaxy: number; system: number }) => void;
   toReport: (id: number) => void;
-  toTab: (t: "guardia" | "piratas" | "sucesos" | "mundos" | "flotas") => void;
+  toTab: (t: "guardia" | "piratas" | "sucesos" | "mundos" | "flotas" | "diplomacia") => void;
 }
 
 const coords = (c: { galaxy: number; system: number; position?: number }) => `[${c.galaxy}:${c.system}${c.position ? `:${c.position}` : ""}]`;
-const sv = (children: ReactNode) => (
+export const sv = (children: ReactNode) => (
   <svg viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
 );
 
@@ -52,7 +53,7 @@ export const EV_ICON: Record<WorldEventKind, ReactNode> = {
 
 /* ───────────── Piezas comunes ───────────── */
 
-function Hero({ title, sub, icon, children }: { title: string; sub: string; icon: ReactNode; children?: ReactNode }) {
+export function Hero({ title, sub, icon, children }: { title: string; sub: string; icon: ReactNode; children?: ReactNode }) {
   return (
     <section className="panel uv-hero">
       <div className="uv-hero-top">
@@ -67,7 +68,7 @@ function Hero({ title, sub, icon, children }: { title: string; sub: string; icon
   );
 }
 
-function Tile({ k, v, s, tone }: { k: string; v: ReactNode; s?: ReactNode; tone?: "bad" | "good" | "warn" | "gold" }) {
+export function Tile({ k, v, s, tone }: { k: string; v: ReactNode; s?: ReactNode; tone?: "bad" | "good" | "warn" | "gold" }) {
   return (
     <div className={`uv-tile ${tone ?? ""}`}>
       <span className="uv-tile-k">{k}</span>
@@ -77,7 +78,7 @@ function Tile({ k, v, s, tone }: { k: string; v: ReactNode; s?: ReactNode; tone?
   );
 }
 
-function Pips({ n, max = 5 }: { n: number; max?: number }) {
+export function Pips({ n, max = 5 }: { n: number; max?: number }) {
   return (
     <span className="uv-pips" aria-label={`Nivel ${n}`}>
       {Array.from({ length: max }, (_, i) => <i key={i} className={i < n ? "on" : ""} />)}
@@ -223,7 +224,7 @@ export function PiratesView({ game, planet, act, nav }: { game: GameState; plane
               <div key={r.id} className="uv-raid">
                 <span className="uv-raid-ico">{EV_ICON.botin_pirata}</span>
                 <div className="uv-raid-main">
-                  <div><b>{nest?.name ?? "Piratas"}</b> → {p?.name}{r.grandId != null && <span className="chip uv-chip bad">Gran incursión</span>}</div>
+                  <div><b>{raidSourceName(game, r)}</b> → {p?.name}{r.grandId != null && <span className="chip uv-chip bad">Gran incursión</span>}</div>
                   <div className="uv-bar bad"><span style={{ width: `${pos * 100}%` }} /></div>
                   <div className="small muted">{num(Object.values(r.ships).reduce((a, x) => a + x, 0))} naves · llega el {clock(r.arriveAt)}</div>
                 </div>
@@ -505,10 +506,8 @@ type EvFilter = "todos" | WorldEventCat;
 export function EventsView({ game, planet, act, nav }: { game: GameState; planet: Planet; act: Act; nav: UniverseNav }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [cat, setCat] = useState<EvFilter>("todos");
-  const [battle, setBattle] = useState<WorldEvent | null>(null);
   const events = game.world?.events ?? [];
   const active = events.filter((e) => !e.done).sort((a, b) => eventPhase(a, game.now).at - eventPhase(b, game.now).at);
-  const done = events.filter((e) => e.done).sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0));
   const shown = active.filter((e) => cat === "todos" || WORLD_EVENTS[e.kind].cat === cat);
   const near = active.filter((e) => gapToEmpire(game, e.coords) <= 10).length;
   const mine = game.missions.filter((m) => m.target.type === "suceso").length;
@@ -541,33 +540,6 @@ export function EventsView({ game, planet, act, nav }: { game: GameState; planet
         </div>
       )}
 
-      {done.length > 0 && (
-        <section className="panel">
-          <div className="lbl">Historial</div>
-          <div className="uv-history">
-            {done.map((e) => {
-              const rep = [...game.reports].reverse().find((r) => r.eventId === e.id);
-              return (
-                <div key={e.id} className={`uv-done ${e.outcomeGood === false ? "bad" : "good"}`}>
-                  <span className={`uv-ev-ico sm k-${WORLD_EVENTS[e.kind].cat}`}>{EV_ICON[e.kind]}</span>
-                  <span className="uv-done-txt"><b>{e.title}</b><span className="small muted">{e.outcome}</span></span>
-                  <span className="mono small muted">{clock(e.doneAt ?? e.endAt)}</span>
-                  {rep ? <button className="btn small ghost" onClick={() => nav.toReport(rep.id)}>Informe</button>
-                    : e.battle ? <button className="btn small ghost" onClick={() => setBattle(e)}>Ver batalla</button> : <span />}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {battle?.battle && (
-        <Modal onClose={() => setBattle(null)} label={battle.title} wide>
-          <div className="card-head"><div><div className="lbl">Batalla vista de lejos</div><h2 className="reph">{battle.title}</h2></div><button className="btn ghost small" onClick={() => setBattle(null)}>Cerrar</button></div>
-          {battle.note && <div className="small">{battle.note}</div>}
-          <BattleViewer report={{ id: -1, at: battle.doneAt ?? 0, kind: "suceso", title: battle.title, battle: battle.battle, outcome: "informe", read: true } as BattleReport} />
-        </Modal>
-      )}
       {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
     </>
   );
@@ -721,8 +693,10 @@ export function EventBrief({ game, e, target, kind }: { game: GameState; e: Worl
 
 /* ═══════════════════════════ MUNDOS VECINOS ═══════════════════════════ */
 
-export function WorldsView({ game, planet, nav }: { game: GameState; planet: Planet; nav: UniverseNav }) {
+export function WorldsView({ game, planet, act, nav }: { game: GameState; planet: Planet; act: Act; nav: UniverseNav }) {
   const worlds = game.world?.worlds ?? [];
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const civOf = (name: string) => (game.world?.diplomacy?.civs ?? []).find((c) => c.name === name);
   const groups = useMemo(() => {
     const m = new Map<string, NpcWorld[]>();
     for (const w of [...worlds].sort((a, b) => sysGap(a.coords, planet.coords) - sysGap(b.coords, planet.coords))) {
@@ -735,14 +709,17 @@ export function WorldsView({ game, planet, nav }: { game: GameState; planet: Pla
   return (
     <>
       <Hero title="Mundos vecinos" icon={sv(<><circle cx="12" cy="12" r="8.5" /><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" /></>)}
-        sub="Planetas de grupos independientes. Comercian, crecen, fundan colonias y sufren a los piratas por su cuenta. Todavía no son facciones: no hay reputación ni diplomacia.">
-        <Tile k="Mundos" v={worlds.length} s={`de ${WORLD.maxWorlds} posibles`} />
+        sub="Planetas de las civilizaciones vecinas. Comercian, crecen, fundan colonias, te piden trueques o te declaran la guerra. Puedes espiarlos y atacarlos (aunque sean pacíficos); la relación con cada una se lleva en Diplomacia.">
+        <Tile k="Mundos" v={worlds.length} s={`de ${DIPLO.maxWorlds} posibles`} />
         <Tile k="Grupos" v={groups.length} />
         <Tile k="Saqueados" v={raided} s="se están recuperando" tone={raided > 0 ? "bad" : undefined} />
       </Hero>
       {groups.map(([g, ws]) => (
         <section key={g} className="panel">
-          <div className="uv-group-head"><span className="uv-group-badge">{g.split(" ").filter((x) => x.length > 2).slice(0, 2).map((x) => x[0]).join("")}</span><div><b>{g}</b><div className="small muted">{ws.length} mundo{ws.length > 1 ? "s" : ""}</div></div></div>
+          <div className="uv-group-head"><span className="uv-group-badge">{g.split(" ").filter((x) => x.length > 2).slice(0, 2).map((x) => x[0]).join("")}</span><div><b>{g}</b><div className="small muted">{ws.length} mundo{ws.length > 1 ? "s" : ""}{civOf(g) ? ` · ${TEMPERS[civOf(g)!.temper].name.toLowerCase()}` : ""}</div></div>
+            {civOf(g) && <span className={`chip dp-st t-${DIPLO_STATUS[diploStatus(civOf(g)!)].tone}`}>{DIPLO_STATUS[diploStatus(civOf(g)!)].name}</span>}
+            <button className="btn small ghost" onClick={() => nav.toTab("diplomacia")}>Diplomacia</button>
+          </div>
           <div className="uv-worlds">
             {ws.map((w) => {
               const sec = securityAt(game, w.coords);
@@ -766,13 +743,18 @@ export function WorldsView({ game, planet, nav }: { game: GameState; planet: Pla
                     {parent && <span className="chip uv-chip">Colonia de {parent.name}</span>}
                     {game.now - w.foundedAt < 86_400_000 && w.parentId && <span className="chip uv-chip good">Recién fundado</span>}
                   </div>
-                  <button className="btn small ghost" onClick={() => nav.toGalaxy(w.coords)}>Ver en Galaxia</button>
+                  <div className="row nomt">
+                    <button className="btn small danger" onClick={() => setPlan({ kind: "ataque", target: { type: "mundo", worldId: w.id } })}>Atacar</button>
+                    <button className="btn small" onClick={() => setPlan({ kind: "espionaje", target: { type: "mundo", worldId: w.id } })}>Espiar</button>
+                    <button className="btn small ghost" onClick={() => nav.toGalaxy(w.coords)}>Ver en Galaxia</button>
+                  </div>
                 </div>
               );
             })}
           </div>
         </section>
       ))}
+      {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
     </>
   );
 }
