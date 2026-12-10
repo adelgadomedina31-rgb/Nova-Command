@@ -205,4 +205,15 @@ describe("hélix en combate", () => {
     for (const id of ["crucero", "crucero_pesado", "acorazado"]) expect(combatFuelReserve({ [id]: 1 })).toBeLessThan(fuelCost({ [id]: 1 }, d));
     expect(combatFuelReserve({ caza_ligero: 10 })).toBeGreaterThan(fuelCost({ caza_ligero: 10 }, d));
   });
+
+  it("los cazas que caben en los hangares viajan sin gastar hélix", async () => {
+    const { fuelCost, hangarOf } = await import("../src/index");
+    const d = 2700 + 95 * 20;
+    expect(hangarOf("portanaves")).toBeGreaterThan(hangarOf("crucero"));
+    expect(hangarOf("fragata")).toBe(0);
+    const solo = fuelCost({ acorazado: 1 }, d);
+    expect(fuelCost({ acorazado: 1, caza_ligero: hangarOf("acorazado") }, d)).toBe(solo);
+    expect(fuelCost({ acorazado: 1, caza_ligero: hangarOf("acorazado") + 5 }, d)).toBeGreaterThan(solo);
+    expect(fuelCost({ fragata: 1, caza_ligero: 4 }, d)).toBeGreaterThan(fuelCost({ fragata: 1 }, d));
+  });
 });

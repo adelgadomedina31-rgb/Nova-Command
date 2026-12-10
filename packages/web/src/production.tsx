@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import {
-  shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
+  hangarOf, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
   BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
@@ -27,6 +27,7 @@ function stats(c: ShipClass, game?: GameState): string {
   if (w) parts.push(`armas ${w}`);
   if (!c.immobile) parts.push(`velocidad ${num(game ? shipSpeed(c.id, game.research) : c.speed)}`);
   if (shipCargo(c.id)) parts.push(`bodega ${num(shipCargo(c.id))}`);
+  if (hangarOf(c.id)) parts.push(`hangar ${hangarOf(c.id)} cazas (viajan sin gastar hélix)`);
   if (warshipAmmoHold(c.id)) parts.push(`pañol ${num(warshipAmmoHold(c.id))} (munición recogida)`);
   if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h · mena ${num(c.mining.hold)}${c.mining.focus === "helio3" ? " · 70 % helio-3" : ""}`);
   const lg = c.logistics;

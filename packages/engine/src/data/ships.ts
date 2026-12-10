@@ -71,6 +71,8 @@ export interface ShipClass {
   accuracy?: number;
   /** Variante de una clase de línea: id de la clase base. */
   variantOf?: string;
+  /** Plazas de hangar para cazas (si no, `HANGAR` o la base). */
+  hangar?: number;
   /** Variante: nombre corto (Lince, Muralla…) y en qué se distingue. */
   variant?: { name: string; emphasis: string; changes: string };
   /** Defensas: dónde se instala. */
@@ -704,6 +706,21 @@ export function armorOf(c: ShipClass): number {
   if (c.tags.includes("caza")) return 2;
   const k = c.combatant && !c.civil ? 1 : 0.7;
   return Math.round(ARMOR_BY_CLASS[hullClassOf(c)] * k);
+}
+
+/**
+ * Hangares: cuántos cazas lleva dentro cada nave de crucero para arriba.
+ * En el viaje los cazas que caben van a bordo y no gastan hélix (en combate sí).
+ */
+export const HANGAR: Record<string, number> = {
+  crucero: 2, crucero_pesado: 4, crucero_batalla: 6, acorazado: 8, bombardero_linea: 4,
+  dreadnought: 12, titan: 30, portanaves: 60, nodriza_flota: 10,
+};
+/** Plazas de hangar de una clase (las variantes usan las de su base). */
+export function hangarOf(id: string): number {
+  const c = SHIP_CLASSES[id];
+  if (!c) return 0;
+  return c.hangar ?? HANGAR[c.id] ?? (c.variantOf ? hangarOf(c.variantOf) : 0);
 }
 
 export const totalCost = (c: ShipClass) => c.cost.ferrita + c.cost.silicio + c.cost.helio3;

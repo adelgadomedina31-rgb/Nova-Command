@@ -4,7 +4,7 @@
  * cabe en cada una, quién la aporta y para qué sirve en esa misión).
  */
 import {
-  DRIFT_SLOWDOWN, HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, SHIP_CLASSES, fuelTank, shipHolds,
+  DRIFT_SLOWDOWN, HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, SHIP_CLASSES, fuelTank, hangarOf, shipHolds,
   type HoldId, type Holds, type MissionKind,
 } from "@nova/engine";
 import { num } from "./format";
@@ -48,6 +48,9 @@ export function FuelGauge({ info, ships, damaged, load, setLoad, oneWay, fights 
     ...(reserve > 0 ? [{ k: "combate", n: reserve, label: "Combate" }] : []),
     ...(vuelta > 0 ? [{ k: "vuelta", n: vuelta, label: "Vuelta" }] : []),
   ];
+  let bays = 0, cazas = 0;
+  for (const [id, n] of Object.entries(ships)) { bays += n * hangarOf(id); if (SHIP_CLASSES[id]?.tags.includes("caza")) cazas += n; }
+  const aboard = Math.min(bays, cazas);
   let at = 0;
   return (
     <div className="fuel-gauge">
@@ -77,6 +80,7 @@ export function FuelGauge({ info, ships, damaged, load, setLoad, oneWay, fights 
         ))}
         <span><i className="fg-dot cap" /> Tanques <b className="mono">{num(info.tank)}</b>{tankers > 0 ? <span className="muted"> ({num(own)} propios + {num(tankers)} en cisternas)</span> : <span className="muted"> propios</span>}</span>
       </div>
+      {aboard > 0 && <div className="fg-foot small muted">{aboard} de {cazas} cazas viajan en los hangares sin gastar hélix (en combate sí gastan).</div>}
       <div className="fg-foot small">
         Carga <b className="mono">{num(cur)}</b> ({Math.round((100 * cur) / Math.max(1, info.tank))} % de los tanques) · el viaje usa el {usePct} %.
         {" "}<button className="btn ghost small" onClick={() => setLoad(null)}>Lo justo</button>

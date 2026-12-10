@@ -31,7 +31,7 @@ import {
 import { attackWorld, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
-import { SHIP_CLASSES, combatBurnOf, hullClassOf, type HullClass } from "../data/ships";
+import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } from "../data/ships";
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
 import { createRng } from "../rng";
@@ -728,7 +728,15 @@ export function travelTimeMs(dist: number, speed: number, gameSpeed: number): nu
 /** Helio-3 del viaje de ida y vuelta (la Eficiencia de combustible lo rebaja). */
 export function fuelCost(ships: Record<string, number>, dist: number, research?: Record<TechId, number>): number {
   let f = 0;
-  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]!.fuel ?? 0) * (dist / 1000) * FUEL_RATE;
+  // Los cazas que caben en los hangares de la flota viajan a bordo sin gastar.
+  let bays = 0;
+  for (const [id, n] of Object.entries(ships)) bays += n * hangarOf(id);
+  const fighters = Object.entries(ships)
+    .filter(([id]) => SHIP_CLASSES[id]!.tags.includes("caza"))
+    .sort(([a], [b]) => (SHIP_CLASSES[b]!.fuel ?? 0) - (SHIP_CLASSES[a]!.fuel ?? 0));
+  const carried: Record<string, number> = {};
+  for (const [id, n] of fighters) { const k = Math.min(n, bays); carried[id] = k; bays -= k; }
+  for (const [id, n] of Object.entries(ships)) f += (n - (carried[id] ?? 0)) * (SHIP_CLASSES[id]!.fuel ?? 0) * (dist / 1000) * FUEL_RATE;
   const saving = Math.min(TECH_BONUS.fuelSavingMax, TECH_BONUS.fuelSavingPerLevel * (research?.eficiencia_combustible ?? 0));
   return Math.max(1, Math.ceil(f * (1 - saving)));
 }
