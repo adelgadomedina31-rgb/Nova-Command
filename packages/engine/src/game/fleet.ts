@@ -270,6 +270,54 @@ export function cancelProduction(state: GameState, planetId: string, f: Facility
   return true;
 }
 
+/**
+ * Cambia cuántas unidades quedan encargadas en una orden de la cola (sube o
+ * baja). No baja de lo hecho más la unidad en marcha (lo pagado de más se
+ * devuelve); para quitarla
+ * entera, cancelProduction. Las reparaciones no cambian de cantidad.
+ */
+export function setProductionCount(state: GameState, planetId: string, f: FacilityId, index: number, count: number, nowMs: number): FleetCheck<number> {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const item = p.production[f][index];
+  if (!item) return { ok: false, reason: "Esa orden ya no está en la cola" };
+  if (item.kind !== "unidad") return { ok: false, reason: "Una reparación no cambia de cantidad" };
+  if (!Number.isInteger(count)) return { ok: false, reason: "Cantidad no válida" };
+  const target = Math.max(productionMinCount(item), count);
+  const extra = target - item.count;
+  if (extra > 0) {
+    const max = PRODUCTION_BY_ID[item.unitId]?.maxPerPlanet;
+    if (max != null) {
+      const queued = p.production[f].filter((q) => q.unitId === item.unitId).reduce((a, q) => a + q.count - q.done, 0);
+      if ((p.defenses[item.unitId] ?? 0) + queued + extra > max) return { ok: false, reason: `Solo puede haber ${max} por planeta` };
+    }
+    if (isAmmoLot(item.unitId)) {
+      const pending = p.production[f].filter((q) => isAmmoLot(q.unitId)).reduce((a, q) => a + q.count - q.done, 0);
+      const room = magazineCapacity(p) - ammoStored(p, true) - pending * AMMO_LOT;
+      if (extra * AMMO_LOT > room) return { ok: false, reason: `El polvorín está lleno: caben ${Math.max(0, Math.floor(room / AMMO_LOT))} lotes más` };
+    }
+  }
+  // Bajar por debajo de lo ya pagado (partidas antiguas pagaban todo al encargar): se devuelve lo sobrante.
+  const funded = fundedUnits(item);
+  if (target < funded && funded > 0) {
+    const back = (funded - target) / funded;
+    for (const r of RESOURCES) {
+      const x = Math.floor(item.paid[r] * back);
+      p.resources[r] += x;
+      item.paid[r] -= x;
+    }
+    item.funded = target;
+  }
+  item.count = target;
+  allocate(state, p, state.now);
+  return { ok: true, value: target };
+}
+
+/** Lo mínimo a lo que se puede bajar una orden: lo hecho más la unidad que se está fabricando. */
+export function productionMinCount(item: ProductionItem): number {
+  return Math.max(1, item.done + (item.nextAt !== null ? 1 : 0));
+}
+
 /** Cancela la última orden de una instalación: devuelve lo que falta por hacer. */
 export function cancelLastProduction(state: GameState, planetId: string, f: FacilityId, nowMs: number): boolean {
   return cancelProduction(state, planetId, f, getPlanet(state, planetId).production[f].length - 1, nowMs);

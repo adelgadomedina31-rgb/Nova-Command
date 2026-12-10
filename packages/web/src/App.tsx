@@ -17,7 +17,8 @@ import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, queueLabel, type A
 import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
-import { OrdersPanel } from "./orders";
+import { QueueFab, QueueModal, queueSummary } from "./orders";
+import { TreeBtn, TreeProvider } from "./tree";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
 import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { EventsView, NpcTraffic, PiratesView, WorldsView, type UniverseNav } from "./universe";
@@ -427,13 +428,33 @@ function Game(props: {
   }, [toast]);
 
   const [intercept, setIntercept] = useState<Plan | null>(null);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [queuePulse, setQueuePulse] = useState(0);
+  // El último botón pulsado: si la orden sale bien, se ilumina un momento (señal de "hecho").
+  const lastBtn = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const down = (e: PointerEvent) => { lastBtn.current = (e.target as HTMLElement | null)?.closest?.("button") ?? null; };
+    document.addEventListener("pointerdown", down, true);
+    return () => document.removeEventListener("pointerdown", down, true);
+  }, []);
   const act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => {
+    const cur = gameRef.current.planets.find((p) => p.id === planetId) ?? gameRef.current.planets[0]!;
+    const before = queueSummary(gameRef.current, cur).n;
     const r = fn(gameRef.current, Date.now());
     if (typeof r === "object" && !r.ok && r.reason) setToast(r.reason);
     if (r === true || (typeof r === "object" && r.ok)) {
       gameRef.current.actedAt = Date.now();
       sync.schedule(gameRef.current);
+      const b = lastBtn.current;
+      if (b && b.isConnected && !b.closest(".modal-scrim")) {
+        b.classList.remove("did");
+        void b.offsetWidth;
+        b.classList.add("did");
+        window.setTimeout(() => b.classList.remove("did"), 900);
+      }
+      if (queueSummary(gameRef.current, cur).n > before) setQueuePulse(Date.now());
     }
+    lastBtn.current = null;
     save();
     rerender();
   };
@@ -514,6 +535,7 @@ function Game(props: {
 
       <GoToCtx.Provider value={goTo}>
       <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
+      <TreeProvider game={g} planet={planet}>
       <main className="layout">
         <div className="content">
           {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} />}
@@ -538,13 +560,14 @@ function Game(props: {
         </div>
         <aside className="side">
           {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
-          <OrdersPanel game={g} planet={planet} act={act} />
         </aside>
       </main>
+      </TreeProvider>
       </InfoProvider>
       </GoToCtx.Provider>
 
-      <QueueFab game={g} planet={planet} />
+      <QueueFab game={g} planet={planet} onOpen={() => setQueueOpen(true)} pulse={queuePulse} navMini={navCollapsed} />
+      {queueOpen && <QueueModal game={g} planet={planet} act={act} onClose={() => setQueueOpen(false)} />}
       {toast && <div className="toast">{toast}</div>}
       {!toast && notice && <div className="toast info">{notice}</div>}
       </div>
@@ -940,6 +963,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const info = useInfo();
   return (
     <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`} data-goto={`edificio:${id}`}>
+      <TreeBtn kind="edificio" id={id} />
       {art && (
         <div className="card-art clickable" onClick={() => info({ kind: "edificio", id })}>
           <img src={art} alt="" loading="lazy" draggable={false} />
@@ -1006,22 +1030,6 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
 
 /* ───────────── Colas ───────────── */
 
-/** Móvil: acceso rápido a las colas, que quedan al final de la página. */
-function QueueFab({ game, planet }: { game: GameState; planet: Planet }) {
-  const prod = Object.values(planet.production).flat();
-  const n = planet.queue.length + (planet.kind === "planeta" ? game.researchQueue.length : 0) + prod.length + planet.academy.length;
-  if (n === 0) return null;
-  const lacking =
-    planet.queue.some((q) => q.startedAt === null && shortageOf(game, planet, buildCost(q.building, q.targetLevel))) ||
-    prod.some((q) => q.nextAt === null && q.done < q.count);
-  return (
-    <button className="qfab" onClick={() => document.querySelector(".side")?.scrollIntoView({ behavior: "smooth" })} aria-label="Ver colas">
-      {lacking && <span className="warn" aria-hidden />}
-      Colas <span className="n">{n}</span>
-    </button>
-  );
-}
-
 /* ───────────── Investigación ───────────── */
 
 const BRANCHES: TechBranch[] = [
@@ -1075,6 +1083,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
   const queued = game.researchQueue.filter((q) => q.tech === id).length;
   return (
     <div className={`card ${lock ? "locked" : ""}`} data-goto={`tecnologia:${id}`}>
+      <TreeBtn kind="tecnologia" id={id} />
       <div className="card-head">
         <InfoTitle subject={{ kind: "tecnologia", id }}>{d.name}</InfoTitle>
         <div className="level">Nv {lvl}{queued > 0 && <span className="muted"> → {lvl + queued}</span>}</div>

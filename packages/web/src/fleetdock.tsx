@@ -4,6 +4,7 @@
  * dentro de cada tipo, por clase de casco S, M, L y XL. Cada nave es una
  * tarjeta con su arte, su tripulación y lo que aporta.
  */
+import { Fold } from "./common";
 import { SHIP_CLASSES, fleetLimits, fleetPositions, holdsOf, hullClassOf, unitProfile, ITEM_VOLUME, type GameState, type HullClass, type Planet } from "@nova/engine";
 import { CrewBadge } from "./army";
 import { InfoTitle } from "./info";
@@ -95,8 +96,7 @@ export function DockedFleet({ game, planet, damagedBy }: { game: GameState; plan
             <span className="muted small">{num(cat.count)} {cat.count === 1 ? "nave" : "naves"}</span>
           </div>
           {cat.classes.map((g) => (
-            <div key={g.k} className="dk-class">
-              <div className="dk-class-head small"><span className={`hull-chip h-${g.k.toLowerCase()}`}>{g.k}</span> {CLASS_NAME[g.k]}</div>
+            <Fold key={g.k} className="dk-class" head={<span className="dk-class-head small"><span className={`hull-chip h-${g.k.toLowerCase()}`}>{g.k}</span> {CLASS_NAME[g.k]} <span className="muted">· {num(g.ids.reduce((a, id) => a + (all[id] ?? 0), 0))} naves</span></span>}>
               <div className="dk-grid">
                 {g.ids.map((id) => {
                   const c = SHIP_CLASSES[id]!;
@@ -124,7 +124,7 @@ export function DockedFleet({ game, planet, damagedBy }: { game: GameState; plan
                   );
                 })}
               </div>
-            </div>
+            </Fold>
           ))}
         </div>
       ))}

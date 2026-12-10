@@ -5,9 +5,10 @@
  */
 import {
   BUILDINGS, FACILITY_NAMES, TECHS, academyLabel, advance, buildTimeMs, cancelAcademy, cancelBuild, cancelProduction, cancelResearch,
-  energyBalance, fundedUnits, maxAffordable, moveOrder, orderNeed, planetOrders, researchTimeMs, shortageOf, unitTimeMs,
+  buildCost, energyBalance, fundedUnits, maxAffordable, moveOrder, orderNeed, planetOrders, productionMinCount, researchTimeMs, setProductionCount, shortageOf, unitTimeMs,
   type GameState, type Order, type Planet,
 } from "@nova/engine";
+import { useEffect } from "react";
 import { QueuePanel, type QueueEntry, type QueueStatus } from "./common";
 import { num } from "./format";
 import { BUILDING_RES, RES_ICON, buildingArt, unitArt, unitIcon } from "./res";
@@ -74,6 +75,7 @@ function entryOf(game: GameState, planet: Planet, o: Order, i: number, n: number
     duration: q.kind === "unidad" ? unitTimeMs(q.unitId, Math.max(1, planet.buildings[o.facility] ?? 1), game.speed, ratio) * (q.count - q.done) : undefined,
     note: q.kind === "unidad" && unpaid > 1 && afford < unpaid ? `Hay recursos para ${num(afford)} de ${num(unpaid)}; el resto, al llegar` : undefined,
     refundText: "¿Cancelar la orden? Se devuelve lo pagado de lo que falta.",
+    qty: q.kind === "unidad" ? { n: q.count, min: productionMinCount(q) } : undefined,
   };
 }
 
@@ -117,11 +119,60 @@ export function OrdersPanel({ game, planet, act }: { game: GameState; planet: Pl
           return o ? cancelOrder(g, planet.id, o, now) : false;
         });
       }}
+      onQty={(i, n) => {
+        const key = items[i]?.key;
+        act((g, now) => {
+          const p = g.planets.find((x) => x.id === planet.id)!;
+          const list = planetOrders(g, p);
+          const o = list.find((x, j) => entryOf(g, p, x, j, list.length).key === key);
+          if (!o || o.q !== "fabrica") return false;
+          return setProductionCount(g, planet.id, o.facility, p.production[o.facility].indexOf(o.item), n, now);
+        });
+      }}
       hint={
         items.length > 1
           ? `Se paga de arriba abajo: si lo de arriba espera recursos, lo de abajo espera también. Cada instalación hace una cosa a la vez.${others ? ` Hay ${others} investigación(es) más que paga otro planeta.` : ""}`
           : undefined
       }
     />
+  );
+}
+
+/** Cuántas órdenes tiene el planeta y si alguna espera recursos. */
+export function queueSummary(game: GameState, planet: Planet): { n: number; lacking: boolean } {
+  const prod = Object.values(planet.production).flat();
+  const n = planet.queue.length + (planet.kind === "planeta" ? game.researchQueue.length : 0) + prod.length + planet.academy.length;
+  const lacking =
+    planet.queue.some((q) => q.startedAt === null && !!shortageOf(game, planet, buildCost(q.building, q.targetLevel))) ||
+    prod.some((q) => q.nextAt === null && q.done < q.count);
+  return { n, lacking };
+}
+
+/** Botón redondo abajo a la izquierda, en todas las pantallas: abre la cola. */
+export function QueueFab({ game, planet, onOpen, pulse, navMini }: { game: GameState; planet: Planet; onOpen: () => void; pulse?: number; navMini?: boolean }) {
+  const { n, lacking } = queueSummary(game, planet);
+  return (
+    <button key={pulse} className={`qfab ${n ? "" : "idle"} ${pulse ? "bump" : ""} ${navMini ? "nav-mini" : ""}`} onClick={onOpen} aria-label={`Ver la cola (${n})`} title="Cola de órdenes">
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+      <span className="qfab-n mono">{n}</span>
+      {lacking && <span className="warn" aria-hidden />}
+    </button>
+  );
+}
+
+/** La cola del planeta en una ventana. */
+export function QueueModal({ game, planet, act, onClose }: { game: GameState; planet: Planet; act: Act; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="modal-scrim" onClick={onClose}>
+      <section className="modal queue-modal" role="dialog" aria-modal="true" aria-label="Cola de órdenes" onClick={(e) => e.stopPropagation()}>
+        <button className="btn ghost small modal-x" onClick={onClose}>Cerrar</button>
+        <OrdersPanel game={game} planet={planet} act={act} />
+      </section>
+    </div>
   );
 }

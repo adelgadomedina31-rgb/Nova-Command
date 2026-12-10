@@ -1,9 +1,59 @@
-import { createContext, useContext, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import type { GameState, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
 import { Amt, RES_NAME } from "./res";
 
 export type Act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => void;
+
+/** Sección plegable (empieza plegada): la cabecera dice qué hay dentro. */
+export function Fold({ head, children, className, open }: { head: ReactNode; children: ReactNode; className?: string; open?: boolean }) {
+  return (
+    <details className={`fold ${className ?? ""}`} open={open}>
+      <summary><span className="fold-arrow" aria-hidden>▸</span>{head}</summary>
+      <div className="fold-body">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * Campo de cantidad: al tocarlo se vacía (el valor anterior queda de guía en
+ * gris) y en el móvil sale el teclado numérico. Si se deja vacío, vuelve el
+ * valor que tenía.
+ */
+export function NumInput({ value, onChange, decimal, max, placeholder, onFocus, onBlur, className, ...rest }: {
+  value: string | number;
+  onChange: (s: string) => void;
+  decimal?: boolean;
+  max?: number;
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "max">) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const typed = useRef(false);
+  const prev = String(value ?? "");
+  return (
+    <input
+      {...rest}
+      className={`num-in ${className ?? ""}`}
+      type="text"
+      inputMode={decimal ? "decimal" : "numeric"}
+      pattern={decimal ? undefined : "[0-9]*"}
+      autoComplete="off"
+      enterKeyHint="done"
+      value={draft ?? prev}
+      placeholder={draft === "" && prev !== "" ? prev : placeholder}
+      onFocus={(e) => { typed.current = false; setDraft(""); onFocus?.(e); }}
+      onBlur={(e) => { setDraft(null); onBlur?.(e); }}
+      onChange={(e) => {
+        let s = e.target.value.replace(decimal ? /[^0-9.,]/g : /[^0-9]/g, "").replace(",", ".");
+        if (s !== "" && max != null && Number(s) > max) s = String(max);
+        setDraft(s);
+        // Vacío sin haber escrito = conservar lo que había; borrar lo escrito = vaciar de verdad.
+        if (s !== "" || typed.current) onChange(s);
+        typed.current = true;
+      }}
+      onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); rest.onKeyDown?.(e); }}
+    />
+  );
+}
 
 export function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
   const parts: (keyof Resources)[] = ["ferrita", "silicio", "helio3"];
@@ -106,6 +156,8 @@ export interface QueueEntry {
   canDown?: boolean;
   /** Texto al cancelar algo en marcha. */
   refundText?: string;
+  /** Cantidad editable de una orden de unidades: lo encargado y el mínimo (lo ya pagado o hecho). */
+  qty?: { n: number; min: number };
 }
 
 export type QueueStatus = "run" | "wait" | "pause" | "turn" | "next";
@@ -224,6 +276,8 @@ export function QueuePanel(props: {
   refundText?: string;
   /** Texto de ayuda bajo la lista. */
   hint?: string;
+  /** Cambiar cuántas unidades tiene una orden (las que llevan `qty`). */
+  onQty?: (index: number, n: number) => void;
 }) {
   const { items, now } = props;
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -284,6 +338,7 @@ export function QueuePanel(props: {
                     </div>
                   )}
                   {it.note && !lacking && <div className="small muted">{it.note}</div>}
+                  {it.qty && props.onQty && <QtyStepper qty={it.qty} onSet={(n) => props.onQty!(i, n)} />}
                 </div>
                 <div className="qctrl">
                   <button className="qbtn" disabled={!canUp} onClick={() => props.onMove(i, i - 1)} aria-label="Subir prioridad" title="Subir prioridad">
@@ -322,6 +377,33 @@ export function QueuePanel(props: {
         <div className="qfoot small muted">{props.hint ?? "Lo que no tiene recursos espera su turno y empieza solo en cuanto los reúnas."}</div>
       )}
     </section>
+  );
+}
+
+/** − [número] + para cambiar la cantidad de una orden ya en la cola. */
+function QtyStepper({ qty, onSet }: { qty: { n: number; min: number }; onSet: (n: number) => void }) {
+  const [txt, setTxt] = useState<string | null>(null);
+  const commit = (s: string | null) => {
+    setTxt(null);
+    if (s == null || s === "") return;
+    const v = Math.max(qty.min, Math.floor(Number(s)));
+    if (Number.isFinite(v) && v !== qty.n) onSet(v);
+  };
+  const step = qty.n >= 100 ? 10 : 1;
+  return (
+    <div className="qqty" onPointerDown={(e) => e.stopPropagation()}>
+      <span className="muted small">Cantidad</span>
+      <button className="qbtn" disabled={qty.n <= qty.min} onClick={() => onSet(Math.max(qty.min, qty.n - step))} aria-label="Quitar unidades">−</button>
+      <NumInput
+        className="qqty-in"
+        value={txt ?? qty.n}
+        onChange={(s) => setTxt(s)}
+        onBlur={() => commit(txt)}
+        aria-label="Cantidad encargada"
+      />
+      <button className="qbtn" onClick={() => onSet(qty.n + step)} aria-label="Añadir unidades">+</button>
+      {qty.min > 1 && <span className="muted small">mín. {num(qty.min)}</span>}
+    </div>
   );
 }
 
