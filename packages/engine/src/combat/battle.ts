@@ -7,7 +7,7 @@
 import { clamp, createRng, type Rng } from "../rng";
 import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, ammoFamilies, type AmmoType, type DamageType } from "../data/damage";
 import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, armorFactor, burstOf, penOf, emptySupplies, isAntiFighter, isPointDefense, trackingOf, familyOf, rangeOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily, type WeaponRange } from "../data/weapons";
-import { SHIP_CLASSES, armorOf, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
+import { SHIP_CLASSES, armorOf, combatBurnOf, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { ROWS, type Row } from "../data/formations";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
 import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, SideInput, SideKey, SideResult } from "./types";
@@ -55,7 +55,7 @@ export const COMBAT = {
    * en cada ronda; las naves enemigas que ya ha destruido no llegan a disparar.
    */
   initiativeRatio: 3,
-  /** Helio-3 que gasta cada nave en maniobras por ronda (fracción de su consumo por 1.000 de distancia). */
+  /** Hélix que gasta cada nave en maniobras por ronda (fracción de su consumo por 1.000 de distancia; por clase, ver COMBAT_BURN). */
   fuelPerRound: 0.125,
   /** Huir a otro sistema cuesta lo que un salto de esta distancia (en miles). */
   fleeKm: 0.5,
@@ -888,7 +888,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
         for (const u of s.units) {
           if (u.fleet !== fi || !active(u) || u.cls.immobile) continue;
           if (layered && s === def && u.layer > frontLayer) continue; // la reserva espera atracada
-          burn += (u.cls.fuel ?? 0) * COMBAT.fuelPerRound;
+          burn += (u.cls.fuel ?? 0) * COMBAT.fuelPerRound * combatBurnOf(u.cls);
         }
         const b = Math.min(f.fuel, burn);
         f.fuel -= b;

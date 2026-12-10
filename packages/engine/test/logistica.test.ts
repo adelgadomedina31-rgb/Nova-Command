@@ -184,16 +184,25 @@ describe("naves elegibles por misión", () => {
 });
 
 describe("hélix: tanques y consumo", () => {
-  it("ir a 20 sistemas y pelear usa unos dos tercios del tanque; a 100 sistemas o a otra galaxia hacen falta cisternas", async () => {
+  it("ir a 20 sistemas y pelear usa más o menos la mitad del tanque; a 100 sistemas o a otra galaxia hacen falta cisternas", async () => {
     const { fuelCost, fuelTank, combatFuelReserve } = await import("../src/index");
     const fleet = { crucero: 10, destructor: 10, fragata: 10 };
     const tank = fuelTank(fleet, [], false);
     const trip = (d: number) => fuelCost(fleet, d) + combatFuelReserve(fleet);
-    expect(trip(2700 + 95 * 20) / tank).toBeGreaterThan(0.55);
-    expect(trip(2700 + 95 * 20) / tank).toBeLessThan(0.8);
+    expect(trip(2700 + 95 * 20) / tank).toBeGreaterThan(0.4);
+    expect(trip(2700 + 95 * 20) / tank).toBeLessThan(0.7);
     expect(trip(2700 + 95 * 100)).toBeGreaterThan(tank);
     expect(trip(20_000)).toBeGreaterThan(1.5 * tank);
     // Tres cisternas ligeras cubren los 100 sistemas.
     expect(trip(2700 + 95 * 100)).toBeLessThan(fuelTank({ ...fleet, cisterna_ligera: 3 }));
+  });
+});
+
+describe("hélix en combate", () => {
+  it("las naves grandes gastan en pelear menos que en el viaje; los cazas, más", async () => {
+    const { fuelCost, combatFuelReserve } = await import("../src/index");
+    const d = 2700 + 95 * 20;
+    for (const id of ["crucero", "crucero_pesado", "acorazado"]) expect(combatFuelReserve({ [id]: 1 })).toBeLessThan(fuelCost({ [id]: 1 }, d));
+    expect(combatFuelReserve({ caza_ligero: 10 })).toBeGreaterThan(fuelCost({ caza_ligero: 10 }, d));
   });
 });

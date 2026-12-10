@@ -31,7 +31,7 @@ import {
 import { attackWorld, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
-import { SHIP_CLASSES, hullClassOf, type HullClass } from "../data/ships";
+import { SHIP_CLASSES, combatBurnOf, hullClassOf, type HullClass } from "../data/ships";
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
 import { createRng } from "../rng";
@@ -1476,9 +1476,12 @@ export function driftMs(backMs: number, fuel: number, oneWay: number, need: numb
 /** Reserva de helio-3 para un combate entero (maniobras de todas las rondas de un asedio) y un salto para huir. */
 export function combatFuelReserve(ships: Record<string, number>, research?: Record<TechId, number>): number {
   let f = 0;
-  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
+  for (const [id, n] of Object.entries(ships)) {
+    const c = SHIP_CLASSES[id];
+    if (c) f += n * (c.fuel ?? 0) * (COMBAT.fuelPerRound * SIEGE.maxRounds * combatBurnOf(c) + COMBAT.fleeKm);
+  }
   const saving = Math.min(TECH_BONUS.fuelSavingMax, TECH_BONUS.fuelSavingPerLevel * (research?.eficiencia_combustible ?? 0));
-  return Math.ceil(f * (COMBAT.fuelPerRound * SIEGE.maxRounds + COMBAT.fleeKm) * (1 - saving));
+  return Math.ceil(f * (1 - saving));
 }
 
 /** Hélix que cabe en los tanques de una flota (con `withHolds`, también en los tanques de carga). */
@@ -2904,13 +2907,24 @@ const withDamaged = (ships: Record<string, number>, damaged: DamagedShip[]) => {
   return all;
 };
 
+/**
+ * Hélix que carga la flota defensora: el % elegido de los tanques, y como
+ * mínimo el de un combate completo (en casa no hay viaje que ahorrar).
+ */
+export function guardFuelWant(state: GameState, ships: Record<string, number>, damaged: DamagedShip[], pct: number): number {
+  const tank = fuelTank(ships, damaged);
+  const all: Record<string, number> = { ...ships };
+  for (const d of damaged) all[d.id] = (all[d.id] ?? 0) + 1;
+  return Math.floor(Math.min(tank, Math.max((tank * pct) / 100, combatFuelReserve(all, state.research))));
+}
+
 /** Lo que la flota defensora llevaría ahora: naves, tanques, helio-3 que cargaría y munición. */
 export function guardPreview(state: GameState, p: Planet) {
   const g = guardOf(p);
   const s = splitDocked(p, state);
   const all = withDamaged(s.guard, s.guardDamaged);
   const tank = fuelTank(s.guard, s.guardDamaged);
-  const fuelWant = Math.floor((tank * g.fuelPct) / 100);
+  const fuelWant = guardFuelWant(state, s.guard, s.guardDamaged, g.fuelPct);
   const cap = fleetSupplyCapacity(s.guard, s.guardDamaged);
   const capAll = dockedSupplyCapacityOf(p);
   const aboard = aboardOf(p);
@@ -3069,7 +3083,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   }
   // Helio-3: se carga del planeta al % elegido; lo que sobra vuelve.
   const loadFuel = (ships: Record<string, number>, damaged: DamagedShip[]) => {
-    const want = Math.floor((fuelTank(ships, damaged) * g.fuelPct) / 100);
+    const want = guardFuelWant(state, ships, damaged, g.fuelPct);
     const f = Math.max(0, Math.min(want, Math.floor(fuelStock(p))));
     addStock(p, FUEL, -f);
     return f;

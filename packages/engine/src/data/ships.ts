@@ -121,6 +121,14 @@ export function hullClassOf(c: ShipClass): HullClass {
   return "S";
 }
 
+/**
+ * Hélix de maniobra en combate por clase (multiplica `COMBAT.fuelPerRound`):
+ * los cazas queman postcombustión, las fragatas maniobran mucho; una nave
+ * grande apenas corrige rumbo, así que pelear le cuesta menos que el viaje.
+ */
+export const COMBAT_BURN: Record<"caza" | HullClass, number> = { caza: 1.6, S: 1, M: 0.4, L: 0.2, XL: 0.12 };
+export const combatBurnOf = (c: ShipClass): number => (c.tags.includes("caza") ? COMBAT_BURN.caza : COMBAT_BURN[hullClassOf(c)]);
+
 const ship = (s: ShipClass) => s;
 
 export const SHIP_CLASSES: Record<string, ShipClass> = {
