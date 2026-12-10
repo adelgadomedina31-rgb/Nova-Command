@@ -12,7 +12,7 @@ import {
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
   raidSourceName, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus,
 } from "@nova/engine";
-import type { Act } from "./common";
+import { NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amts, GoodsLine, ItemIcon, UnitIcon } from "./res";
 import { MissionComposer, type Plan } from "./military";
@@ -658,7 +658,7 @@ function MerchantOffers({ game, e, act }: { game: GameState; e: WorldEvent; act:
           <div key={o.item} className="uv-offer">
             <ItemIcon item={o.item} size={22} />
             <span className="uv-offer-name"><b>{ITEM_NAMES[o.item]}</b><span className="small muted">{o.price.toLocaleString("es-ES")} cr/u · quedan {num(o.qty)}</span></span>
-            <input type="number" min={0} max={o.qty} inputMode="numeric" placeholder="0" value={qty[i] ?? ""} onChange={(ev) => setQty({ ...qty, [i]: ev.target.value })} aria-label={`Cantidad de ${ITEM_NAMES[o.item]}`} />
+            <NumInput min={0} max={o.qty} placeholder="0" value={qty[i] ?? ""} onChange={(s) => setQty({ ...qty, [i]: s })} aria-label={`Cantidad de ${ITEM_NAMES[o.item]}`} />
             <button className="btn small pri" disabled={n <= 0 || cost > game.credits} onClick={() => { act((g, now) => buyFromMerchant(g, e.id, i, n, now)); setQty({ ...qty, [i]: "" }); }}>
               {n > 0 ? `${num(cost)} cr` : "Comprar"}
             </button>

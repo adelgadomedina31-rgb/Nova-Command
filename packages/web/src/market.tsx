@@ -11,7 +11,7 @@ import {
   stationCoords, stations, stockOf, stopRoute, taxRate, unpaid, energyBalance,
   type GameState, type ItemId, type Planet, type RecipeId, type Resources, type Station,
 } from "@nova/engine";
-import { type Act } from "./common";
+import { NumInput, type Act } from "./common";
 import { clock, duration, num, signed } from "./format";
 import { MissionComposer, type Plan } from "./military";
 import { Amts, GoodsLine, ItemAmt, ItemIcon } from "./res";
@@ -117,7 +117,7 @@ function PricesView({ game, planet, act, lock }: { game: GameState; planet: Plan
                     <td className="mono muted hide-sm">{price(REF_PRICE[it])}</td>
                     <td>
                       <div className="trade-cell">
-                        <input type="number" min={0} inputMode="numeric" placeholder="0" value={qty[it] ?? ""} onChange={(e) => setQty({ ...qty, [it]: e.target.value })} />
+                        <NumInput min={0} placeholder="0" value={qty[it] ?? ""} onChange={(s) => setQty({ ...qty, [it]: s })} />
                         <button className="btn small" disabled={!!lock || n <= 0} title={n > 0 ? `≈ ${num(n * estimate(game, local.id, it, n) * (1 + tax))} créditos` : undefined}
                           onClick={() => act((g, now) => portTrade(g, planet.id, it, "compra", n, now))}>Comprar</button>
                         <button className="btn small" disabled={!!lock || n <= 0 || have < 1} title={n > 0 ? `≈ ${num(Math.min(n, have) * estimate(game, local.id, it, -Math.min(n, have)) * (1 - tax))} créditos` : undefined}
@@ -162,10 +162,10 @@ function OrdersPanel({ game, planet, act, lock }: { game: GameState; planet: Pla
         <select className="sel" value={item} onChange={(e) => setItem(e.target.value as ItemId)}>
           {ITEMS.map((it) => <option key={it} value={it}>{ITEM_NAMES[it]}</option>)}
         </select>
-        <label className="field nomt"><span>Cantidad</span><input type="number" min={0} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
+        <label className="field nomt"><span>Cantidad</span><NumInput min={0} value={qty} onChange={(s) => setQty(s)} /></label>
         <label className="field nomt">
           <span>Precio (hoy {price(side === "venta" ? q.sell : q.buy)})</span>
-          <input type="number" min={0} step="0.01" inputMode="decimal" placeholder={price(p)} value={pr} onChange={(e) => setPr(e.target.value)} />
+          <NumInput min={0} step="0.01" decimal placeholder={price(p)} value={pr} onChange={(s) => setPr(s)} />
         </label>
         <button className="btn pri" disabled={!!lock || n <= 0} onClick={() => act((g, now) => placeOrder(g, planet.id, item, side, n, p, now))}>
           Dejar orden · {num(n * p)} cr
@@ -368,13 +368,13 @@ function RoutesPanel({ game, planet, act }: { game: GameState; planet: Planet; a
             {carriers.map((id) => (
               <label key={id} className="pick">
                 <span>{SHIP_CLASSES[id]!.name} <span className="muted small">(de {planet.ships[id]})</span></span>
-                <input type="number" min={0} inputMode="numeric" placeholder="0" value={sel[id] ?? ""} onChange={(e) => setSel({ ...sel, [id]: e.target.value })} />
+                <NumInput min={0} placeholder="0" value={sel[id] ?? ""} onChange={(s) => setSel({ ...sel, [id]: s })} />
               </label>
             ))}
           </div>
           <label className="field">
             <span>Dejar siempre de helio-3</span>
-            <input type="number" min={0} inputMode="numeric" value={keepHe} onChange={(e) => setKeepHe(e.target.value)} />
+            <NumInput min={0} value={keepHe} onChange={(s) => setKeepHe(s)} />
           </label>
           <label className="small row nomt"><input type="checkbox" checked={goods} onChange={(e) => setGoods(e.target.checked)} /> Llevar también raros y refinados</label>
           {Object.keys(ships).length > 0 && (() => {
@@ -469,7 +469,7 @@ function ReprocessPanel({ game, planet, act }: { game: GameState; planet: Planet
           <select className="sel" value={id} onChange={(e) => setId(e.target.value)}>
             {units.map(([u, c]) => <option key={u} value={u}>{SHIP_CLASSES[u]?.name ?? u} ({c})</option>)}
           </select>
-          <input type="number" min={1} inputMode="numeric" value={n} onChange={(e) => setN(e.target.value)} />
+          <NumInput min={1} value={n} onChange={(s) => setN(s)} />
           <span className="small">Recuperas <Amts res={reprocessQuote(game, id, k)} /></span>
           <button className="btn" disabled={k <= 0} onClick={() => act((g, now) => reprocess(g, planet.id, id, k, now))}>Reprocesar</button>
         </div>
@@ -489,7 +489,7 @@ function MerchantPanel({ game, planet, act }: { game: GameState; planet: Planet;
       <div className="lbl">Comerciante de recursos · en cualquier asentamiento</div>
       <div className="small muted">Cambia un recurso básico por otro al precio de referencia, perdiendo un {Math.round(TRADE.merchantFee * 100)} %. Caro, pero al momento y sin puerto.</div>
       <div className="order-form">
-        <input type="number" min={1} inputMode="numeric" value={n} onChange={(e) => setN(e.target.value)} />
+        <NumInput min={1} value={n} onChange={(s) => setN(s)} />
         <select className="sel" value={from} onChange={(e) => setFrom(e.target.value as keyof Resources)}>
           {res.map((r) => <option key={r} value={r}>{ITEM_NAMES[r]}</option>)}
         </select>

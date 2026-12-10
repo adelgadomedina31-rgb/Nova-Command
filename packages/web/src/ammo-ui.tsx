@@ -13,6 +13,7 @@ import {
   type Planet, type SupplyId, type Supplies, type WeaponFamily,
 } from "@nova/engine";
 import { num } from "./format";
+import { NumInput } from "./common";
 
 const ART: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob("./img/municion/*.webp", { eager: true, import: "default" }) as Record<string, string>).map(([path, url]) => [
@@ -223,7 +224,7 @@ export function SpecialAmmoPanel({
                     {stock > 0 && (
                       <div className="am-step">
                         <button type="button" className="btn small ghost" disabled={n <= 0} onClick={() => setN(type, n - 5)} aria-label="Menos">−</button>
-                        <input className="am-num" type="number" min={0} max={cap} inputMode="numeric" value={n} onChange={(e) => setN(type, Math.min(cap, Number(e.target.value) || 0))} aria-label={`Cargas de ${AMMO_TYPES[type]?.name}`} />
+                        <NumInput className="am-num" min={0} max={cap} value={n} onChange={(s) => setN(type, Math.min(cap, Number(s) || 0))} aria-label={`Cargas de ${AMMO_TYPES[type]?.name}`} />
                         <button type="button" className="btn small ghost" disabled={n >= cap} onClick={() => setN(type, Math.min(cap, n + 5))} aria-label="Más">+</button>
                         <button type="button" className="btn small ghost" disabled={n >= cap} onClick={() => setN(type, cap)}>Todo</button>
                       </div>

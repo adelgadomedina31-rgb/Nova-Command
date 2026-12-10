@@ -13,7 +13,7 @@ import {
   raidSourceName, operationBalance,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS,
 } from "@nova/engine";
-import { CostLine, type Act } from "./common";
+import { CostLine, NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -683,7 +683,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 {ITEMS.map((it) => (
                   <label key={it} className="pick">
                     <span><ItemIcon item={it} /> {ITEM_NAMES[it]}</span>
-                    <input type="number" min={0} inputMode="numeric" placeholder="0" value={buy[it] ?? ""} onChange={(e) => setBuy({ ...buy, [it]: e.target.value })} />
+                    <NumInput min={0} placeholder="0" value={buy[it] ?? ""} onChange={(s) => setBuy({ ...buy, [it]: s })} />
                   </label>
                 ))}
               </div>
@@ -1004,7 +1004,7 @@ export function ShipPicker({ ids, available, sel, setSel, note }: {
                 <span className="sname">{shipName(id)}<span className="have-pill">{note ? note(id) : `${num(available[id]!)} disponibles`}</span></span>
                 <div className="stepper">
                   <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
-                  <input type="number" min={0} max={available[id]} inputMode="numeric" value={sel[id] ?? "0"} onChange={(e) => setSel({ ...sel, [id]: e.target.value })} aria-label={shipName(id)} />
+                  <NumInput min={0} max={available[id]} value={sel[id] ?? "0"} onChange={(s) => setSel({ ...sel, [id]: s })} aria-label={shipName(id)} />
                   <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
                   <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
                 </div>
@@ -1061,7 +1061,7 @@ function CargoPanel(props: {
                     <label key={it} className="pick">
                       <span><ItemIcon item={it} /> {ITEM_NAMES[it]} <span className="muted small">(hay {num(have(it))}{ITEM_VOLUME[it] > 1 ? ` · ocupa ${ITEM_VOLUME[it]}` : ""})</span></span>
                       <span className="row nomt">
-                        <input type="number" min={0} inputMode="numeric" value={val} onChange={(e) => set(e.target.value)} />
+                        <NumInput min={0} value={val} onChange={(s) => set(s)} />
                         <button className="btn ghost small" onClick={() => set(String(Math.max(0, max)))}>Máx.</button>
                       </span>
                     </label>

@@ -14,6 +14,7 @@ export * from "./combat/battle";
 export * from "./game/state";
 export * from "./game/economy";
 export * from "./game/fleet";
+export * from "./game/techtree";
 export * from "./game/colonies";
 export * from "./game/army";
 export * from "./game/orders";

@@ -12,11 +12,12 @@ import {
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
 } from "@nova/engine";
-import { CostLine, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { CostLine, Fold, NumInput, ReqList, ShortageNote, queueLabel, type Act } from "./common";
 import { unitArt } from "./res";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
 import { InfoTitle, WeaponSummary, useInfo } from "./info";
+import { TreeBtn } from "./tree";
 
 const SECTION: Record<string, string> = { planetaria: "superficie", orbital: "órbita", espacial: "sistema" };
 
@@ -64,6 +65,7 @@ export const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
 ];
 const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
 const SHIPYARDS: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"];
+export const HULL_NAME: Record<HullClass, string> = { S: "Ligeras", M: "Medianas", L: "Grandes", XL: "Capitales" };
 export const CLASS_ORDER: Record<HullClass, number> = { S: 0, M: 1, L: 2, XL: 3 };
 
 export function shipCategory(id: string): ShipCat {
@@ -111,11 +113,27 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
         return (
           <section key={f}>
             <h2 className="branch">{FACILITY_NAMES[f]} <span className="lvl-chip">nivel {planet.buildings[f]}</span></h2>
-            <div className="cards">
-              {list.map((d) => (
-                <UnitCard key={d.id} id={d.id} role={d.role} game={game} planet={planet} act={act} ratio={ratio} />
-              ))}
-            </div>
+            {(["S", "M", "L", "XL"] as HullClass[]).map((k) => {
+              const sub = list.filter((d) => hullClassOf(SHIP_CLASSES[d.id]!) === k);
+              if (sub.length === 0) return null;
+              const owned = sub.reduce((a, d) => a + (planet.ships[d.id] ?? 0) + (VARIANTS[d.id] ?? []).reduce((b, v) => b + (planet.ships[v.id] ?? 0), 0), 0);
+              const queued = planet.production[f].filter((q) => sub.some((d) => d.id === q.unitId || SHIP_CLASSES[q.unitId]?.variantOf === d.id)).length;
+              return (
+                <Fold key={k} className="sy-class" head={
+                  <span className="sy-class-head">
+                    <span className={`hull-chip h-${k.toLowerCase()}`}>{k}</span> {HULL_NAME[k]}
+                    <span className="muted small">· {sub.length} {sub.length === 1 ? "modelo" : "modelos"}{owned ? ` · tienes ${num(owned)}` : ""}</span>
+                    {queued > 0 && <span className="sy-busy small">en cola</span>}
+                  </span>
+                }>
+                  <div className="cards">
+                    {sub.map((d) => (
+                      <UnitCard key={d.id} id={d.id} role={d.role} game={game} planet={planet} act={act} ratio={ratio} />
+                    ))}
+                  </div>
+                </Fold>
+              );
+            })}
           </section>
         );
       })}
@@ -142,6 +160,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
   const info = useInfo();
   return (
     <div className={`card ${lock ? "locked" : ""} ${art ? "has-art unit-art" : ""}`}>
+      <TreeBtn kind="unidad" id={id} />
       {art && (
         <div className="card-art clickable" onClick={() => info({ kind: "unidad", id })}>
           <img src={art} alt="" loading="lazy" draggable={false} />
@@ -173,12 +192,12 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
           <CostLine cost={unitCost(id, n)} have={planet.resources} />
           <div className="small muted">⏱ {duration(time)} cada una{n > 1 ? ` · ${duration(time * n)} en total` : ""}</div>
           <div className="qty">
-            <input type="number" min={1} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Cantidad" />
+            <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Cantidad" />
             <button className="btn ghost small" onClick={() => setQty(String(Math.max(1, maxAffordable(planet, id))))}>Máx.</button>
             <button
               className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
               disabled={!check.ok}
-              onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now, { wait: true }))}
+              onClick={() => act((g, now) => { const r = enqueueProduction(g, planet.id, id, n, now, { wait: true }); if (r.ok) setQty("1"); return r; })}
             >
               {queueLabel(short != null, "Fabricar")}
             </button>
@@ -347,7 +366,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
           </div>
           <div className="bar battery"><span style={{ width: `${batCap > 0 ? (100 * battery) / batCap : 0}%` }} /></div>
           <div className="row small mt">
-            <input type="number" min={0} inputMode="numeric" placeholder="Celdas" value={cells} onChange={(e) => setCells(e.target.value)} style={{ width: 90 }} />
+            <NumInput min={0} placeholder="Celdas" value={cells} onChange={(s) => setCells(s)} style={{ width: 90 }} />
             <button className="btn small" disabled={depot.celda < 1 || battery >= batCap}
               onClick={() => act((g) => dischargeCells(g, planet.id, Math.floor(Number(cells) || depot.celda)))}>
               Descargar celdas en las baterías
@@ -416,6 +435,7 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
   ].filter(Boolean);
   return (
     <div className={`card ${lock ? "locked" : ""}`}>
+      <TreeBtn kind="unidad" id={id} />
       <div className="card-head">
         <div className="card-title">{a.name}</div>
         <div className="level">{num(planet.ammo[r.type] ?? 0)} cargas</div>
@@ -429,11 +449,11 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
           <CostLine cost={unitCost(id, n)} have={planet.resources} />
           <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT}</div>
           <div className="qty">
-            <input type="number" min={1} inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} aria-label="Lotes" />
+            <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Lotes" />
             <button
               className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
               disabled={!check.ok}
-              onClick={() => act((g, now) => enqueueProduction(g, planet.id, id, n, now, { wait: true }))}
+              onClick={() => act((g, now) => { const r = enqueueProduction(g, planet.id, id, n, now, { wait: true }); if (r.ok) setQty("1"); return r; })}
             >
               {queueLabel(short != null, "Fabricar")}
             </button>

@@ -10,7 +10,7 @@ import {
   MISSION_NAMES, targetName,
   type Doctrine, type FleetGroup, type GameState, type MissionKind, type Planet, type ScanAdvice, type SlotRole, type WeaponFamily,
 } from "@nova/engine";
-import type { Act } from "./common";
+import { NumInput, type Act } from "./common";
 import { duration, num } from "./format";
 import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory } from "./production";
 import { UnitIcon, unitIcon } from "./res";
@@ -447,7 +447,7 @@ function MoveRow({ id, n, flag, target, onMove, onFree }: { id: string; n: numbe
       <span className="sname">{flag && <span className="fg-star" title="Nave insignia">★ </span>}{unitName(id)} <b className="mono">×{num(n)}</b></span>
       <div className="stepper">
         <button className="btn small ghost" onClick={() => setK(q - 1)} aria-label="Menos">−</button>
-        <input type="number" min={1} max={n} inputMode="numeric" value={q} onChange={(e) => setK(Math.floor(Number(e.target.value)) || 1)} aria-label={`Cuántas ${unitName(id)}`} />
+        <NumInput min={1} max={n} value={q} onChange={(s) => setK(Math.floor(Number(s)) || 1)} aria-label={`Cuántas ${unitName(id)}`} />
         <button className="btn small ghost" onClick={() => setK(q + 1)} aria-label="Más">+</button>
       </div>
       <button className="btn small" onClick={() => onMove(q)} title={`Pasar ${q} a ${target}`}>→ A {target}</button>
