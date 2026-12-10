@@ -42,8 +42,12 @@ export const BASIC_AMMO = {
   refillPerLevel: 60,
   /** Una fábrica en una luna es más pequeña. */
   moonFactor: 0.5,
-  /** Cargas que lleva cada nave por disparo de arma por ronda (dos batallas completas de 6 rondas). Una carga es una ráfaga. */
-  perShotSlot: 12,
+  /**
+   * Cargas que lleva cada nave por disparo de arma por ronda: una batalla
+   * (unas 8 rondas). Un asedio largo o varias batallas piden naves de suministro.
+   * Una carga es una ráfaga.
+   */
+  perShotSlot: 8,
 };
 
 /**

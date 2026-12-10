@@ -164,7 +164,7 @@ describe("mercados", () => {
 describe("convoyes, contratos y rutas", () => {
   /** Un convoy de cargueros pesados listo en el planeta natal. */
   const convoy = (g: GameState, n = 4) => {
-    g.planets[0]!.ships = { carguero_pesado: n };
+    g.planets[0]!.ships = { carguero_pesado: n, cisterna_pesada: 1 };
   };
 
   it("se gana dinero comerciando entre regiones", () => {
@@ -233,7 +233,9 @@ describe("convoyes, contratos y rutas", () => {
     convoy(g, 6);
     const isRes = ITEMS.indexOf(item) < 3;
     const cargo = { ferrita: 0, silicio: 0, helio3: 0, ...(isRes ? { [item]: delivery.qty } : {}) };
-    const m = sendMission(g, "p1", "comercio", { type: "estacion", stationId: delivery.stationId! }, { carguero_pesado: 6 }, T0, {
+    // El hélix solo viaja en cisternas, y el convoy necesita una para llegar lejos.
+    const ships = { carguero_pesado: 6, cisterna_pesada: 1 };
+    const m = sendMission(g, "p1", "comercio", { type: "estacion", stationId: delivery.stationId! }, ships, T0, {
       cargo: cargo as never, goods: isRes ? undefined : ({ [item]: delivery.qty } as never),
     });
     if (!m.ok) throw new Error(m.reason);

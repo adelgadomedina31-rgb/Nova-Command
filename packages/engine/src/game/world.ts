@@ -1294,13 +1294,21 @@ function stepPatrulla(state: GameState, e: WorldEvent, t: number) {
     const r = fight(state, t, e.id * 29 + 7, { npc: [patrol], missions: [], doctrine: "asalto" }, { npc: [pirates], missions: [], doctrine: "asalto" });
     const left = r.npcB[0]?.ships ?? {};
     const before = count(raid.ships);
-    raid.ships = left;
     const p = state.planets.find((x) => x.id === raid.planetId);
     let text: string;
-    if (count(left) === 0) {
+    // Interceptada: si la patrulla gana o los piratas se retiran, la incursión no llega; lo que queda vuelve a su nido.
+    const stopped = count(left) === 0 || r.battle.winner === "atacante" || r.battle.defensor.retreated;
+    if (stopped) {
       state.raids.splice(state.raids.indexOf(raid), 1);
-      text = `La Vanguardia destruyó la incursión antes de que llegara a ${p?.name ?? "tu planeta"}`;
-    } else text = `La Vanguardia frenó la incursión: llegan ${count(left)} de ${before} naves`;
+      if (nest && nest.destroyedAt === null) for (const [id, n] of Object.entries(left)) nest.ships[id] = (nest.ships[id] ?? 0) + n;
+      onRaidResolved(state, raid, "victoria", undefined);
+      text = count(left) === 0
+        ? `La Vanguardia destruyó la incursión antes de que llegara a ${p?.name ?? "tu planeta"}`
+        : `La Vanguardia cortó la incursión: ${count(left)} de ${before} naves vuelven a su nido y no llegarán a ${p?.name ?? "tu planeta"}`;
+    } else {
+      raid.ships = left;
+      text = `La patrulla no pudo con la incursión: siguen ${count(left)} de ${before} naves hacia ${p?.name ?? "tu planeta"}`;
+    }
     report(state, e, t, { kind: "suceso", npc: true, title: e.title, battle: r.battle, outcome: "informe", note: `${text}.`, nestId: nest?.id });
     return finish(state, e, t, text, true);
   }

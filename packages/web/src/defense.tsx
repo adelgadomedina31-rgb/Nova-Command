@@ -165,7 +165,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
                 <input type="range" min={0} max={100} step={5} value={g.ammoPct} onChange={(e) => set({ ammoPct: Number(e.target.value) })} />
               </label>
               <label className="field">
-                <span>Hélix en los tanques · {g.fuelPct} %</span>
+                <span>Hélix en los tanques · {g.fuelPct} % (como mínimo, el de un combate completo)</span>
                 <input type="range" min={0} max={100} step={5} value={g.fuelPct} onChange={(e) => set({ fuelPct: Number(e.target.value) })} />
               </label>
               <label className="field">

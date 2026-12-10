@@ -123,19 +123,28 @@ describe("bodegas por tipo", () => {
     expect(planMission(g, "p1", "transporte", moon(g), { cisterna_ligera: 1 }, { goods: { bateria: 50 } }).ok).toBe(false);
   });
 
-  it("los transportes grandes tienen bodegas separadas y lo llevan todo a la vez", () => {
+  it("los transportes grandes llevan mena y munición a la vez; el hélix, solo las cisternas", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.carguero_pesado = 1;
+    p.ships.cisterna_ligera = 1;
     const h = holdsOf({ carguero_pesado: 1 });
     expect(h.general).toBeGreaterThan(0);
-    expect(h.combustible).toBeGreaterThan(0);
+    expect(h.combustible).toBe(0);
     expect(h.municion).toBeGreaterThan(0);
-    expect(fuelTank({ carguero_pesado: 1 })).toBeGreaterThan(fuelTank({ carguero_pesado: 1 }, [], false));
     const all = planMission(g, "p1", "transporte", moon(g), { carguero_pesado: 1 }, {
-      cargo: { ferrita: 10_000, silicio: 5000, helio3: 0 }, goods: { aleaciones: 2000, helix: 1000, municion: 500 },
+      cargo: { ferrita: 10_000, silicio: 5000, helio3: 0 }, goods: { aleaciones: 2000, municion: 500 },
     });
     if (!all.ok) throw new Error(all.reason);
+    expect(planMission(g, "p1", "transporte", moon(g), { carguero_pesado: 1 }, { goods: { helix: 1000 } }).ok).toBe(false);
+    expect(planMission(g, "p1", "transporte", moon(g), { carguero_pesado: 1, cisterna_ligera: 1 }, { goods: { helix: 1000 } }).ok).toBe(true);
+  });
+
+  it("las naves de guerra no llevan carga: solo un pañol para la munición que recogen", () => {
+    const h = holdsOf({ crucero: 1 });
+    expect(h.general).toBe(0);
+    expect(h.combustible).toBe(0);
+    expect(h.municion).toBeGreaterThan(0);
   });
 });
 
@@ -171,5 +180,40 @@ describe("naves elegibles por misión", () => {
       if (SHIP_CLASSES[id]!.immobile) continue;
       expect(kinds.some((k) => missionAllows(k, id)), id).toBe(true);
     }
+  });
+});
+
+describe("hélix: tanques y consumo", () => {
+  it("ir a 20 sistemas y pelear usa más o menos la mitad del tanque; a 100 sistemas o a otra galaxia hacen falta cisternas", async () => {
+    const { fuelCost, fuelTank, combatFuelReserve } = await import("../src/index");
+    const fleet = { crucero: 10, destructor: 10, fragata: 10 };
+    const tank = fuelTank(fleet, [], false);
+    const trip = (d: number) => fuelCost(fleet, d) + combatFuelReserve(fleet);
+    expect(trip(2700 + 95 * 20) / tank).toBeGreaterThan(0.4);
+    expect(trip(2700 + 95 * 20) / tank).toBeLessThan(0.7);
+    expect(trip(2700 + 95 * 100)).toBeGreaterThan(tank);
+    expect(trip(20_000)).toBeGreaterThan(1.5 * tank);
+    // Tres cisternas ligeras cubren los 100 sistemas.
+    expect(trip(2700 + 95 * 100)).toBeLessThan(fuelTank({ ...fleet, cisterna_ligera: 3 }));
+  });
+});
+
+describe("hélix en combate", () => {
+  it("las naves grandes gastan en pelear menos que en el viaje; los cazas, más", async () => {
+    const { fuelCost, combatFuelReserve } = await import("../src/index");
+    const d = 2700 + 95 * 20;
+    for (const id of ["crucero", "crucero_pesado", "acorazado"]) expect(combatFuelReserve({ [id]: 1 })).toBeLessThan(fuelCost({ [id]: 1 }, d));
+    expect(combatFuelReserve({ caza_ligero: 10 })).toBeGreaterThan(fuelCost({ caza_ligero: 10 }, d));
+  });
+
+  it("los cazas que caben en los hangares viajan sin gastar hélix", async () => {
+    const { fuelCost, hangarOf } = await import("../src/index");
+    const d = 2700 + 95 * 20;
+    expect(hangarOf("portanaves")).toBeGreaterThan(hangarOf("crucero"));
+    expect(hangarOf("fragata")).toBe(0);
+    const solo = fuelCost({ acorazado: 1 }, d);
+    expect(fuelCost({ acorazado: 1, caza_ligero: hangarOf("acorazado") }, d)).toBe(solo);
+    expect(fuelCost({ acorazado: 1, caza_ligero: hangarOf("acorazado") + 5 }, d)).toBeGreaterThan(solo);
+    expect(fuelCost({ fragata: 1, caza_ligero: 4 }, d)).toBeGreaterThan(fuelCost({ fragata: 1 }, d));
   });
 });

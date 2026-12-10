@@ -3,6 +3,7 @@ import {
   SHIP_CLASSES, SIEGE, SIEGE_LAYERS, AMMO_TYPES, addStock, advance, armorOf, armorThrough, createGame, fixedHitChance, resolveBattle, saveFleetGroup,
   sendMission, setGuard, splitDocked, type BattleInput,
 } from "../src/index";
+import { newEvent } from "../src/game/world";
 import { adSide, ciudadelaSide } from "../../../tools/sim/asedio-ad";
 
 const T0 = Date.UTC(2026, 0, 1);
@@ -37,7 +38,7 @@ describe("asedio a una Ciudadela con una flota muy superior", () => {
     attacker: adSide(), defender: ciudadelaSide(), terrainId, seed, siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,
   });
 
-  it("la arrasa dentro de las rondas del asedio, sin necesidad de sin cuartel", () => {
+  it("la arrasa dentro de las rondas del asedio, sin necesidad de ¡a muerte!", () => {
     for (let seed = 1; seed <= 4; seed++) {
       const r = resolveBattle(input(seed));
       expect(r.winner).toBe("atacante");
@@ -47,7 +48,7 @@ describe("asedio a una Ciudadela con una flota muy superior", () => {
     }
   });
 
-  it("en un campo de asteroides también gana con sin cuartel, y nunca se queda 52 rondas sin munición", () => {
+  it("en un campo de asteroides también gana con ¡a muerte!, y nunca se queda 52 rondas sin munición", () => {
     const r = resolveBattle({ ...input(1, "asteroides"), noQuarter: true });
     expect(r.winner).toBe("atacante");
     expect(r.roundsFought).toBeLessThan(SIEGE.maxRounds + 20);
@@ -127,5 +128,28 @@ describe("interceptar una incursión", () => {
     expect(g.raids.some((r) => r.id === raid.id)).toBe(false);
     expect(g.reports.some((r) => r.title.startsWith("Intercepción"))).toBe(true);
     expect(g.reports.some((r) => r.kind === "defensa" && r.at === raid.arriveAt)).toBe(false);
+  });
+
+  it("si la Vanguardia corta una incursión, no llega al planeta y tu intercepción explica qué pasó", () => {
+    const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    g.nests = g.nests.slice(0, 1);
+    const p = g.planets[0]!;
+    advance(g, g.nests[0]!.nextRaidAt + 1);
+    const raid = g.raids[0]!;
+    expect(raid).toBeTruthy();
+    expect(g.world).toBeTruthy();
+    const wayAt = Math.round(g.now + (raid.arriveAt - g.now) * 0.3);
+    g.world!.events.push(newEvent(g, "patrulla", g.now, p.coords, "La Vanguardia sale al paso", "", wayAt, {
+      ships: { acorazado: 6, crucero: 10 }, pilots: 3, commander: 3, raidId: raid.id, nestId: raid.nestId, planetId: p.id, nextAt: wayAt,
+    }));
+    p.ships = { ...p.ships, destructor: 1 };
+    addStock(p, "helix", 50_000);
+    const sent = sendMission(g, p.id, "ataque", { type: "incursion", raidId: raid.id, planetId: p.id }, { destructor: 1 }, g.now);
+    expect(sent.ok).toBe(true);
+    advance(g, raid.arriveAt + 1);
+    expect(g.raids.some((r) => r.id === raid.id)).toBe(false);
+    expect(g.reports.some((r) => r.kind === "defensa" && r.at === raid.arriveAt)).toBe(false);
+    const miss = g.reports.find((r) => r.title === "Intercepción: la incursión ya no estaba");
+    if (miss) expect(miss.note).toContain("Vanguardia");
   });
 });

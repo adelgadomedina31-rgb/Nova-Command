@@ -31,7 +31,7 @@ import {
 import { attackWorld, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
-import { SHIP_CLASSES, hullClassOf, type HullClass } from "../data/ships";
+import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } from "../data/ships";
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
 import { createRng } from "../rng";
@@ -728,7 +728,15 @@ export function travelTimeMs(dist: number, speed: number, gameSpeed: number): nu
 /** Helio-3 del viaje de ida y vuelta (la Eficiencia de combustible lo rebaja). */
 export function fuelCost(ships: Record<string, number>, dist: number, research?: Record<TechId, number>): number {
   let f = 0;
-  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]!.fuel ?? 0) * (dist / 1000);
+  // Los cazas que caben en los hangares de la flota viajan a bordo sin gastar.
+  let bays = 0;
+  for (const [id, n] of Object.entries(ships)) bays += n * hangarOf(id);
+  const fighters = Object.entries(ships)
+    .filter(([id]) => SHIP_CLASSES[id]!.tags.includes("caza"))
+    .sort(([a], [b]) => (SHIP_CLASSES[b]!.fuel ?? 0) - (SHIP_CLASSES[a]!.fuel ?? 0));
+  const carried: Record<string, number> = {};
+  for (const [id, n] of fighters) { const k = Math.min(n, bays); carried[id] = k; bays -= k; }
+  for (const [id, n] of Object.entries(ships)) f += (n - (carried[id] ?? 0)) * (SHIP_CLASSES[id]!.fuel ?? 0) * (dist / 1000) * FUEL_RATE;
   const saving = Math.min(TECH_BONUS.fuelSavingMax, TECH_BONUS.fuelSavingPerLevel * (research?.eficiencia_combustible ?? 0));
   return Math.max(1, Math.ceil(f * (1 - saving)));
 }
@@ -742,9 +750,9 @@ export function shipHolds(id: string): Holds {
   const c = SHIP_CLASSES[id];
   const out: Holds = { general: 0, combustible: 0, municion: 0 };
   if (!c) return out;
-  out.general = c.cargo ?? 0;
+  out.general = shipCargo(id);
   out.combustible = (c.holds?.combustible ?? 0) + (c.logistics?.fuel ?? 0) * ITEM_VOLUME.helix;
-  out.municion = c.holds?.municion ?? 0;
+  out.municion = (c.holds?.municion ?? 0) + warshipAmmoHold(id);
   for (const l of SUPPLY_IDS) out.municion += (c.logistics?.ammo?.[l] ?? 0) * ITEM_VOLUME[SUPPLY_GOOD[l]];
   return out;
 }
@@ -774,11 +782,35 @@ export function loadVolumes(cargo: Resources | undefined, goods: Goods | undefin
 /** Hélix de un asentamiento (el combustible de las naves). */
 export const fuelStock = (p: Planet) => stockOf(p, FUEL);
 
+/**
+ * Bodega general de una nave del jugador. Las naves de guerra no llevan carga:
+ * su bodega es un pañol para la munición que recogen (ver `warshipAmmoHold`).
+ */
+export function shipCargo(id: string): number {
+  const c = SHIP_CLASSES[id];
+  if (!c) return 0;
+  return isWarship(id) ? 0 : c.cargo ?? 0;
+}
+
+/** Pañol de una nave de guerra: solo munición saqueada (la suya va en las armas). */
+export const WARSHIP_AMMO_HOLD = 0.5;
+export function warshipAmmoHold(id: string): number {
+  const c = SHIP_CLASSES[id];
+  return c && isWarship(id) ? Math.round((c.cargo ?? 0) * WARSHIP_AMMO_HOLD) : 0;
+}
+
 /** Lo que cabe en la bodega de carga general (mena y materiales). */
 export function cargoCapacity(ships: Record<string, number>, damaged: DamagedShip[] = []): number {
   let c = 0;
-  for (const [id, n] of Object.entries(ships)) c += n * (SHIP_CLASSES[id]!.cargo ?? 0);
-  for (const d of damaged) c += SHIP_CLASSES[d.id]!.cargo ?? 0;
+  for (const [id, n] of Object.entries(ships)) c += n * shipCargo(id);
+  for (const d of damaged) c += shipCargo(d.id);
+  return c;
+}
+
+/** Bodega de una flota pirata o enemiga (saquean con todo lo que tienen). */
+export function raiderCargo(ships: Record<string, number>): number {
+  let c = 0;
+  for (const [id, n] of Object.entries(ships)) c += n * (SHIP_CLASSES[id]?.cargo ?? 0);
   return c;
 }
 
@@ -1308,7 +1340,7 @@ export function launchMission(
     m.doctrine = orders.doctrine ?? (kind === "escolta" ? "defensa" : "asalto");
     m.officerId = orders.officerId ?? null;
     m.objective = orders.objective ?? "destruccion_total";
-    if (orders.noQuarter && kind === "ataque") m.noQuarter = true;
+    if (orders.noQuarter) m.noQuarter = true;
   }
   if (kind === "ataque" && target.type === "mundo") onWorldAttackLaunched(state, target.worldId, state.now);
   if (orders.formation && (kind === "ataque" || kind === "mineria" || kind === "comercio" || kind === "escolta")) m.formation = orders.formation;
@@ -1452,9 +1484,12 @@ export function driftMs(backMs: number, fuel: number, oneWay: number, need: numb
 /** Reserva de helio-3 para un combate entero (maniobras de todas las rondas de un asedio) y un salto para huir. */
 export function combatFuelReserve(ships: Record<string, number>, research?: Record<TechId, number>): number {
   let f = 0;
-  for (const [id, n] of Object.entries(ships)) f += n * (SHIP_CLASSES[id]?.fuel ?? 0);
+  for (const [id, n] of Object.entries(ships)) {
+    const c = SHIP_CLASSES[id];
+    if (c) f += n * (c.fuel ?? 0) * (COMBAT.fuelPerRound * SIEGE.maxRounds * combatBurnOf(c) + COMBAT.fleeKm);
+  }
   const saving = Math.min(TECH_BONUS.fuelSavingMax, TECH_BONUS.fuelSavingPerLevel * (research?.eficiencia_combustible ?? 0));
-  return Math.ceil(f * (COMBAT.fuelPerRound * SIEGE.maxRounds + COMBAT.fleeKm) * (1 - saving));
+  return Math.ceil(f * (1 - saving));
 }
 
 /** Hélix que cabe en los tanques de una flota (con `withHolds`, también en los tanques de carga). */
@@ -1480,8 +1515,14 @@ export function supplyInHolds(ships: Record<string, number>, damaged: { id: stri
   return vol;
 }
 
-/** Los tanques llevan el helio-3 de unos 60 000 km de viaje (ida y vuelta a unas tres galaxias). */
-export const FUEL_TANK_KM = 60;
+/**
+ * Consumo: cada nave gasta `fuel · FUEL_RATE` de hélix por 1.000 de distancia.
+ * Los tanques llevan `fuel · FUEL_TANK_KM`: ida y vuelta a unos 60 sistemas con
+ * la reserva de combate (ir a 20 sistemas y pelear usa dos tercios). Más lejos,
+ * o a otra galaxia, hacen falta cisternas o naves de suministro con hélix.
+ */
+export const FUEL_RATE = 0.5;
+export const FUEL_TANK_KM = 7;
 
 // ───────────────────────────── Batallas ─────────────────────────────
 
@@ -2708,7 +2749,11 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
   const idx = state.raids.findIndex((r) => r.id === target.raidId);
   const p = getPlanet(state, m.planetId);
   if (idx < 0) {
-    addReport(state, { at: t, kind: "ataque", title: "Intercepción: la incursión ya no estaba", outcome: "informe" });
+    const patrol = state.world?.events.find((e) => e.kind === "patrulla" && e.raidId === target.raidId);
+    const why = patrol
+      ? "La Vanguardia se te adelantó y cortó la incursión antes de que llegaras: no llegará a tu planeta."
+      : "Cuando llegó tu flota la incursión ya no estaba en ruta: llegó antes a su destino o se dio la vuelta. Mira el informe de la defensa del planeta.";
+    addReport(state, { at: t, kind: "ataque", title: "Intercepción: la incursión ya no estaba", outcome: "informe", note: why });
     return;
   }
   const raid = state.raids[idx]!;
@@ -2719,7 +2764,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     bonus: playerBonus(state.research),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
-  const battle = resolveBattle({ attacker, defender, terrainId: "abierto", seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH });
+  const battle = resolveBattle({ attacker, defender, terrainId: "abierto", seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: m.noQuarter });
   const ammoUsed = burnAmmo(m, battle.atacante);
   burnFuel(state, m, battle.atacante, 0, t);
   const mine = survivors(battle.atacante);
@@ -2733,7 +2778,8 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
   const target2 = getPlanet(state, raid.planetId);
   const notes: string[] = [];
   let stopped = false;
-  if (won || count(pirates) === 0) {
+  // Interceptar es cortarle el paso: si gana tu flota o los piratas se retiran, la incursión no llega.
+  if (won || count(pirates) === 0 || battle.defensor.retreated) {
     // La incursión se deshace: lo que queda vuelve a su base y no llega a tu planeta.
     state.raids.splice(idx, 1);
     stopped = true;
@@ -2743,7 +2789,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     notes.push(`La incursión no llegará a ${target2.name}: ${count(pirates) > 0 ? "lo que queda de ella se vuelve a su base" : "no queda nada de ella"}.`);
   } else {
     raid.ships = pirates;
-    notes.push(`Lo que queda de la incursión sigue hacia ${target2.name} (${num0(count(pirates))} naves): allí la esperan tu flota defensora y tus defensas.`);
+    notes.push(`Tu flota no pudo frenarla: lo que queda de la incursión sigue hacia ${target2.name} (${num0(count(pirates))} naves): allí la esperan tu flota defensora y tus defensas.`);
   }
   const got = won ? salvageInto([m], salvageFrom(battle.defensor, battleSeed(state, m.id * 43 + 7))) : {};
   addReport(state, {
@@ -2874,13 +2920,24 @@ const withDamaged = (ships: Record<string, number>, damaged: DamagedShip[]) => {
   return all;
 };
 
+/**
+ * Hélix que carga la flota defensora: el % elegido de los tanques, y como
+ * mínimo el de un combate completo (en casa no hay viaje que ahorrar).
+ */
+export function guardFuelWant(state: GameState, ships: Record<string, number>, damaged: DamagedShip[], pct: number): number {
+  const tank = fuelTank(ships, damaged);
+  const all: Record<string, number> = { ...ships };
+  for (const d of damaged) all[d.id] = (all[d.id] ?? 0) + 1;
+  return Math.floor(Math.min(tank, Math.max((tank * pct) / 100, combatFuelReserve(all, state.research))));
+}
+
 /** Lo que la flota defensora llevaría ahora: naves, tanques, helio-3 que cargaría y munición. */
 export function guardPreview(state: GameState, p: Planet) {
   const g = guardOf(p);
   const s = splitDocked(p, state);
   const all = withDamaged(s.guard, s.guardDamaged);
   const tank = fuelTank(s.guard, s.guardDamaged);
-  const fuelWant = Math.floor((tank * g.fuelPct) / 100);
+  const fuelWant = guardFuelWant(state, s.guard, s.guardDamaged, g.fuelPct);
   const cap = fleetSupplyCapacity(s.guard, s.guardDamaged);
   const capAll = dockedSupplyCapacityOf(p);
   const aboard = aboardOf(p);
@@ -3039,7 +3096,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   }
   // Helio-3: se carga del planeta al % elegido; lo que sobra vuelve.
   const loadFuel = (ships: Record<string, number>, damaged: DamagedShip[]) => {
-    const want = Math.floor((fuelTank(ships, damaged) * g.fuelPct) / 100);
+    const want = guardFuelWant(state, ships, damaged, g.fuelPct);
     const f = Math.max(0, Math.min(want, Math.floor(fuelStock(p))));
     addStock(p, FUEL, -f);
     return f;
@@ -3182,13 +3239,13 @@ function raidArrives(state: GameState, raidIdx: number) {
     const exposed = ZERO();
     for (const r of RESOURCES) exposed[r] = Math.max(0, Math.floor(p.resources[r] - bunkered[r]));
     if (objective === "saqueo") {
-      loot = takeLoot(exposed, PIRATES.raidLootFraction, cargoCapacity(pirateSurvivors));
+      loot = takeLoot(exposed, PIRATES.raidLootFraction, raiderCargo(pirateSurvivors));
     } else if (objective === "bombardeo") {
       buildingsHit = bombard(p, rng, 2 + rng.int(3));
       destroyed = ZERO();
       for (const r of RESOURCES) destroyed[r] = Math.floor(exposed[r] * 0.15);
       for (const r of RESOURCES) p.resources[r] -= destroyed[r];
-      loot = takeLoot(exposed, PIRATES.raidLootFraction / 3, cargoCapacity(pirateSurvivors));
+      loot = takeLoot(exposed, PIRATES.raidLootFraction / 3, raiderCargo(pirateSurvivors));
     } else if (objective === "destruir_defensas") {
       // Rematan las defensas inutilizadas y dañan el Centro de defensa.
       for (const [id, n] of Object.entries(p.defenses)) {
@@ -3208,7 +3265,7 @@ function raidArrives(state: GameState, raidIdx: number) {
     // También se llevan hélix, baterías y bienes que encuentran (con la bodega que les queda).
     if (objective === "saqueo" || objective === "bombardeo") {
       const share = objective === "saqueo" ? PIRATES.raidLootFraction * 0.6 : PIRATES.raidLootFraction / 5;
-      let room = Math.max(0, cargoCapacity(pirateSurvivors) - (loot ? loot.ferrita + loot.silicio + loot.helio3 : 0));
+      let room = Math.max(0, raiderCargo(pirateSurvivors) - (loot ? loot.ferrita + loot.silicio + loot.helio3 : 0));
       const took: Goods = {};
       for (const gId of RAID_GOODS) {
         const n = Math.min(Math.floor((p.goods?.[gId] ?? 0) * share), Math.floor(room / ITEM_VOLUME[gId]));

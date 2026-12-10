@@ -131,7 +131,7 @@ describe("otros arreglos", () => {
     expect(canBuild(p, "mina_ferrita", g.research).ok).toBe(true);
   });
 
-  it("sin cuartel: tras un empate en las rondas normales se reagrupa y sigue hasta un resultado definitivo", () => {
+  it("¡a muerte!: tras un empate en las rondas normales se reagrupa y sigue hasta un resultado definitivo", () => {
     const side = (name: string) => ({ name, fleets: [{ name, commander: { level: 2, stars: 0 }, doctrine: "asalto" as const, groups: groups({ acorazado: 30 }, [], 2) }] });
     let found = false;
     for (let seed = 1; seed < 40 && !found; seed++) {

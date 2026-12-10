@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import {
-  AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
+  hangarOf, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
   BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
@@ -26,7 +26,9 @@ function stats(c: ShipClass, game?: GameState): string {
   const parts = [`Casco ${num(c.hull)}`, `escudo ${num(c.shield)}`];
   if (w) parts.push(`armas ${w}`);
   if (!c.immobile) parts.push(`velocidad ${num(game ? shipSpeed(c.id, game.research) : c.speed)}`);
-  if (c.cargo) parts.push(`bodega ${num(c.cargo)}`);
+  if (shipCargo(c.id)) parts.push(`bodega ${num(shipCargo(c.id))}`);
+  if (hangarOf(c.id)) parts.push(`hangar ${hangarOf(c.id)} cazas (viajan sin gastar hélix)`);
+  if (warshipAmmoHold(c.id)) parts.push(`pañol ${num(warshipAmmoHold(c.id))} (munición recogida)`);
   if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h · mena ${num(c.mining.hold)}${c.mining.focus === "helio3" ? " · 70 % helio-3" : ""}`);
   const lg = c.logistics;
   if (lg?.ammo) parts.push(`munición para la flota ${num(lg.ammo.proyectil ?? 0)} proy. / ${num(lg.ammo.misil ?? 0)} mis. / ${num(lg.ammo.celda ?? 0)} celdas`);
@@ -42,7 +44,7 @@ function stats(c: ShipClass, game?: GameState): string {
 function cardStats(c: ShipClass, game: GameState): string {
   const parts = [`Casco ${num(c.hull)}`, `escudo ${num(c.shield)}`];
   if (!c.immobile) parts.push(`velocidad ${num(shipSpeed(c.id, game.research))}`);
-  if (c.cargo) parts.push(`bodega ${num(c.cargo)}`);
+  if (shipCargo(c.id)) parts.push(`bodega ${num(shipCargo(c.id))}`);
   if (c.holds?.combustible || c.logistics?.fuel) parts.push("lleva hélix");
   if (c.holds?.municion || c.logistics?.ammo) parts.push("lleva munición");
   if (c.mining) parts.push(`extrae ${num(c.mining.rate)}/h`);
@@ -58,9 +60,9 @@ function cardStats(c: ShipClass, game: GameState): string {
 export type ShipCat = "militar" | "transporte" | "mineria" | "logistica" | "otras";
 export const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
   { id: "militar", label: "Militar", text: "Cazas (S), fragatas y destructores (S y M), cruceros (M), naves de línea (L) y capitales (XL)." },
-  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL para mena, materiales y baterías: más bodega, más lentos. Los L y XL tienen además tanques de carga y pañol: llevan hélix y munición a la vez, cada cosa en su bodega." },
+  { id: "transporte", label: "Transporte", text: "Cargueros S, M, L y XL para mena, materiales y baterías: más bodega, más lentos. Los L y XL tienen además pañol para munición. El hélix solo viaja en cisternas y naves de suministro." },
   { id: "mineria", label: "Minería", text: "Mineras S, M, L y XL. La draga de gas saca sobre todo helio-3; la de profundidad, raros." },
-  { id: "logistica", label: "Logística", text: "Naves de munición (S, M y L), cisternas de hélix (S, M y L) y mixtas (L y XL): las únicas, junto a los transportes L y XL, que llevan hélix y munición. Abastecen a la flota lejos de casa. También aquí las naves que reparan casco y escudos en combate." },
+  { id: "logistica", label: "Logística", text: "Naves de munición (S, M y L), cisternas de hélix (S, M y L) y mixtas (L y XL): las únicas que llevan hélix; la munición de repuesto va mucho mejor aquí (1 carga = 1 hueco). Sin ellas, una flota solo lleva la munición de sus armas (una batalla) y llega a unos 60 sistemas. También aquí las naves que reparan casco y escudos en combate." },
   { id: "otras", label: "Otras", text: "Sondas, recicladores, colonizadoras, terraformadoras y satélites solares." },
 ];
 const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
