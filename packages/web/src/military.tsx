@@ -10,7 +10,7 @@ import {
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
   eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
-  raidSourceName,
+  raidSourceName, operationBalance,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
@@ -359,6 +359,11 @@ function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnTy
   if (target.type === "suceso") {
     const e = eventById(game, target.eventId);
     if (e?.intel) return { advice: scanAdvice(e.intel.ships), at: e.intel.at, title: e.title };
+  }
+  // Incursiones: tus sensores ya las han escaneado.
+  if (target.type === "incursion") {
+    const r = game.raids.find((x) => x.id === target.raidId);
+    if (r) return { advice: scanAdvice(r.ships), at: game.now, title: `Incursión · ${raidSourceName(game, r)}` };
   }
   // Mundos vecinos: con Inteligencia en la Embajada se conoce su guarnición.
   if (target.type === "mundo" && embassyLevel(game) >= EMBASSY.intelLevel) {
@@ -738,7 +743,16 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               </div>
             </div>
           )}
-          {plan.kind === "ataque" && plan.target.type !== "suceso" && (
+          {plan.kind === "ataque" && plan.target.type === "incursion" && (
+            <div className="cmp-sec">
+              <div className="lbl">Intercepción</div>
+              <div className="small">
+                La flota sale al encuentro de la incursión y la combate en el espacio abierto, lejos de tus defensas. Si gana, la incursión no llega a
+                tu planeta; si no, lo que quede de ella sigue hacia la órbita, donde la esperan la flota defensora y las defensas.
+              </div>
+            </div>
+          )}
+          {plan.kind === "ataque" && plan.target.type !== "suceso" && plan.target.type !== "incursion" && (
             <div className="cmp-sec">
               <div className="lbl">Objetivo{drafts.length > 1 ? " (de todas)" : ""}</div>
               <div className="objectives">
@@ -760,7 +774,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               {" "}Destrucción total borra el mundo si es de nivel 2 o menos.
             </div>
           )}
-          {plan.kind === "ataque" && (
+          {plan.kind === "ataque" && plan.target.type !== "incursion" && (
             <div className="cmp-sec">
               <div className="lbl">Si hay empate{drafts.length > 1 ? " (todas)" : ""}</div>
               <div className="objectives">
@@ -1062,7 +1076,7 @@ function CargoPanel(props: {
   );
 }
 
-export function RaidBanner({ game, planet }: { game: GameState; planet: Planet }) {
+export function RaidBanner({ game, planet, onIntercept }: { game: GameState; planet: Planet; onIntercept?: (raidId: number) => void }) {
   const raids = incomingRaids(game, planet.id);
   if (raids.length === 0) return null;
   const r = raids[0]!;
@@ -1077,11 +1091,29 @@ export function RaidBanner({ game, planet }: { game: GameState; planet: Planet }
           todo, cumplen su objetivo. Revisa la pestaña Defensa planetaria. {raids.length > 1 ? `Hay ${raids.length} incursiones en camino.` : ""}
         </div>
       </div>
+      {onIntercept && <button className="btn small pri" onClick={() => onIntercept(r.id)}>Interceptar</button>}
     </div>
   );
 }
 
 /* ───────────── Informes ───────────── */
+
+/** ¿Salió a cuenta? Botín, bienes y recompensa contra munición, hélix, naves perdidas y reparaciones (en créditos). */
+function BalanceBox({ r }: { r: BattleReport }) {
+  const b = operationBalance(r);
+  if (!b || b.gained.length + b.spent.length === 0) return null;
+  return (
+    <div className={`balance-box ${b.net >= 0 ? "pos" : "neg"}`}>
+      <div className="lbl">Balance de la operación · {b.net >= 0 ? "rentable" : "a pérdidas"}</div>
+      <div className="balance-cols">
+        <div>{b.gained.map((x) => <div key={x.label} className="small"><span>{x.label}</span> <b className="mono pos">+{num(Math.round(x.value))}</b></div>)}</div>
+        <div>{b.spent.map((x) => <div key={x.label} className="small"><span>{x.label}</span> <b className="mono neg">−{num(Math.round(x.value))}</b></div>)}</div>
+      </div>
+      <div className="balance-net mono">{b.net >= 0 ? "+" : "−"}{num(Math.abs(Math.round(b.net)))} créditos</div>
+      <div className="small muted">Todo a precio de referencia del mercado. El botín que no cupo en las bodegas no cuenta: lleva transportes.</div>
+    </div>
+  );
+}
 
 export function ReportsView({ game, act, rerender, focus }: { game: GameState; act: Act; rerender: () => void; focus?: number | null }) {
   const reports = [...game.reports].reverse();
@@ -1272,6 +1304,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
         </div>
       )}
       {r.bounty && <div className="small effect">Recompensa: {num(r.bounty)} créditos</div>}
+      <BalanceBox r={r} />
       {r.satellitesLost && <div className="small">Satélites solares destruidos en órbita: {r.satellitesLost}</div>}
       {r.defensesRebuilt && (
         <div className="small">Defensas reconstruidas: {Object.entries(r.defensesRebuilt).map(([id, n]) => `${n} ${shipName(id).toLowerCase()}`).join(", ")}</div>

@@ -92,9 +92,17 @@ export type DockedOrder = "atracada" | "reserva" | "huir" | "luna";
  * munición y helio-3 salen a combatir, y qué hace el resto de la flota atracada.
  */
 export interface PlanetGuard {
-  /** Toda la flota de combate atracada, una selección o ninguna (solo defensas). */
-  mode: "todas" | "seleccion" | "ninguna";
-  /** Selección: cuántas de cada clase (como máximo las que haya atracadas). */
+  /**
+   * Flotas organizadas que defienden (como en un ataque) o ninguna (solo
+   * defensas). "todas" y "seleccion" son de partidas antiguas: se leen como
+   * todas las flotas del planeta más las naves sin flota.
+   */
+  mode: "flotas" | "todas" | "seleccion" | "ninguna";
+  /** Flotas organizadas del planeta que salen a defenderlo (ids). */
+  groups?: number[];
+  /** Las naves de combate y de apoyo que no están en ninguna flota también defienden (por defecto, sí). */
+  unassigned?: boolean;
+  /** Partidas antiguas (modo selección): cuántas de cada clase. */
   ships: Record<string, number>;
   /** Munición con la que sale la flota defensora (% de lo que cabe): se completa desde el depósito al sonar la alarma. */
   ammoPct: number;
@@ -107,7 +115,7 @@ export interface PlanetGuard {
   formation?: string;
 }
 
-export const defaultGuard = (): PlanetGuard => ({ mode: "todas", ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla" });
+export const defaultGuard = (): PlanetGuard => ({ mode: "flotas", groups: [], unassigned: true, ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla" });
 
 export interface Planet {
   id: string;
@@ -302,7 +310,9 @@ export type MissionTarget =
   /** Un suceso del universo vivo: el punto de encuentro y, en una batalla, el bando al que ayudas. */
   | { type: "suceso"; eventId: number; coords: Coords; side?: "a" | "b" }
   /** Un mundo de una civilización vecina (atacarlo o espiarlo). */
-  | { type: "mundo"; worldId: string };
+  | { type: "mundo"; worldId: string }
+  /** Interceptar en el espacio una incursión que viene hacia uno de tus planetas, antes de que llegue. */
+  | { type: "incursion"; raidId: number; planetId: string };
 
 /** Órdenes de un convoy de comercio: qué vender y qué comprar al llegar. */
 export interface TradeOrders {
@@ -418,6 +428,8 @@ export interface BattleReport {
   outcome: "victoria" | "derrota" | "empate" | "informe";
   loot?: Resources;
   bounty?: number;
+  /** Hélix del viaje de ida y vuelta (para el balance de la operación). */
+  fuelSpent?: number;
   collected?: { ferrita: number; silicio: number };
   intel?: PirateIntel;
   defensesRebuilt?: Record<string, number>;

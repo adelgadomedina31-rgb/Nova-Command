@@ -1,23 +1,19 @@
 import { useState } from "react";
 import {
   BUILDINGS, DOCKED_ORDER_TEXT, GROUND_LAYER, NEST_TYPES, OBJECTIVES, ORBITAL_LAYER, SHIP_CLASSES, SUPPLY, SUPPLY_IDS,
-  bunkerCapacity, buildingRepairCost, defenseLayer, enqueueDefenseRepair, guardOf, guardPreview, incomingRaids, isWarship,
+  bunkerCapacity, buildingRepairCost, defenseLayer, enqueueDefenseRepair, guardOf, guardPreview, incomingRaids, guardEligible,
+  fleetAllocation, fleetGroupsOf, groupMission, unassignedShips,
   repairBuilding, scanAdvice, setGuard, wreckQuote,
-  type BuildingId, type Doctrine, type DockedOrder, type GameState, type Planet, type ScanAdvice,
+  type BuildingId, type Doctrine, type DockedOrder, type FleetGroup, type GameState, type Planet, type ScanAdvice,
   raidSourceName,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { duration, num } from "./format";
 import { Amts, UnitIcon } from "./res";
 import { unitName } from "./army";
-import { DOCTRINE_TEXT, ShipList } from "./military";
+import { DOCTRINE_TEXT, MissionComposer, ShipList, type Plan } from "./military";
 import { FormationPicker, slotsOf } from "./formations";
-
-const MODE_TEXT = {
-  todas: { name: "Toda la flota", text: "Todas las naves de combate atracadas forman la flota defensora." },
-  seleccion: { name: "Selección", text: "Solo las naves que elijas. El resto sigue la orden de abajo." },
-  ninguna: { name: "Solo defensas", text: "Ninguna nave sale a defender: pelean las defensas fijas." },
-} as const;
+import { FleetGroupEditor, ShipChips } from "./fleetforce";
 
 /** Escaneo: lo que trae el enemigo y qué conviene llevar. */
 export function ScanPanel({ advice, title }: { advice: ScanAdvice; title?: string }) {
@@ -57,9 +53,20 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
   const g = guardOf(planet);
   const prev = guardPreview(game, planet);
   const raids = incomingRaids(game, planet.id);
-  const warships = Object.entries(planet.ships).filter(([id, n]) => n > 0 && isWarship(id));
-  const damagedWar = planet.damaged.filter((d) => isWarship(d.id)).length;
-  const [sel, setSel] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(g.ships).map(([k, v]) => [k, String(v)])));
+  const damagedWar = prev.damagedCount;
+  const [edit, setEdit] = useState<FleetGroup | "nueva" | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const groupsHere = fleetGroupsOf(game, planet.id);
+  const alloc = fleetAllocation(game, planet.id);
+  const chosen = new Set(g.mode === "flotas" ? g.groups ?? [] : g.mode === "ninguna" ? [] : groupsHere.map((x) => x.id));
+  const loose = Object.fromEntries(Object.entries(unassignedShips(game, planet.id)).filter(([id]) => guardEligible(id)));
+  const looseOn = g.unassigned !== false || (g.mode !== "flotas" && g.mode !== "ninguna");
+  const toggle = (id: number) => {
+    const next = new Set(chosen);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    set({ mode: "flotas", groups: [...next] });
+  };
   const set = (patch: Parameters<typeof setGuard>[2]) => act((x) => setGuard(x, planet.id, patch));
   const defs = Object.entries(planet.defenses).filter(([, n]) => n > 0);
   const orbital = Object.fromEntries(defs.filter(([id]) => defenseLayer(id) === ORBITAL_LAYER));
@@ -85,33 +92,70 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
             </div>
             <ShipList ships={r.ships} />
             <ScanPanel advice={adv} title="Qué traen y qué te conviene" />
+            <div className="row">
+              <button className="btn pri" onClick={() => setPlan({ kind: "ataque", target: { type: "incursion", raidId: r.id, planetId: r.planetId } })}>Interceptar en el espacio</button>
+              <span className="small muted">Sal a su encuentro con una flota: si gana, la incursión no llega a {planet.name}.</span>
+            </div>
           </section>
         );
       })}
 
+      {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
       <section className="panel">
         <div className="lbl">Flota defensora de {planet.name}</div>
-        <div className="seg">
-          {(Object.keys(MODE_TEXT) as (keyof typeof MODE_TEXT)[]).map((m) => (
-            <button key={m} className={g.mode === m ? "on" : ""} onClick={() => set({ mode: m })}>{MODE_TEXT[m].name}</button>
-          ))}
+        <div className="small muted">
+          Elige qué flotas organizadas salen a defender, como en un ataque. Van con sus naves de reparación, escudos y logística (reparan,
+          proyectan escudo y reparten munición). Los cargueros y las mineras siguen la orden del resto de la flota.
         </div>
-        <div className="small muted">{MODE_TEXT[g.mode].text}</div>
-        {g.mode === "seleccion" && (
-          warships.length === 0 ? <div className="small muted">No hay naves de combate atracadas.</div> : (
-            <div className="picker">
-              {warships.map(([id, n]) => (
-                <label key={id} className="pick">
-                  <span className="uname"><UnitIcon id={id} />{unitName(id)} <span className="muted small">(de {n})</span></span>
-                  <input
-                    type="number" min={0} max={n} inputMode="numeric" value={sel[id] ?? "0"}
-                    onChange={(e) => setSel({ ...sel, [id]: e.target.value })}
-                    onBlur={() => set({ ships: Object.fromEntries(Object.entries({ ...sel }).map(([k, v]) => [k, Math.max(0, Math.floor(Number(v) || 0))])) })}
-                  />
-                </label>
-              ))}
+        <div className="seg">
+          <button className={g.mode !== "ninguna" ? "on" : ""} onClick={() => set({ mode: "flotas" })}>Flotas elegidas</button>
+          <button className={g.mode === "ninguna" ? "on" : ""} onClick={() => set({ mode: "ninguna" })}>Solo defensas</button>
+        </div>
+        {g.mode !== "ninguna" && (
+          <div className="guard-fleets">
+            {groupsHere.map((grp) => {
+              const away = groupMission(game, grp.id);
+              const here = alloc[grp.id] ?? {};
+              const on = chosen.has(grp.id);
+              return (
+                <div key={grp.id} className={`guard-fleet ${on ? "on" : ""} ${away ? "away" : ""}`}>
+                  <label className="gf-head">
+                    <input type="checkbox" checked={on} disabled={!!away} onChange={() => toggle(grp.id)} />
+                    <b>{grp.name}</b>
+                    <span className="small muted">{away ? "fuera: no defiende" : `${num(Object.values(here).reduce((a, n) => a + n, 0))} naves atracadas`}</span>
+                    <button className="btn small ghost" onClick={(e) => { e.preventDefault(); setEdit(grp); }}>Editar</button>
+                  </label>
+                  {!away && <ShipChips ships={here} flagship={grp.flagship} />}
+                </div>
+              );
+            })}
+            <div className={`guard-fleet ${looseOn ? "on" : ""}`}>
+              <label className="gf-head">
+                <input type="checkbox" checked={looseOn} onChange={() => set({ mode: "flotas", groups: [...chosen], unassigned: !looseOn })} />
+                <b>Naves sin flota</b>
+                <span className="small muted">{num(Object.values(loose).reduce((a, n) => a + n, 0))} de combate y apoyo</span>
+              </label>
+              {Object.keys(loose).length > 0 && <ShipChips ships={loose} />}
             </div>
-          )
+            <button className="btn small pri" onClick={() => setEdit("nueva")}>+ Crear flota</button>
+          </div>
+        )}
+        {g.mode === "ninguna" && <div className="small muted">Ninguna nave sale a defender: pelean las defensas fijas.</div>}
+        {edit && (
+          <FleetGroupEditor
+            game={game} planet={planet} act={act} group={edit === "nueva" ? undefined : edit}
+            onClose={() => {
+              // La flota recién creada desde aquí queda elegida para defender.
+              if (edit === "nueva") {
+                const known = new Set(groupsHere.map((x) => x.id));
+                act((x) => {
+                  const fresh = fleetGroupsOf(x, planet.id).filter((y) => !known.has(y.id)).map((y) => y.id);
+                  return fresh.length > 0 ? setGuard(x, planet.id, { mode: "flotas", groups: [...chosen, ...fresh] }) : true;
+                });
+              }
+              setEdit(null);
+            }}
+          />
         )}
         {g.mode !== "ninguna" && (
           <>

@@ -62,7 +62,8 @@ describe("munición para cada arma", () => {
     expect(usesAmmoType("destructor", "infrarrojo")).toBe(true);
     expect(usesAmmoType("fragata", "infrarrojo")).toBe(false);
     expect(usesAmmoType("fragata", "perforante")).toBe(true);
-    expect(usesAmmoType("caza_bombardero", "torpedo_guiado")).toBe(true);
+    expect(usesAmmoType("caza_bombardero", "termobarico")).toBe(true);
+    expect(usesAmmoType("destructor_daga", "torpedo_guiado")).toBe(true);
   });
 
   it("la célula infrarroja hace que los láseres acierten más (y no cambia los cañones rotativos)", () => {

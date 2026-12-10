@@ -136,6 +136,7 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
       <div className="istats">
         <Stat k="Casco" v={num(c.hull)} />
         <Stat k="Escudo" v={num(c.shield)} sub={c.shield > 0 ? SHIELD_NAMES[c.shieldType] : undefined} />
+        <Stat k="Blindaje" v={`${num(prof.armor)} mm`} sub="lo que no lo perfora apenas daña el casco" />
         {!c.immobile && <Stat k="Velocidad" v={num(shipSpeed(id, game.research))} />}
         {!c.immobile && <Stat k="Esquiva" v={`${Math.round(prof.evasion * 100)} %`} sub="contra armas que no siguen" />}
         {c.accuracy ? <Stat k="Precisión" v={`+${Math.round(c.accuracy * 100)} %`} /> : null}
@@ -173,14 +174,14 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
           <div className="wtable-wrap">
             <table className="wtable">
               <thead>
-                <tr><th>Arma</th><th>Tam.</th><th>Alcance</th><th>Daño</th><th>Ráfaga</th><th>Seguimiento</th><th>Munición</th><th>Por ronda</th></tr>
+                <tr><th>Arma</th><th>Tam.</th><th>Alcance</th><th>Daño</th><th title="Penetración de blindaje">Perfora</th><th>Ráfaga</th><th>Seguimiento</th><th>Munición</th><th>Por ronda</th></tr>
               </thead>
               <tbody>
                 {prof.weapons.map((w) => (
                   <tr key={w.name + w.damage}>
                     <td>
                       <b>{w.count}× {w.name}</b>
-                      <div className="small muted">{FAMILIES[w.family].name} · {DMG_NAMES[w.type].toLowerCase()}{w.round1Only ? " · solo al llegar" : ""}</div>
+                      <div className="small muted">{FAMILIES[w.family].name} · {DMG_NAMES[w.type].toLowerCase()}{w.round1Only ? " · solo al llegar" : ""}{w.onlyTags?.includes("defensa") ? " · solo contra defensas" : ""}</div>
                       {(w.antiFighter || w.pointDefense) && (
                         <div className="wroles">
                           {w.antiFighter && <span className="wrole aa">antiaérea</span>}
@@ -191,6 +192,7 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
                     <td><span className={`wsize s-${w.size.toLowerCase()}`}>{w.size}</span><div className="small muted">{SIZES[w.size].name}</div></td>
                     <td className="small">{RANGE_NAMES[w.range]}</td>
                     <td className="mono">{num(w.damage)}</td>
+                    <td className="mono" title="Blindaje que atraviesa (mm equivalentes)">{num(w.pen)} mm</td>
                     <td className="mono">{w.burst}</td>
                     <td className="mono" title="Cuánto anula la esquiva de un blanco ágil">{Math.round(w.tracking * 100)} %</td>
                     <td className="small">

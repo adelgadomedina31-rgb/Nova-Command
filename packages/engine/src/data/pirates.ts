@@ -27,29 +27,29 @@ export const PIRATE_TIERS: PirateTier[] = [
   {
     tier: 1, name: "Guarida", pilots: 0, commander: 0,
     ships: { caza_ligero: 5 }, defenses: { centinela: 1 },
-    loot: { ferrita: 4000, silicio: 2500, helio3: 600 }, bounty: 500, raidsFromDay: 7,
+    loot: { ferrita: 4000, silicio: 2500, helio3: 600 }, bounty: 800, raidsFromDay: 7,
   },
   {
     tier: 2, name: "Nido", pilots: 0, commander: 1,
     ships: { caza_ligero: 12, fragata: 2 }, defenses: { centinela: 3, enjambre: 1 },
-    loot: { ferrita: 14000, silicio: 9000, helio3: 3000 }, bounty: 2000, raidsFromDay: 14,
+    loot: { ferrita: 17000, silicio: 11000, helio3: 3600 }, bounty: 3000, raidsFromDay: 14,
   },
   {
     tier: 3, name: "Fortín", pilots: 1, commander: 2,
     ships: { caza_ligero: 18, fragata: 4, fragata_escolta: 1 }, defenses: { centinela: 5, enjambre: 3, avispa: 2 },
-    loot: { ferrita: 45000, silicio: 28000, helio3: 10000 }, bounty: 6000, raidsFromDay: 21,
+    loot: { ferrita: 63000, silicio: 39000, helio3: 14000 }, bounty: 9000, raidsFromDay: 21,
   },
   {
     tier: 4, name: "Bastión", pilots: 2, commander: 3,
     ships: { caza_ligero: 24, interceptor: 8, fragata: 6, fragata_escolta: 3, destructor: 2 },
     defenses: { centinela: 6, enjambre: 4, avispa: 4, bastion: 2, abrojo: 10 },
-    loot: { ferrita: 120000, silicio: 80000, helio3: 30000 }, bounty: 15000, raidsFromDay: 28,
+    loot: { ferrita: 180000, silicio: 120000, helio3: 45000 }, bounty: 24000, raidsFromDay: 28,
   },
   {
     tier: 5, name: "Ciudadela", pilots: 3, commander: 4,
     ships: { caza_ligero: 30, interceptor: 16, fragata: 10, fragata_escolta: 6, destructor: 5, crucero: 2 },
     defenses: { centinela: 8, enjambre: 6, avispa: 6, bastion: 4, halcon: 2, abrojo: 20, egida: 1 },
-    loot: { ferrita: 300000, silicio: 200000, helio3: 80000 }, bounty: 40000, raidsFromDay: 35,
+    loot: { ferrita: 480000, silicio: 320000, helio3: 128000 }, bounty: 65000, raidsFromDay: 35,
   },
 ];
 

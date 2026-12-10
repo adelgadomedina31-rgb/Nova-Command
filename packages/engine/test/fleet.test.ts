@@ -3,7 +3,7 @@ import {
 import {
   creditRates,
   SCHEMA_VERSION,
-  PIRATES, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
+  PIRATES, PIRATE_TIERS, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
   rearmFleet,
@@ -175,7 +175,7 @@ describe("piratas", () => {
       const n1 = g.nests[0]!;
       expect(n1.destroyedAt).not.toBeNull();
       // Recompensa del nido más los impuestos del planeta (fase 5) en esas 3 horas.
-      expect(g.credits).toBeCloseTo(1000 + 500 + creditRates(g).net * 3, 3);
+      expect(g.credits).toBeCloseTo(1000 + PIRATE_TIERS[0]!.bounty + creditRates(g).net * 3, 3);
       expect(r.loot!.ferrita).toBeGreaterThan(0);
       const left = (p.ships.caza_ligero ?? 0) + p.damaged.length;
       expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(left * 100);

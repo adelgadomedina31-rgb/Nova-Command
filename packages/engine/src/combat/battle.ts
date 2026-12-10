@@ -6,8 +6,8 @@
  */
 import { clamp, createRng, type Rng } from "../rng";
 import { ARMOR_RESISTS, AMMO_TYPES, HULL_MULT, SHIELD_MULT, SHIELD_TYPES, ammoFamilies, type AmmoType, type DamageType } from "../data/damage";
-import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, burstOf, emptySupplies, isAntiFighter, isPointDefense, trackingOf, familyOf, rangeOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily, type WeaponRange } from "../data/weapons";
-import { SHIP_CLASSES, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
+import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, armorFactor, burstOf, penOf, emptySupplies, isAntiFighter, isPointDefense, trackingOf, familyOf, rangeOf, sizeOf, supplyOf, usesAmmoFamily, type Supplies, type WeaponFamily, type WeaponRange } from "../data/weapons";
+import { SHIP_CLASSES, armorOf, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { ROWS, type Row } from "../data/formations";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
 import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, SideInput, SideKey, SideResult } from "./types";
@@ -78,6 +78,23 @@ export const COMBAT = {
   pursuitEngines: 0.35,
   /** Escudo extra que puede proyectar una nave de reparación sobre otra (fracción de su escudo máximo). */
   shieldProjectionMax: 0.5,
+  /**
+   * Blancos fijos (defensas): no maniobran, así que casi no se falla (tiro al
+   * pato). Puntería base, mínima y máxima contra ellos.
+   */
+  fixedHit: { base: 0.9, min: 0.85, max: 0.98 },
+  /**
+   * Recarga de escudos por ronda (fracción del máximo). En la primera ronda
+   * están llenos; después solo se recupera esta parte: el fuego sostenido los
+   * agota. Las defensas fijas recargan algo menos.
+   */
+  shieldRegen: { ship: 0.35, fixed: 0.25 },
+  /**
+   * Rondas seguidas sin hacer daño (pasada la aproximación) tras las que el
+   * atacante se retira: sin munición o sin poder perforar, seguir no tiene
+   * sentido.
+   */
+  stalemateRounds: 3,
 };
 
 /** Idoneidad de un arma por tamaño contra cada tipo de blanco (control de tiro). */
@@ -91,7 +108,7 @@ type Subsystem = "motores" | "armas" | "escudos";
 const SUBSYSTEMS: Subsystem[] = ["motores", "armas", "escudos"];
 
 /** Asedio a un planeta o una base: rondas de aproximación y rondas en total. */
-export const SIEGE = { approach: 2, maxRounds: 12 };
+export const SIEGE = { approach: 2, maxRounds: 15 };
 
 interface Unit {
   id: number;
@@ -120,6 +137,8 @@ interface Unit {
   sub: Partial<Record<Subsystem, true>>;
   /** Escudo extra proyectado esta ronda (no cuenta para el rebote). */
   projected: number;
+  /** Blindaje (con la tecnología). */
+  armor: number;
 }
 
 interface FleetState {
@@ -210,12 +229,13 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
         return a;
       }).filter((a) => a.id !== "estandar");
       const maxHull = cls.hull * (1 + (input.bonus?.hull ?? 0));
+      const armor = armorOf(cls) * (1 + (input.bonus?.armor ?? 0));
       for (let i = 0; i < g.count; i++) {
         units.push({
           id: nextId.v++, side: key, fleet: fi, cls, ep: level(g.pilots), ammo,
           hull: maxHull * (g.hullFraction ?? 1), maxHull, shield: cls.shield,
           dead: false, disabled: false, lostInRetreat: false, escaped: false, layer: f.layer ?? 0, spentOnce: false,
-          row: f.rows?.[g.classId] ?? (cls.combatant || cls.immobile ? "linea" : "retaguardia"), sub: {}, projected: 0,
+          row: f.rows?.[g.classId] ?? (cls.combatant || cls.immobile ? "linea" : "retaguardia"), sub: {}, projected: 0, armor,
         });
       }
     }
@@ -328,6 +348,7 @@ export function weaponFamily(w: Weapon): WeaponFamily {
 
 /** Probabilidad de acertar un disparo de un arma a un blanco (puntería × lo que no esquiva). */
 export function shotHitChance(w: Weapon, target: ShipClass, base: number, ammoAcc = 0): number {
+  if (target.immobile) return fixedHitChance(base - COMBAT.baseAccuracy + ammoAcc);
   const p = clamp(base + ammoAcc, COMBAT.minAccuracy, COMBAT.maxAccuracy);
   const fam = weaponFamily(w);
   return p * (1 - evasionOf(target) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, { ...AMMO_TYPES.estandar!, accuracy: ammoAcc }, target);
@@ -351,7 +372,7 @@ function ammoValue(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, 
   const pen = ammo.penetration;
   const through = target.shield > 0
     ? (1 - SHIELD_TYPES[target.cls.shieldType][type] * (1 - pen)) * (SHIELD_MULT[type] ?? 1) * (ammo.vsShield ?? 1)
-    : (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1);
+    : (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1) * armorThrough(w, ammo, target.armor);
   return hitP(shooter, w, fam, ammo, target, terrain) * dmg * through;
 }
 
@@ -411,8 +432,24 @@ export function vsFighterFactor(w: Weapon, fam: WeaponFamily, ammo: AmmoType, ta
   return k;
 }
 
+/**
+ * Puntería contra una defensa fija: casi segura (no esquiva ni maniobra). La
+ * experiencia, la munición y el terreno solo la mueven un poco.
+ */
+export function fixedHitChance(mod: number): number {
+  return clamp(COMBAT.fixedHit.base + mod * 0.3, COMBAT.fixedHit.min, COMBAT.fixedHit.max);
+}
+
+/** Parte del daño al casco que deja pasar el blindaje de este blanco a esta arma con esta munición. */
+export function armorThrough(w: Weapon, ammo: AmmoType, armor: number): number {
+  return armorFactor(penOf(w) * (ammo.armorPen ?? 1), armor);
+}
+
 /** Probabilidad de que un proyectil de esta ráfaga acierte a este blanco. */
 function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: Unit, terrain: Terrain): number {
+  if (target.cls.immobile) {
+    return fixedHitChance(COMBAT.accuracyPerLevel * (shooter.ep - target.ep) + ammo.accuracy + (shooter.cls.accuracy ?? 0) + terrain.accuracyMod);
+  }
   const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
   return base * (1 - evasionOf(target.cls) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, ammo, target.cls);
 }
@@ -493,7 +530,7 @@ function applyShot(
     dmg = (eff - target.shield) / sm;
     target.shield = 0;
   } else dmg *= frac;
-  const hm = (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1);
+  const hm = (1 - ARMOR_RESISTS[type] * (1 - pen)) * (HULL_MULT[type] ?? 1) * (ammo.vsHull ?? 1) * armorThrough(w, ammo, target.armor);
   const h = Math.min(Math.max(0, target.hull), dmg * hm);
   target.hull -= dmg * hm;
   out.hull = h;
@@ -645,19 +682,30 @@ export function resolveBattle(input: BattleInput): BattleResult {
 
   let limit = maxRounds;
   let regrouped = false;
+  let refillShields = false;
+  /** Rondas seguidas en que el atacante no ha hecho daño (sin munición o sin perforar). */
+  let quiet = 0;
   for (let round = 1; round <= limit; round++) {
     fought = round;
     const step: WeaponRange[] | null = round <= approach ? APPROACH_STEPS[Math.min(round - 1, APPROACH_STEPS.length - 1)]! : null;
     const frontLayer = layered ? frontLayerOf(def) : 0;
-    // 1. Escudos al máximo (a la mitad con el generador dañado), más lo que proyecten las naves de reparación.
+    // 1. Escudos: llenos en la primera ronda (y al reagruparse); después recargan
+    // una parte (a la mitad de tope con el generador dañado), más lo que proyecten
+    // las naves de reparación.
     for (const s of sides) {
       for (const u of s.units) {
         if (!active(u)) continue;
-        u.shield = u.cls.shield * terrain.shieldMod * (1 + shieldBonusFor(s.input.bonus, u.cls)) * (u.sub.escudos ? 0.5 : 1);
+        const maxS = u.cls.shield * terrain.shieldMod * (1 + shieldBonusFor(s.input.bonus, u.cls)) * (u.sub.escudos ? 0.5 : 1);
+        if (round === 1 || refillShields) u.shield = maxS;
+        else {
+          const own = Math.max(0, u.shield - u.projected);
+          u.shield = Math.min(maxS, own + maxS * (u.cls.immobile ? COMBAT.shieldRegen.fixed : COMBAT.shieldRegen.ship));
+        }
         u.projected = 0;
       }
       projectShields(s);
     }
+    refillShields = false;
     // Filas: ¿le quedan naves delante de la retaguardia? Defensa de punto de la ronda.
     const frontAlive = { atacante: hasFront(att), defensor: hasFront(def) };
     for (const s of sides) s.pd = pointDefense(s);
@@ -677,8 +725,11 @@ export function resolveBattle(input: BattleInput): BattleResult {
 
     // 3. Quién combate (frente) y a quién se puede disparar. Con capas, el
     // atacante solo alcanza la capa más baja del defensor que sigue en pie.
+    // Contra defensas fijas no hay maniobra que estorbe: entra toda la flota atacante.
+    const fixedFront = layered && def.units.some((u) => active(u) && u.cls.combatant && u.layer === frontLayer)
+      && def.units.every((u) => !active(u) || !u.cls.combatant || u.layer !== frontLayer || u.cls.immobile);
     const front = {
-      atacante: engaged(att, terrain.frontage),
+      atacante: engaged(att, fixedFront ? Infinity : terrain.frontage),
       defensor: layered ? engaged(def, terrain.frontage, frontLayer) : engaged(def, terrain.frontage),
     };
     const targetsFor = (s: SideState): Unit[] => {
@@ -688,6 +739,13 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const lineBroken = points(e.units) < e.startPoints / 2;
       return lineBroken ? [...line, ...support] : line;
     };
+    /**
+     * Defensas fijas del defensor en capas de más atrás (órbita y superficie):
+     * las bombas les caen directamente y la artillería que no tiene a quién
+     * acertar en la flota defensora las cañonea.
+     */
+    const deepFor = (s: SideState): Unit[] =>
+      layered && s === att ? def.units.filter((u) => active(u) && u.cls.combatant && u.cls.immobile && u.layer > frontLayer) : [];
     // Quién dispara: el frente; con capas, además todas las defensas fijas del
     // defensor (disparan desde la órbita o la superficie si tienen alcance).
     const shootersOf = (s: SideState): Unit[] => {
@@ -708,11 +766,25 @@ export function resolveBattle(input: BattleInput): BattleResult {
     const initiative = first !== null;
     const order: SideState[] = first ? [first, enemyOf(first)] : [...sides];
     for (const s of order) {
-      const candidates = targetsFor(s).filter((u) => !initiative || s === order[0] || u.hull > 0);
+      const alive = (u: Unit) => !initiative || s === order[0] || u.hull > 0;
+      const candidates = targetsFor(s).filter(alive);
+      const deep = deepFor(s).filter(alive);
       const targetIsDefender = s === att;
       const enemy = enemyOf(s);
       const aim = new Map<Weapon, Aim>();
       const worthAim = new Map<Weapon, { key: string; aim: Aim }>();
+      // Armas que solo tiran a ciertos blancos (bombas: defensas, en cualquier capa).
+      const onlyCache = new Map<string, Unit[]>();
+      const candidatesFor = (w: Weapon): Unit[] => {
+        if (!w.onlyTags) return candidates;
+        const key = w.onlyTags.join(",");
+        let list = onlyCache.get(key);
+        if (!list) {
+          list = [...candidates, ...deep].filter((u) => u.cls.tags.some((t) => w.onlyTags!.includes(t)));
+          onlyCache.set(key, list);
+        }
+        return list;
+      };
       for (const shooter of shootersOf(s)) {
         if (initiative && s !== order[0] && shooter.hull <= 0) continue; // cayó antes de poder disparar
         const mult = s.fleets[shooter.fleet]!.multiplier * ROWS[shooter.row].damage * (shooter.sub.armas ? 0.5 : 1);
@@ -735,8 +807,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
             let again = true;
             while (again && chain < COMBAT.maxChain) {
               again = false;
-              let target = pickTarget(rng, aimFor(aim, candidates, w, frontAlive[enemy.key]));
-              if (!target) break;
+              const cands = candidatesFor(w);
+              let target = pickTarget(rng, aimFor(aim, cands, w, frontAlive[enemy.key]));
+              if (!target) {
+                if (w.onlyTags) s.heldFire++;
+                break;
+              }
               // Disciplina de fuego: un arma cara no gasta munición en un blanco al que casi no puede dar.
               if (disciplined(w, fam)) {
                 const peek = peekAmmo(s, shooter, w, fam, target, terrain);
@@ -744,7 +820,9 @@ export function resolveBattle(input: BattleInput): BattleResult {
                   const key = `${candidates.length}:${peek.id}`;
                   let worth = worthAim.get(w);
                   if (!worth || worth.key !== key) {
-                    const ok = candidates.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
+                    let ok = cands.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
+                    // Sin blanco al que acertar en la flota defensora: cañonea las defensas fijas de detrás.
+                    if (ok.length === 0 && !w.onlyTags) ok = deep.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
                     worth = { key, aim: aimFor(new Map(), ok, w, frontAlive[enemy.key]) };
                     worthAim.set(w, worth);
                   }
@@ -845,6 +923,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     snapshot(round);
     const last = rounds[rounds.length - 1]!;
     last.fire = { atacante: fireRow(att), defensor: fireRow(def) };
+    if (round > approach) quiet = last.fire.atacante.damage <= 0.5 || outOfAmmo(att) ? quiet + 1 : 0;
     last.lost = lostNow;
     last.intercepted = { atacante: att.roundIntercepted, defensor: def.roundIntercepted };
     last.repaired = { atacante: { ...att.roundRepaired }, defensor: { ...def.roundRepaired } };
@@ -911,11 +990,22 @@ export function resolveBattle(input: BattleInput): BattleResult {
       }
       break;
     }
+    // Sin hacer daño varias rondas seguidas (sin munición o sin poder perforar), el atacante se retira.
+    if (quiet >= COMBAT.stalemateRounds && points(att.units) > 0 && points(def.units) > 0) {
+      winner = "empate";
+      reason = outOfAmmo(att)
+        ? `${att.input.name} se retira: se quedó sin munición`
+        : `${att.input.name} se retira: sus armas no hacen daño a lo que queda`;
+      att.retreated = true;
+      payFlee(att);
+      break;
+    }
     // Sin cuartel: empate al acabar las rondas → retirada táctica, reagrupación y vuelta al ataque.
     if (round === limit && input.noQuarter && !regrouped && points(att.units) > 0 && points(def.units) > 0) {
       regrouped = true;
       limit = maxRounds + COMBAT.noQuarterRounds;
       att.morale = Math.max(att.morale, COMBAT.regroupMorale);
+      refillShields = true;
       last.phase = "Retirada táctica: la flota se reagrupa y vuelve sin cuartel";
       reason = `Sin cuartel: ambos siguen en pie tras ${limit} rondas`;
     }
@@ -929,6 +1019,16 @@ export function resolveBattle(input: BattleInput): BattleResult {
     debris: debris([att, def], winner),
     names: { atacante: input.attacker.name, defensor: input.defender.name },
   };
+}
+
+/** ¿Se le acabó toda la munición (básica y especial) a un bando con munición limitada? */
+function outOfAmmo(s: SideState): boolean {
+  return s.fleets.every((f) => {
+    if (!f.supply) return false;
+    const basic = f.supply.proyectil + f.supply.misil + f.supply.celda;
+    const sp = f.special === undefined ? Infinity : typeof f.special === "number" ? f.special : Object.values(f.special).reduce((a, n) => a + n, 0);
+    return basic < 1 && sp < 1;
+  });
 }
 
 function avgPilot(s: SideState): number {

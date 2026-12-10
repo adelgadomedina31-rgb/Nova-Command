@@ -4,8 +4,8 @@
  * a tus planetas (los sensores ven su composición al detectarlas).
  */
 import { SHIELD_TYPES, type DamageType, type ShieldType } from "../data/damage";
-import { SHIP_CLASSES, hullClassOf, type HullClass, type ShipTag } from "../data/ships";
-import { FAMILIES, SIZES, burstOf, familyOf, isAntiFighter, isPointDefense, trackingOf, rangeOf, sizeOf, supplyOf, type SupplyId, type WeaponFamily, type WeaponRange, type WeaponSize } from "../data/weapons";
+import { SHIP_CLASSES, armorOf, hullClassOf, type HullClass, type ShipTag } from "../data/ships";
+import { FAMILIES, SIZES, armorFactor, burstOf, penOf, familyOf, isAntiFighter, isPointDefense, trackingOf, rangeOf, sizeOf, supplyOf, type SupplyId, type WeaponFamily, type WeaponRange, type WeaponSize } from "../data/weapons";
 
 export interface ScanAdvice {
   /** Unidades por clase de casco (cazas aparte) y defensas por capa. */
@@ -128,6 +128,10 @@ const COL_TAG: Record<TargetCol, ShipTag> = { caza: "caza", S: "ligera", M: "med
 
 export interface WeaponProfile {
   name: string;
+  /** Penetración de blindaje (mm equivalentes). */
+  pen: number;
+  /** Solo dispara a estos blancos (las bombas, a defensas). */
+  onlyTags?: ShipTag[];
   count: number;
   family: WeaponFamily;
   familyName: string;
@@ -170,6 +174,8 @@ export interface UnitProfile {
   /** Esquiva base (0..1). */
   evasion: number;
   hullClass: HullClass;
+  /** Blindaje (mm equivalentes): lo que no lo perfora apenas le hace daño al casco. */
+  armor: number;
 }
 
 const DMG_SHORT: Record<DamageType, string> = { cinetico: "cinético", termico: "térmico", em: "electromagnético", explosivo: "explosivo" };
@@ -188,7 +194,7 @@ export function unitProfile(id: string): UnitProfile {
       continue;
     }
     groups.set(key, {
-      name: w.name, count: w.shots, family: f, familyName: FAMILIES[f].name, size: sizeOf(w), range: rangeOf(w), type: w.type,
+      name: w.name, pen: penOf(w), onlyTags: w.onlyTags, count: w.shots, family: f, familyName: FAMILIES[f].name, size: sizeOf(w), range: rangeOf(w), type: w.type,
       damage: w.damage, burst: burstOf(w), supply: supplyOf(f), perRound: w.damage * w.shots, round1Only: w.round1Only, vsTags: w.vsTags, rapidFire: w.rapidFire,
       tracking: trackingOf(w), role: SIZES[sizeOf(w)].role, antiFighter: isAntiFighter(w), pointDefense: isPointDefense(w),
     });
@@ -202,7 +208,8 @@ export function unitProfile(id: string): UnitProfile {
     for (const w of weapons) {
       const tag = COL_TAG[col];
       const hit = 1 - COL_EVASION[col] * (1 - w.tracking);
-      let k = SUIT_UI[w.size][col] * hit;
+      if (w.onlyTags && !w.onlyTags.includes(tag)) continue;
+      let k = SUIT_UI[w.size][col] * hit * armorFactor(w.pen, COL_ARMOR[col]);
       if (w.antiFighter && col === "caza") k *= 2;
       if ((w.family === "torpedo" || w.family === "bomba") && col === "caza") k *= 0.25;
       k *= Math.max(1, w.vsTags?.[tag] ?? 1);
@@ -238,8 +245,13 @@ export function unitProfile(id: string): UnitProfile {
   if (c.shield > 0) weakVs.push(`daño ${DMG_SHORT[low]}: su escudo solo resiste un ${Math.round(res[low] * 100)} %`);
   if (c.immobile) weakVs.push("no se mueve: las armas de largo alcance la castigan antes de que llegue a disparar");
   if (!c.immobile && weapons.length > 0 && weapons.every((w) => w.range === "corto")) weakVs.push("solo dispara de cerca: pierde las rondas de aproximación");
-  return { weapons, perRound, vs, goodVs, weakVs, evasion: c.immobile ? 0 : Math.max(...c.tags.map((t) => EVASION_UI[t] ?? 0)), hullClass: hc };
+  const armor = armorOf(c);
+  if (!c.immobile && armor >= 55) weakVs.unshift(`solo la dañan armas que perforen ${armor} mm: cañones S y cazas casi no le hacen nada`);
+  return { weapons, perRound, vs, goodVs, weakVs, evasion: c.immobile ? 0 : Math.max(...c.tags.map((t) => EVASION_UI[t] ?? 0)), hullClass: hc, armor };
 }
+
+/** Blindaje típico de cada columna de blanco (para el "contra qué es buena"). */
+const COL_ARMOR: Record<TargetCol, number> = { caza: 2, S: 10, M: 35, L: 75, XL: 120 };
 
 const EVASION_UI: Partial<Record<ShipTag, number>> = { caza: 0.6, ligera: 0.4, apoyo: 0.25, media: 0.22, grande: 0.1, capital: 0.04, defensa: 0 };
 

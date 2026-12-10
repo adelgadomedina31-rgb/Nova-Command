@@ -352,7 +352,7 @@ describe("guardado v12", () => {
     }
     const back = deserialize(JSON.stringify(raw));
     expect(back.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(back.planets[0]!.guard!.mode).toBe("todas");
+    expect(back.planets[0]!.guard!.mode).toBe("flotas");
     expect(back.planets[0]!.buildings.bunker_ferrita).toBe(0);
     expect(back.nests.length).toBe(3 + PIRATES.extraNests);
     expect(back.nests[0]!.type).toBe("saqueadores");
