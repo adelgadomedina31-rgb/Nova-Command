@@ -74,7 +74,7 @@ describe("tecnologías nuevas", () => {
   });
 
   it("la eficiencia de combustible rebaja el helio-3", () => {
-    expect(fuelCost({ fragata: 10 }, 10_000, { eficiencia_combustible: 5 } as never)).toBe(Math.ceil(4000 * 0.8));
+    expect(fuelCost({ fragata: 10 }, 10_000, { eficiencia_combustible: 5 } as never)).toBe(Math.ceil(2000 * 0.8));
   });
 
   it("cada escudo nuevo refuerza su tipo y los planetarios a las defensas", () => {

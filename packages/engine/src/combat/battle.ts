@@ -56,9 +56,9 @@ export const COMBAT = {
    */
   initiativeRatio: 3,
   /** Helio-3 que gasta cada nave en maniobras por ronda (fracción de su consumo por 1.000 de distancia). */
-  fuelPerRound: 0.25,
+  fuelPerRound: 0.125,
   /** Huir a otro sistema cuesta lo que un salto de esta distancia (en miles). */
-  fleeKm: 1,
+  fleeKm: 0.5,
   /** Sin combustible para maniobrar, la flota rinde menos (y no puede huir). */
   noFuelEfficiency: 0.75,
   /**

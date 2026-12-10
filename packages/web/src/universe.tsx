@@ -618,7 +618,7 @@ function EventCard({ game, planet, e, act, nav, onPlan }: { game: GameState; pla
         {e.loot && e.kind !== "pecio" && (e.kind === "mercante" || e.kind === "botin_pirata" || e.kind === "mineros") && <span className="small muted">Botín <Amts res={e.loot} /></span>}
         {e.goods && e.kind !== "pecio" && Object.values(e.goods).some((n) => (n ?? 0) >= 1) && <span className="small muted">Carga <GoodsLine goods={e.goods} /></span>}
       </div>
-      {e.tanker && <div className="small muted">⛽ Cisterna: para llevarte su hélix en un asalto hacen falta tanques (cisternas, naves de suministro o transportes L/XL).</div>}
+      {e.tanker && <div className="small muted">⛽ Cisterna: para llevarte su hélix en un asalto hacen falta cisternas o naves de suministro con tanques.</div>}
 
       {(mineFleets.length > 0 || flying.length > 0) && (
         <div className="uv-mine small">

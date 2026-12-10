@@ -26,6 +26,7 @@ import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, ammoSlo
 import { ForceCard, FleetGroupsPanel, SlotMeters, SlotsExplainer } from "./fleetforce";
 import { DockedFleet } from "./fleetdock";
 import { EventBrief } from "./universe";
+import { FuelGauge, HoldsOverview } from "./holds-ui";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -122,7 +123,7 @@ export function FleetView({ game, planet, act, onPirates }: { game: GameState; p
           <div className="lbl">Mover flota o recursos</div>
           <div className="small muted">
             Despliega naves en otro asentamiento (se quedan allí: los planetas y las lunas con dique lunar pueden recibirlas) o manda cargueros con
-            mena y materiales (los cargueros) o hélix y munición (cisternas, naves de munición y transportes L y XL), por ejemplo para que tus flotas repostan en una luna.
+            mena y materiales (los cargueros), munición (naves de suministro y cargueros L y XL) o hélix (solo cisternas y naves de suministro), por ejemplo para que tus flotas repostan en una luna.
           </div>
           <div className="row">
             <select className="sel" value={dest?.id ?? ""} onChange={(e) => setMoveTo(e.target.value)} aria-label="Destino">
@@ -291,45 +292,6 @@ function RearmPanel({ game, planet, act }: { game: GameState; planet: Planet; ac
         </div>
       )}
     </section>
-  );
-}
-
-/** Cuánto helio-3 cargar: lo justo, más (reserva) o menos (la vuelta va a la deriva). */
-function FuelPicker({ info, pct, setPct, oneWay }: {
-  info: { tank: number; fuelNeed: number; fuelOneWay: number; fuel: number };
-  pct: number | null; setPct: (n: number | null) => void; oneWay: boolean;
-}) {
-  const p = (n: number) => (100 * n) / Math.max(1, info.tank);
-  const needPct = Math.min(100, Math.ceil(p(info.fuelNeed)));
-  const onePct = Math.min(100, Math.ceil(p(info.fuelOneWay)));
-  const load = pct ?? info.fuel;
-  const cur = Math.round(p(load));
-  const tooFar = info.fuelOneWay > info.tank;
-  return (
-    <div className="orders fuel">
-      <div className="lbl">Hélix · tanques de {num(info.tank)}</div>
-      <div className="fuel-track">
-        <input type="range" min={0} max={info.tank} step={1} value={load} onChange={(e) => setPct(Number(e.target.value))} aria-label="Combustible" />
-        {!oneWay && <i className="mark one" style={{ left: `${p(info.fuelOneWay)}%` }} title="Solo la ida" />}
-        <i className="mark need" style={{ left: `${Math.min(100, p(info.fuelNeed))}%` }} title={oneWay ? "La ida" : "Ida y vuelta"} />
-      </div>
-      <div className="small">
-        Carga {cur} % ({num(load)} de hélix). {oneWay ? "La ida" : "Ida y vuelta"} necesita el {needPct} % ({num(info.fuelNeed)}).
-        {" "}<button className="btn ghost small" onClick={() => setPct(null)}>Lo justo</button>
-        <button className="btn ghost small" onClick={() => setPct(info.tank)}>Llenar</button>
-      </div>
-      {tooFar ? (
-        <div className="danger-note">Demasiado lejos: ni con los tanques llenos llegan.</div>
-      ) : load < info.fuelOneWay ? (
-        <div className="danger-note">Con menos del {onePct} % no llegan al destino.</div>
-      ) : load < info.fuelNeed && !oneWay ? (
-        <div className="warn">
-          Con menos del {needPct} % la flota se quedará varada a la vuelta: volverá a la deriva, hasta {DRIFT_SLOWDOWN} veces más lenta.
-        </div>
-      ) : load > info.fuelNeed ? (
-        <div className="small muted">Lo que sobre en los tanques se descarga al volver.</div>
-      ) : null}
-    </div>
   );
 }
 
@@ -662,6 +624,13 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             </div>
           )}
 
+          {Object.values(ships).some((n) => n > 0) && (
+            <HoldsOverview
+              ships={ships} damaged={planet.damaged.filter((x) => (ships[x.id] ?? 0) > 0)} kind={plan.kind}
+              free={v?.free} used={carries && drafts.length === 1 ? loadVolumes(cargoRes, goodsLoad) : undefined}
+            />
+          )}
+
           {carries && drafts.length === 1 && (
             <CargoPanel
               planet={planet} kind={plan.kind} ships={ships} damaged={planet.damaged.filter((x) => (ships[x.id] ?? 0) > 0)}
@@ -846,7 +815,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           )}
 
           {fuelInfo && fuelInfo.tank > 0 && (
-            <FuelPicker info={fuelInfo} pct={d.fuel} setPct={(fuel) => setD({ fuel })} oneWay={plan.kind === "despliegue" || plan.kind === "colonizacion" || plan.kind === "puesto"} />
+            <FuelGauge
+              info={fuelInfo} ships={ships} damaged={planet.damaged.filter((x) => (ships[x.id] ?? 0) > 0)} fights={fights}
+              load={d.fuel} setLoad={(fuel) => setD({ fuel })} oneWay={plan.kind === "despliegue" || plan.kind === "colonizacion" || plan.kind === "puesto"}
+            />
           )}
 
           <div className="cmp-send">
@@ -896,15 +868,15 @@ function slotsFor(ships: Record<string, number>) {
 
 /**
  * En un ataque, el botín solo vuelve si hay bodegas: transportes para la mena y
- * los materiales, y tanques o pañol (cisternas, naves de munición, transportes L/XL)
- * para el hélix y la munición. Si no hay transportes atracados aquí, dice dónde están.
+ * los materiales, tanques para el hélix (cisternas) y pañol para la munición.
+ * Si no hay transportes atracados aquí, dice dónde están.
  */
 function TransportHint({ game, planet, ids, ships }: { game: GameState; planet: Planet; ids: string[]; ships: Record<string, number> }) {
   const here = ids.filter((id) => isFreighter(id));
   const holds = holdsOf(ships, []);
   if (here.length > 0) {
-    if (holds.general + holds.combustible + holds.municion > 0) return null;
-    return <div className="note-hint small">📦 Sin transportes en la flota: lo que ganes (mena, hélix, munición) se queda en el sitio. Añade transportes abajo en «Transporte».</div>;
+    if (holds.general > 0) return null;
+    return <div className="note-hint small">📦 Sin cargueros en la flota: la mena y los materiales que ganes se quedan en el sitio (las naves de guerra solo recogen munición). Añade transportes abajo en «Transporte».</div>;
   }
   const elsewhere: string[] = [];
   for (const p of game.planets) {
@@ -962,7 +934,7 @@ function SalvageTable({ r }: { r: BattleReport }) {
       </table>
       <span className="small muted">
         {home ? "Cae en tu órbita: va directo a tus almacenes." : left
-          ? "Lo que no cupo se quedó en el sitio: el hélix necesita tanques (cisternas, naves de suministro o transportes L/XL), la munición un pañol y el resto bodega de carga."
+          ? "Lo que no cupo se quedó en el sitio: el hélix necesita cisternas, la munición un pañol (naves de suministro, de guerra o cargueros grandes) y la mena y los materiales, cargueros."
           : "Todo cupo en las bodegas: llega con la flota."}
       </span>
     </div>
@@ -1019,8 +991,8 @@ export function ShipPicker({ ids, available, sel, setSel, note }: {
 
 const HOLD_TEXT: Record<HoldId, string> = {
   general: "Mena y materiales: ferrita, silicio, helio-3, raros y refinados.",
-  combustible: "Hélix. Solo en cisternas, logística mixta y transportes L y XL. Ocupa el doble que la mena.",
-  municion: "Proyectiles, misiles y celdas. Solo en naves de munición, logística mixta y transportes L y XL. Abulta más (un misil ocupa 6).",
+  combustible: "Hélix: solo en cisternas y naves de suministro con tanques.",
+  municion: "Proyectiles, misiles y celdas: naves de suministro, pañoles de los cargueros L y XL y de las naves de guerra (un misil ocupa 6).",
 };
 
 /** Carga por bodegas: cada cosa en la suya, con su volumen. */
@@ -1035,7 +1007,7 @@ function CargoPanel(props: {
   const have = (it: ItemId) => (it === "helix" ? fuelStock(planet) : stockOf(planet, it));
   return (
     <div className="orders holds">
-      <div className="lbl">{props.kind === "comercio" ? "Carga para vender o entregar" : "Carga"} · por bodegas</div>
+      <div className="lbl">{props.kind === "comercio" ? "Qué llevas para vender o entregar" : "Qué llevas"}</div>
       {HOLD_IDS.map((h) => {
         const cap = holds[h];
         const used = load[h];
@@ -1048,8 +1020,8 @@ function CargoPanel(props: {
                 {h === "combustible" ? `${num(used / ITEM_VOLUME.helix)} / ${num(cap / ITEM_VOLUME.helix)} de hélix` : `${num(used)} / ${num(cap)}${h === "municion" ? " de volumen" : ""}`}
               </span>
             </div>
-            <div className={`bar hold-bar ${used > cap ? "over" : ""}`}><span style={{ width: `${cap > 0 ? Math.min(100, (100 * used) / cap) : 0}%` }} /></div>
-            <div className="small muted">{HOLD_TEXT[h]}{h === "combustible" && props.free ? " Lo que no cabe del viaje en los tanques propios ya va aquí." : ""}</div>
+            {used > cap && <div className="danger-note small">No cabe: sobran {num(Math.ceil((used - cap) / (h === "combustible" ? ITEM_VOLUME.helix : 1)))}.</div>}
+            {cap <= 0 && <div className="small muted">{HOLD_TEXT[h]}</div>}
             {cap > 0 && list.length > 0 && (
               <div className="picker">
                 {list.map((it) => {

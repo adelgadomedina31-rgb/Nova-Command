@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   BUILDINGS, FACILITY_NAMES, FAMILIES, HOLD_NAMES, ITEM_VOLUME, PRODUCTION_BY_ID, RANGE_NAMES, SHIELD_TYPES, SHIP_CLASSES, SIZES, SUPPLY, TARGET_NAMES, TECHS,
-  FUEL_TANK_KM, buildCost, buildTimeMs, buildingRequirements, hullClassOf, productionRequirements, researchCost, researchTimeMs, shipHolds, shipSpeed,
+  FUEL_RATE, FUEL_TANK_KM, buildCost, buildTimeMs, buildingRequirements, hullClassOf, productionRequirements, researchCost, researchTimeMs, shipHolds, shipSpeed,
   techRequirements, unitCost, unitProfile, unitTimeMs,
   type BuildingId, type DamageType, type GameState, type Planet, type TargetCol, type TechId,
 } from "@nova/engine";
@@ -142,7 +142,7 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
         {c.accuracy ? <Stat k="Precisión" v={`+${Math.round(c.accuracy * 100)} %`} /> : null}
         {!c.immobile && c.combatant && <Stat k="Tamaño" v={c.sizePoints} sub="puntos de frente" />}
         <Stat k="Firma" v={c.signature} sub="tamaño ante explosiones" />
-        {!c.immobile && <Stat k="Consumo" v={num(c.fuel ?? 0)} sub="hélix por 1.000 km" />}
+        {!c.immobile && <Stat k="Consumo" v={num((c.fuel ?? 0) * FUEL_RATE)} sub="hélix por 1.000 km" />}
         {!c.immobile && <Stat k="Tanques" v={num((c.fuel ?? 0) * FUEL_TANK_KM)} sub="hélix propio" />}
         {holds.general > 0 && <Stat k={HOLD_NAMES.general} v={num(holds.general)} sub="mena y materiales" />}
         {holds.combustible > 0 && <Stat k={HOLD_NAMES.combustible} v={num(holds.combustible / ITEM_VOLUME.helix)} sub="hélix" />}

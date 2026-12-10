@@ -6,7 +6,7 @@ import {
   PIRATES, PIRATE_TIERS, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
-  rearmFleet,
+  rearmFleet, FUEL_RATE,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -117,7 +117,7 @@ describe("límites de flota y viajes", () => {
     expect(distance(a, { ...a, system: 12 })).toBe(2700 + 190);
     expect(travelTimeMs(1010, 12500, 1)).toBe(Math.round((10 + 3500 * Math.sqrt(10100 / 12500)) * 1000));
     expect(travelTimeMs(1010, 12500, 5)).toBe(Math.round(((10 + 3500 * Math.sqrt(10100 / 12500)) * 1000) / 5));
-    expect(fuelCost({ caza_ligero: 12 }, 1010)).toBe(Math.ceil(12 * 8 * 1.01));
+    expect(fuelCost({ caza_ligero: 12 }, 1010)).toBe(Math.ceil(12 * 8 * 1.01 * FUEL_RATE));
   });
 
   it("una flota que vuelve antes de llegar tarda lo mismo que llevaba volado", () => {
@@ -163,9 +163,10 @@ describe("piratas", () => {
       const p = g.planets[0]!;
       p.buildings.hangar = 1;
       g.research.balistica = 1;
-      p.ships = { caza_ligero: 12 };
+      // Las naves de guerra no llevan carga: el botín vuelve en los cargueros.
+      p.ships = { caza_ligero: 12, carguero_ligero: 1 };
       rearmFleet(g, "p1", 100);
-      const m = sendMission(g, "p1", "ataque", { type: "nido", nestId: "n1" }, { caza_ligero: 12 }, T0);
+      const m = sendMission(g, "p1", "ataque", { type: "nido", nestId: "n1" }, { caza_ligero: 12, carguero_ligero: 1 }, T0);
       expect(m.ok).toBe(true);
       advance(g, T0 + 3 * HOUR);
       const r = g.reports.find((x) => x.kind === "ataque")!;
@@ -177,8 +178,7 @@ describe("piratas", () => {
       // Recompensa del nido más los impuestos del planeta (fase 5) en esas 3 horas.
       expect(g.credits).toBeCloseTo(1000 + PIRATE_TIERS[0]!.bounty + creditRates(g).net * 3, 3);
       expect(r.loot!.ferrita).toBeGreaterThan(0);
-      const left = (p.ships.caza_ligero ?? 0) + p.damaged.length;
-      expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(left * 100);
+      expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(5000);
       // Escombros, salvo que los piratas huyeran antes de caer (en un asedio su flota puede escapar).
       const fled = Object.values(r.battle!.defensor.byClass).some((c) => (c.escaped ?? 0) > 0);
       if (!fled) expect(n1.debris.ferrita).toBeGreaterThan(0);
