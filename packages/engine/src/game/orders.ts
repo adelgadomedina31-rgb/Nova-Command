@@ -10,10 +10,12 @@ import { RESOURCES, type Resources } from "../data/buildings";
 import type { FacilityId } from "../data/production";
 import { FACILITIES } from "../data/production";
 import {
-  buildCost, buildTimeMs, canAfford, energyBalance, hoursUntilAffordable, payCost, renumberBuilds, renumberResearch, researchCost,
+  buildCost, buildTimeMs, canAfford, energyBalance, hoursUntilAffordable, payCost, renumberBuilds, renumberResearch, researchCost, researchGoods,
   researchTimeMs, type QueueResult,
 } from "./economy";
-import { fundedUnits, nextUnitCost, productionStepMs } from "./fleet";
+import { fundedUnits, nextUnitCost, nextUnitGoods, productionStepMs } from "./fleet";
+import { goodsShort, payGoods, refundGoods } from "./industry";
+import type { Goods } from "../data/goods";
 import { academyDurationMs } from "./army";
 import { getPlanet, type AcademyItem, type GameState, type Planet, type ProductionItem, type QueueItem, type ResearchItem } from "./state";
 
@@ -56,24 +58,31 @@ export function planetOrders(state: GameState, p: Planet): Order[] {
 }
 
 /** Lo que cuesta empezar (o seguir) una orden ahora: recursos y créditos. */
-export function orderNeed(o: Order): { cost: Resources; credits: number } {
+export function orderNeed(o: Order): Need {
   if (o.q === "obra") return { cost: buildCost(o.item.building, o.item.targetLevel), credits: 0 };
-  if (o.q === "investigacion") return { cost: researchCost(o.item.tech, o.item.targetLevel), credits: 0 };
+  if (o.q === "investigacion") return { cost: researchCost(o.item.tech, o.item.targetLevel), credits: 0, goods: researchGoods(o.item.tech, o.item.targetLevel) };
   if (o.q === "academia") return { cost: o.item.cost, credits: o.item.creditCost };
   if (fundedUnits(o.item) > o.item.done || o.item.done >= o.item.count) return { cost: ZERO(), credits: 0 };
-  return { cost: nextUnitCost(o.item), credits: 0 };
+  return { cost: nextUnitCost(o.item), credits: 0, goods: nextUnitGoods(o.item) };
 }
+
+/** Lo que pide una orden: recursos, créditos y materiales. */
+export type Need = { cost: Resources; credits: number; goods?: Goods };
 
 const sameQueue = (a: Order, b: Order) =>
   a.q === b.q && (a.q !== "fabrica" || (b.q === "fabrica" && a.facility === b.facility));
 
-function affordable(state: GameState, p: Planet, need: { cost: Resources; credits: number }) {
-  return state.credits + 1e-6 >= need.credits && canAfford(p, need.cost);
+function affordable(state: GameState, p: Planet, need: Need) {
+  return state.credits + 1e-6 >= need.credits && canAfford(p, need.cost) && !goodsShort(p, need.goods);
 }
 
-/** ¿Se podrá pagar algún día con lo que produce el planeta? (si no, no bloquea a las demás). */
-function reachable(state: GameState, p: Planet, need: { cost: Resources; credits: number }) {
+/**
+ * ¿Se podrá pagar algún día con lo que produce el planeta? (si no, no bloquea a las demás).
+ * Si faltan materiales tampoco bloquea: esperan a que lleguen de la refinería o de otro planeta.
+ */
+function reachable(state: GameState, p: Planet, need: Need) {
   if (state.credits + 1e-6 < need.credits) return false;
+  if (goodsShort(p, need.goods)) return false;
   return Number.isFinite(hoursUntilAffordable(p, need.cost, { speed: state.speed, research: state.research }));
 }
 
@@ -82,6 +91,7 @@ function startOrder(state: GameState, p: Planet, o: Order, at: number) {
   const need = orderNeed(o);
   payCost(p, need.cost);
   state.credits -= need.credits;
+  if (o.q === "investigacion" || o.q === "fabrica") payGoods(p, need.goods, o.item);
   const resume = (dur: number, item: { progress?: number; startedAt: number | null; finishAt: number | null }) => {
     const done = Math.round(dur * Math.min(0.999, item.progress ?? 0));
     item.startedAt = at - done;
@@ -166,6 +176,7 @@ export function pauseOrder(state: GameState, p: Planet, o: Order, now: number) {
     it.progress = frac(it.startedAt!, it.finishAt!);
     const payer = o.q === "investigacion" ? getPlanet(state, o.item.planetId) : p;
     for (const r of RESOURCES) payer.resources[r] += it.paid[r];
+    if (o.q === "investigacion") refundGoods(payer, o.item);
     it.paid = ZERO();
     if (o.q === "academia") {
       state.credits += o.item.credits;
@@ -186,6 +197,7 @@ export function pauseOrder(state: GameState, p: Planet, o: Order, now: number) {
       p.resources[r] += x;
       it.paid[r] -= x;
     }
+    refundGoods(p, it, back);
     it.funded = it.done;
   }
 }

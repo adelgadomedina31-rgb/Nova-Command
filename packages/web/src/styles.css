@@ -1786,3 +1786,37 @@ button.did { animation: didPulse 0.85s ease-out; }
 .num-in { background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; color: var(--text); padding: 6px 8px; min-height: 32px; font-family: var(--mono); }
 .num-in:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px #4ea1ff33; }
 .num-in::placeholder { color: #5f6f92; }
+
+/* ───── Cúmulos de asteroides y orden de minado ───── */
+.clusters { display: grid; gap: 8px; margin: 10px 0; }
+.cluster-card { padding: 9px 11px; border-radius: 10px; background: #0b1222; border: 1px solid var(--line); display: grid; gap: 6px; }
+.cluster-card.empty { opacity: 0.6; border-style: dashed; }
+.cluster-head { display: grid; grid-template-columns: 28px 1fr auto; gap: 10px; align-items: center; }
+.cluster-ico { font-size: 20px; color: #c9a27a; text-align: center; }
+@media (max-width: 560px) { .cluster-head { grid-template-columns: 28px 1fr; } .cluster-head > .row { grid-column: 2; } }
+.ore-mix { display: grid; gap: 4px; }
+.ore-bar { display: flex; height: 8px; border-radius: 5px; overflow: hidden; background: #141d33; }
+.ore-bar i { display: block; height: 100%; }
+.ore-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); }
+.ore-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.ore-legend b { color: var(--text); }
+.prio-editor { display: grid; gap: 8px; }
+.prio-quick { flex-wrap: wrap; gap: 6px; }
+.prio-quick .btn { display: inline-flex; align-items: center; gap: 4px; }
+.prio-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.prio-row { display: grid; grid-template-columns: 24px 20px 1fr auto auto auto; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 8px; background: #0b1222; border: 1px solid var(--line); }
+.prio-row:first-child { border-color: var(--accent2); background: #0e1a33; }
+.prio-n { color: var(--muted); text-align: right; }
+.prio-left { font-weight: 700; }
+.prio-time { min-width: 52px; text-align: right; }
+.prio-btns { display: inline-flex; gap: 2px; }
+.prio-btns .btn { padding: 2px 7px; min-width: 0; }
+@media (max-width: 560px) { .prio-row { grid-template-columns: 22px 18px 1fr auto; } .prio-time { display: none; } .prio-btns { grid-column: 1 / -1; justify-content: flex-end; } }
+.prio-out { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); }
+.prio-add { cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.modal.prio-modal { max-width: 640px; width: min(640px, 94vw); display: grid; gap: 10px; }
+.cluster-report .cr-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-ast { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 8px; background: #0b1222; border: 1px solid var(--line); font-size: 13px; }
+.cr-ast.gone { opacity: 0.5; text-decoration: line-through; }
+.orders > .cmp-sec, .orders > .note-hint, .orders > .danger-note { grid-column: 1 / -1; }
+.prio-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

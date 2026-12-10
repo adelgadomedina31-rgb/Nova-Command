@@ -3,9 +3,10 @@
  * detalle, una incursión pirata o una flota NPC. Si no sabes qué lleva una
  * flota ajena, ofrece mandar una sonda.
  */
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { MiningPriorityModal } from "./asteroids-ui";
 import {
-  AMMO_TYPES, MISSION_NAMES, OBJECTIVES, SUPPLY, SUPPLY_IDS, WORLD_EVENTS, eventById, formationById, minedSoFar, missionFleetName, missionLoads,
+  AMMO_TYPES, MISSION_NAMES, missionName, OBJECTIVES, SUPPLY, SUPPLY_IDS, WORLD_EVENTS, eventById, formationById, minedSoFar, missionFleetName, missionLoads,
   recallMission, scanAdvice, sendMission, targetName,
   type GameState, type MissionTarget, type Planet,
   raidSourceName,
@@ -70,6 +71,7 @@ function ProbeOffer({ game, planet, act, target, what }: { game: GameState; plan
 
 export function FleetModal({ game, planet, act, at, onClose }: { game: GameState; planet: Planet; act: Act; at: FleetRef; onClose: () => void }) {
   const name = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
+  const [prio, setPrio] = useState(false);
 
   if (at.type === "mision") {
     const m = game.missions.find((x) => x.id === at.id);
@@ -85,7 +87,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
     const status = m.phase === "ida" ? "De camino" : m.phase === "vuelta" ? "Volviendo" : m.kind === "mineria" ? "Extrayendo" : "En órbita";
     const hasCargo = m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 > 0 || (m.goods && Object.keys(m.goods).length > 0);
     return (
-      <Modal title={missionFleetName(game, m)} sub={`${MISSION_NAMES[m.kind]} · ${targetName(game, m.target)}`} onClose={onClose}>
+      <Modal title={missionFleetName(game, m)} sub={`${missionName(m.kind, m.target)} · ${targetName(game, m.target)}`} onClose={onClose}>
         <div className="fm-facts">
           <Fact k="Estado" v={status} />
           <Fact k="Salió de" v={`${name(m.planetId)} · ${clock(m.departAt)}`} />
@@ -113,15 +115,19 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
             )}
             {hasCargo && <div className="small">Carga: <Amts res={m.cargo} /> {m.goods && <GoodsLine goods={m.goods} />}</div>}
             {m.mining && m.phase === "orbita" && (
-              <div className="small">Mena {num(minedSoFar(m, game.now))} / {num(m.mining.hold)} · {num(m.mining.perHour)}/h · {m.mining.stance === "huir" ? "huye si hay piratas" : "combate si hay piratas"}</div>
+              <div className="small">Mena {num(minedSoFar(m, game.now, game))} / {num(m.mining.hold)} · {num(m.mining.perHour)}/h · {m.mining.stance === "huir" ? "huye si hay piratas" : "combate si hay piratas"}</div>
             )}
           </div>
           <ForceCard ships={all} enemy={enemy} flagship={m.flagship} />
         </div>
         {enemy && <ScanPanel advice={enemy} title={`Objetivo · escaneo ${clock(nest?.intel?.at ?? ev?.intel?.at ?? game.now)}`} />}
         {!enemy && nest && m.kind === "ataque" && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={nest.name} />}
+        {prio && <MiningPriorityModal game={game} m={m} act={act} onClose={() => setPrio(false)} />}
         {m.phase !== "vuelta" && (
           <div className="row">
+            {m.kind === "mineria" && m.mining?.cluster && (
+              <button className="btn pri" onClick={() => setPrio(true)}>Prioridades de minado</button>
+            )}
             <button className="btn" onClick={() => { act((g, now) => recallMission(g, m.id, now)); onClose(); }}>
               {m.kind === "mineria" && m.phase === "orbita" ? "Cortar la extracción y volver" : "Hacer volver"}
             </button>

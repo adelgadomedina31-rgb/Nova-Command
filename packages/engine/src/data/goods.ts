@@ -7,9 +7,14 @@
 import { RESOURCES, type ResourceId } from "./buildings";
 import type { TechId } from "./research";
 
-export type GoodId = "iridio" | "xenon" | "cristal_plasma" | "aleaciones" | "componentes" | "helix" | "bateria" | "municion" | "misiles" | "celda_energia";
-export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma"];
-export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "helix"];
+export type GoodId =
+  | "iridio" | "xenon" | "cristal_plasma" | "cobre" | "titanita" | "neodimio"
+  | "aleaciones" | "componentes" | "placas_titanio" | "imanes" | "helix" | "bateria" | "municion" | "misiles" | "celda_energia";
+/** Raros: iridio, xenón y cristal de plasma de los cuerpos; cobre, titanita y neodimio sobre todo de los cúmulos de asteroides (se refinan). */
+export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio"];
+/** Menas que hay que refinar antes de usarlas. */
+export const RAW_ORES: readonly GoodId[] = ["cobre", "titanita", "neodimio"];
+export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "placas_titanio", "imanes", "helix"];
 /**
  * Hélix: el combustible de las naves. Se refina del helio-3 en la Planta de hélix
  * (el helio-3 es solo la materia prima). Se comercia y solo sirve para volar.
@@ -40,8 +45,13 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   iridio: "Iridio",
   xenon: "Xenón",
   cristal_plasma: "Cristal de plasma",
+  cobre: "Mena de cobre",
+  titanita: "Titanita",
+  neodimio: "Neodimio",
   aleaciones: "Aleaciones",
   componentes: "Componentes electrónicos",
+  placas_titanio: "Placas de titanio",
+  imanes: "Imanes de neodimio",
   helix: "Hélix",
   bateria: "Baterías",
   municion: "Proyectiles",
@@ -57,8 +67,13 @@ export const REF_PRICE: Record<ItemId, number> = {
   iridio: 40,
   xenon: 50,
   cristal_plasma: 120,
+  cobre: 6,
+  titanita: 9,
+  neodimio: 28,
   aleaciones: 9,
-  componentes: 26,
+  componentes: 18,
+  placas_titanio: 32,
+  imanes: 48,
   helix: 5,
   bateria: 14,
   municion: 12,
@@ -81,8 +96,8 @@ export const RARE_YIELD: Record<string, Partial<Record<GoodId, number>>> = {
   rocosa: { iridio: 0.4 },
   helada: { xenon: 1 },
   volcanica: { iridio: 0.5, cristal_plasma: 0.7 },
-  metalica: { iridio: 1.3 },
-  asteroide: { iridio: 1, cristal_plasma: 0.2 },
+  metalica: { iridio: 1.3, titanita: 0.4 },
+  asteroide: { iridio: 1, cristal_plasma: 0.2, cobre: 0.6, titanita: 0.3 },
 };
 
 export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> => RARE_YIELD[bodyType] ?? {};
@@ -90,7 +105,7 @@ export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> =
 /** Extractor de recursos raros: unidades por hora a x1 del nivel 1 (P = factor · N · 1,1^N · peso). */
 export const RARE_FACTOR = 1.5;
 
-export type RecipeId = "aleaciones" | "componentes" | "helix";
+export type RecipeId = "aleaciones" | "componentes" | "placas_titanio" | "imanes" | "helix";
 
 export interface Recipe {
   id: RecipeId;
@@ -108,8 +123,16 @@ export const RECIPES: Record<RecipeId, Recipe> = {
     description: "4 de ferrita y 1 de silicio por aleación. Lo que más vende un imperio minero.",
   },
   componentes: {
-    id: "componentes", inputs: { silicio: 4, iridio: 0.25 }, rate: 12, tech: { refinado: 2, electronica: 3 },
-    description: "4 de silicio y un cuarto de iridio por componente.",
+    id: "componentes", inputs: { silicio: 3, cobre: 1 }, rate: 12, tech: { refinado: 2, electronica: 3 },
+    description: "3 de silicio y 1 de mena de cobre por componente. Los piden las naves grandes y la investigación avanzada.",
+  },
+  placas_titanio: {
+    id: "placas_titanio", inputs: { titanita: 2, ferrita: 2 }, rate: 8, tech: { refinado: 2, materiales_compuestos: 2 },
+    description: "2 de titanita y 2 de ferrita por placa: el blindaje de destructores, cruceros y naves de línea, y de la munición perforante.",
+  },
+  imanes: {
+    id: "imanes", inputs: { neodimio: 1, cobre: 1 }, rate: 5, tech: { refinado: 3, electronica: 4 },
+    description: "1 de neodimio y 1 de cobre por imán: bobinas de cañones de riel, motores de plasma y escudos de las naves grandes.",
   },
   helix: {
     id: "helix", inputs: { helio3: 1.5 }, rate: 14, tech: { refinado: 1 },
@@ -127,7 +150,7 @@ export const HELIX = { factor: 16, ratio: 1.25, minRatio: 1, catalysisRatio: 0.0
  * (una quinta parte). Con el tope lleno, el extractor de raros y la refinería
  * se paran para ese bien. Lo que llega en una flota se guarda aunque se pase.
  */
-export const STORED_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "aleaciones", "componentes"];
+export const STORED_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio", "aleaciones", "componentes", "placas_titanio", "imanes"];
 export const GOODS_STORE = { base: 2000, share: 0.2 };
 
 /**
@@ -147,7 +170,8 @@ export type HoldId = "general" | "combustible" | "municion";
 export const HOLD_IDS: readonly HoldId[] = ["general", "combustible", "municion"];
 export const HOLD_NAMES: Record<HoldId, string> = { general: "Bodega de carga", combustible: "Tanques de carga", municion: "Pañol de munición" };
 export const ITEM_VOLUME: Record<ItemId, number> = {
-  ferrita: 1, silicio: 1, helio3: 1, iridio: 1, xenon: 1, cristal_plasma: 1, aleaciones: 1, componentes: 1,
+  ferrita: 1, silicio: 1, helio3: 1, iridio: 1, xenon: 1, cristal_plasma: 1, cobre: 1, titanita: 1, neodimio: 1,
+  aleaciones: 1, componentes: 1, placas_titanio: 1, imanes: 1,
   helix: 2, bateria: 2, municion: 2, misiles: 6, celda_energia: 2,
 };
 export const holdOf = (item: ItemId): HoldId => (item === "helix" ? "combustible" : MUNITION_GOODS.includes(item as GoodId) ? "municion" : "general");

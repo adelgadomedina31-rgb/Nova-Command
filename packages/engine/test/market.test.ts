@@ -4,6 +4,7 @@ import {
   createRoute, creditRates, deserialize, emptyBuildings, emptyMilitary, localStation, merchantTrade, placeOrder, portTrade, quote, reprocess,
   sendMission, serialize, setRecipe, stations, systemAt, stopRoute, taxRate, unpaid, type GameState, type ItemId, type Planet,
   MUNITION_LINE, type GoodId,
+  MATERIALS_GRANT,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -351,22 +352,22 @@ describe("impuestos, mantenimiento, comerciante y reprocesado", () => {
     expect(p.ships.fragata).toBeUndefined();
   });
 
-  it("los mineros de profundidad traen raros del cuerpo", () => {
+  it("los mineros de profundidad traen raros de un gigante gaseoso", () => {
     const g = trader();
     g.planets[0]!.ships = { minero_profundidad: 2 };
     const home = g.planets[0]!.coords;
-    // Un asteroide cercano y explorado.
+    // Un gigante gaseoso cercano y explorado.
     let target: { system: number; body: string } | null = null;
-    for (let s = home.system; s < home.system + 30 && !target; s++) {
+    for (let s = home.system; s < home.system + 60 && !target; s++) {
       g.explored.push(`${home.galaxy}:${s}`);
-      const a = systemAt(g, { galaxy: home.galaxy, system: s }).bodies.find((b) => b.kind === "asteroide");
+      const a = systemAt(g, { galaxy: home.galaxy, system: s }).bodies.find((b) => b.kind === "planeta" && b.type === "gaseoso" && !(s === home.system && b.id === g.planets[0]!.body));
       if (a) target = { system: s, body: a.id };
     }
     expect(target).not.toBeNull();
     const m = sendMission(g, "p1", "mineria", { type: "cuerpo", coords: { ...home, system: target!.system }, body: target!.body }, { minero_profundidad: 2 }, T0, { stance: "huir" });
-    expect(m.ok).toBe(true);
+    if (!m.ok) throw new Error(m.reason);
     advance(g, T0 + 200 * HOUR);
-    expect(g.planets[0]!.goods.iridio ?? 0).toBeGreaterThan(0);
+    expect((g.planets[0]!.goods.xenon ?? 0) + (g.planets[0]!.goods.cristal_plasma ?? 0)).toBeGreaterThan(0);
   });
 });
 
@@ -386,7 +387,8 @@ describe("guardado", () => {
     delete raw.research.comercio;
     const back = deserialize(JSON.stringify(raw));
     expect(back.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(back.planets[0]!.goods).toEqual({});
+    // Solo la reserva de materiales de la v16.
+    expect(back.planets[0]!.goods).toEqual(MATERIALS_GRANT);
     expect(back.planets[0]!.refinery).toBeNull();
     expect(back.planets[0]!.buildings.refineria).toBe(0);
     expect(back.research.comercio).toBe(0);

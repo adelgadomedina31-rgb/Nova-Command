@@ -3,7 +3,7 @@
  * mantenimiento. Lo llama `advance` en cada tramo, después de las minas.
  */
 import { BUILDINGS, type ResourceId } from "../data/buildings";
-import { GOODS, MUNITION_LINE, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
+import { GOODS, ITEM_NAMES, MUNITION_LINE, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
 import { TECH_BONUS, TECHS, type TechId } from "../data/research";
 import { population, type GameState, type Planet } from "./state";
 import { advance, goodsCapacity } from "./economy";
@@ -11,6 +11,35 @@ import { depotOf, storeSupply } from "./army";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
+
+/** Primer material que falta para pagar `g` (texto), o null. */
+export function goodsShort(p: Planet, g: Goods | undefined, n = 1): string | null {
+  for (const [id, need] of Object.entries(g ?? {}) as [GoodId, number][]) {
+    const have = Math.floor(p.goods?.[id] ?? 0);
+    if (have < need * n) return `Faltan ${Math.ceil(need * n - have).toLocaleString("es")} de ${ITEM_NAMES[id].toLowerCase()}`;
+  }
+  return null;
+}
+
+/** Paga materiales del asentamiento y los apunta en `into`. */
+export function payGoods(p: Planet, g: Goods | undefined, into: { paidGoods?: Goods }) {
+  for (const [id, n] of Object.entries(g ?? {}) as [GoodId, number][]) {
+    if (!n) continue;
+    addStock(p, id, -n);
+    (into.paidGoods ??= {})[id] = (into.paidGoods[id] ?? 0) + n;
+  }
+}
+
+/** Devuelve una parte (0-1) de los materiales pagados. */
+export function refundGoods(p: Planet, from: { paidGoods?: Goods }, frac = 1) {
+  if (!from.paidGoods) return;
+  for (const [id, n] of Object.entries(from.paidGoods) as [GoodId, number][]) {
+    const x = Math.floor((n ?? 0) * frac);
+    if (x > 0) addStock(p, id, x);
+    from.paidGoods[id] = (n ?? 0) - x;
+  }
+  if (frac >= 1) delete from.paidGoods;
+}
 
 /** Lo que hay de un recurso o un bien en un asentamiento. */
 export function stockOf(p: Planet, item: ItemId): number {

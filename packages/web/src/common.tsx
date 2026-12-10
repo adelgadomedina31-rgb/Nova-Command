@@ -1,7 +1,7 @@
 import { createContext, useContext, useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
-import type { GameState, Resources, Shortage } from "@nova/engine";
+import type { GameState, GoodId, Goods, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
-import { Amt, RES_NAME } from "./res";
+import { Amt, ItemAmt, RES_NAME } from "./res";
 
 export type Act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => void;
 
@@ -55,7 +55,7 @@ export function NumInput({ value, onChange, decimal, max, placeholder, onFocus, 
   );
 }
 
-export function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
+export function CostLine({ cost, have, goods, haveGoods, n = 1 }: { cost: Resources; have: Resources; goods?: Goods; haveGoods?: Goods; n?: number }) {
   const parts: (keyof Resources)[] = ["ferrita", "silicio", "helio3"];
   return (
     <div className="cost">
@@ -64,6 +64,9 @@ export function CostLine({ cost, have }: { cost: Resources; have: Resources }) {
         .map((k) => (
           <Amt key={k} r={k} n={cost[k]} bad={have[k] < cost[k]} />
         ))}
+      {(Object.entries(goods ?? {}) as [GoodId, number][]).filter(([, x]) => x > 0).map(([g, x]) => (
+        <ItemAmt key={g} item={g} n={x * n} bad={(haveGoods?.[g] ?? 0) < x * n} />
+      ))}
     </div>
   );
 }
@@ -144,6 +147,8 @@ export interface QueueEntry {
   shortage?: Shortage | null;
   /** Créditos que faltan para empezar. */
   creditsShort?: number;
+  /** Materiales que faltan (placas, componentes, imanes): no llegan solos, hay que refinarlos o traerlos. */
+  goodsShort?: Goods;
   /** Nota neutra (por ejemplo, "Hay recursos para 3 de 10"). */
   note?: string;
   /** Dónde se hace (Construcción, Hangar de cazas…), en la lista única del planeta. */
@@ -165,8 +170,8 @@ export type QueueStatus = "run" | "wait" | "pause" | "turn" | "next";
 const STATE_TEXT: Record<QueueStatus, string> = { run: "En marcha", wait: "Esperando", pause: "En pausa", turn: "Espera su turno", next: "En cola" };
 
 /** Aviso en rojo de lo que falta para empezar, discreto pero claro. */
-export function ShortageNote({ s, credits }: { s?: Shortage | null; credits?: number }) {
-  if (!s && !credits) return null;
+export function ShortageNote({ s, credits, goods }: { s?: Shortage | null; credits?: number; goods?: Goods }) {
+  if (!s && !credits && !goods) return null;
   const res = s ? (Object.keys(s.missing) as (keyof Resources)[]) : [];
   let when = "";
   if (s?.blocked) {
@@ -182,7 +187,9 @@ export function ShortageNote({ s, credits }: { s?: Shortage | null; credits?: nu
           <span>Faltan</span>
           {res.map((r) => <Amt key={r} r={r} n={s!.missing[r]!} />)}
           {credits ? <span className="amt">{num(credits)} créditos</span> : null}
+          {(Object.entries(goods ?? {}) as [GoodId, number][]).map(([g, x]) => <ItemAmt key={g} item={g} n={x} />)}
         </span>
+        {goods && !s && <span className="qwarn-eta">Refínalos en la Refinería o tráelos de otro planeta</span>}
         {when && <span className="qwarn-eta">{s?.blocked ? when : `Listo en ${when}`}</span>}
       </span>
     </div>
@@ -282,7 +289,7 @@ export function QueuePanel(props: {
   const { items, now } = props;
   const [confirm, setConfirm] = useState<string | null>(null);
   const drag = useQueueDrag(items, props.onMove, props.dragPastRunning);
-  const waiting = items.some((it) => it.start === null && (it.shortage || it.creditsShort));
+  const waiting = items.some((it) => it.start === null && (it.shortage || it.creditsShort || it.goodsShort));
   return (
     <section className={`panel qpanel ${items.length === 0 ? "empty" : ""}`}>
       <div className="qhead">
@@ -294,7 +301,7 @@ export function QueuePanel(props: {
         <ol className={`qlist ${drag.active ? "dragging" : ""}`} ref={drag.listRef}>
           {items.map((it, i) => {
             const running = it.start !== null && it.end !== null;
-            const lacking = !running && !!(it.shortage || it.creditsShort);
+            const lacking = !running && !!(it.shortage || it.creditsShort || it.goodsShort);
             const state: QueueStatus = it.status ?? (running ? "run" : lacking && i === 0 ? "wait" : "next");
             const pct = running ? Math.min(100, (100 * (now - it.start!)) / Math.max(1, it.end! - it.start!)) : 0;
             const canUp = it.canUp ?? (!running && i > 0 && !(i === 1 && items[0]!.start !== null && items[0]!.end !== null));
@@ -358,7 +365,7 @@ export function QueuePanel(props: {
                 </div>
                 {lacking && (
                   <div className="qwide">
-                    <ShortageNote s={it.shortage} credits={it.creditsShort} />
+                    <ShortageNote s={it.shortage} credits={it.creditsShort} goods={it.goodsShort} />
                   </div>
                 )}
                 {asking && (

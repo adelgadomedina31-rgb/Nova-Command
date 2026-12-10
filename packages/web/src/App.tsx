@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BUILDINGS, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
-  nextResearchLevel, population, productionRates, researchCost, researchTimeMs, saveGame, serialize, storageCapacity,
+  nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, goodsCapacity, STORED_GOODS, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
 } from "@nova/engine";
@@ -1093,7 +1093,7 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
         <ReqList reqs={techRequirements(game, planet.id, id)} />
       ) : (
         <>
-          <CostLine cost={cost} have={planet.resources} />
+          <CostLine cost={cost} have={planet.resources} goods={researchGoods(id, target)} haveGoods={planet.goods} />
           <div className="small muted">⏱ {duration(time)}</div>
         </>
       )}

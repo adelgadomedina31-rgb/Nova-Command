@@ -22,7 +22,7 @@ function base(seed = 1): GameState {
     quimica_municion: 1, materiales_compuestos: 1, laseres: 2, motor_fusion: 1, coheteria: 3,
   });
   p.resources = { ferrita: 2_000_000, silicio: 2_000_000, helio3: 1_000_000 };
-  p.goods = { ...p.goods, helix: 1e6 };
+  p.goods = { ...p.goods, helix: 1e6, placas_titanio: 50_000, componentes: 50_000, imanes: 50_000 };
   g.credits = 100_000;
   return g;
 }

@@ -7,7 +7,10 @@
  */
 import { BUILDINGS, RESOURCES, type BuildingId, type Resources } from "../data/buildings";
 import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
-import { addGoods, addStock, goodsTotal, stockOf } from "./industry";
+import { addGoods, addStock, goodsShort, goodsTotal, refundGoods, stockOf } from "./industry";
+import { bankCluster, clusterAt, clusterEnd, clusterKey, clusterMinedAt, deepShare, defaultOrder, markScanned, scanMs, touchCluster } from "./asteroids";
+import { clusterSlots, isRawGood, ORE_INFO } from "../data/asteroids";
+import { unitGoodsCost } from "../data/materials";
 import { aboardOf, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
 import { routeLanded, stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
@@ -135,10 +138,16 @@ export function canProduce(state: GameState, planetId: string, unitId: string, n
     if (n * AMMO_LOT > room) return { ok: false, reason: `El polvorín está lleno: caben ${Math.max(0, Math.floor(room / AMMO_LOT))} lotes más` };
   }
   const cost = unitCost(unitId, n);
-  const m = opts.wait ? null : missing(p, cost);
+  const m = opts.wait ? null : missing(p, cost) ?? goodsShort(p, unitGoods(unitId), n);
   if (m) return { ok: false, reason: m };
   return { ok: true, value: cost };
 }
+
+/** Materiales (placas, componentes, imanes) de una unidad. */
+export const unitGoods = (unitId: string): Goods => unitGoodsCost(unitId, unitBaseCost(unitId));
+
+/** Materiales de la próxima unidad de una orden (las reparaciones no piden). */
+export const nextUnitGoods = (item: ProductionItem): Goods => (item.kind === "reparacion" ? {} : unitGoods(item.unitId));
 
 /** Cuántas unidades se pueden pagar ahora mismo. */
 export function maxAffordable(p: Planet, unitId: string): number {
@@ -259,6 +268,7 @@ export function cancelProduction(state: GameState, planetId: string, f: Facility
   if (funded > 0) {
     const left = Math.max(0, funded - item.done) / funded;
     for (const r of RESOURCES) p.resources[r] += Math.floor(item.paid[r] * left);
+    refundGoods(p, item, left);
   }
   if (item.kind === "reparacion" && isDefense(item.unitId)) {
     const left = item.count - item.done;
@@ -306,6 +316,7 @@ export function setProductionCount(state: GameState, planetId: string, f: Facili
       p.resources[r] += x;
       item.paid[r] -= x;
     }
+    refundGoods(p, item, back);
     item.funded = target;
   }
   item.count = target;
@@ -827,6 +838,7 @@ export function targetCoords(state: GameState, target: MissionTarget): Coords {
     const w = worldById(state, target.worldId);
     return w ? { ...w.coords } : { ...state.planets[0]!.coords };
   }
+  if (target.type === "cumulo") return { ...clusterAt(state, target.coords, target.slot).coords };
   const body = findBody(systemAt(state, target.coords), target.body);
   return { galaxy: target.coords.galaxy, system: target.coords.system, position: body?.position ?? target.coords.position };
 }
@@ -846,8 +858,13 @@ export function targetName(state: GameState, target: MissionTarget): string {
   }
   const sys = systemAt(state, target.coords);
   if (target.type === "sistema") return `Sistema ${sys.name} [${sys.galaxy}:${sys.system}]`;
+  if (target.type === "cumulo") return `${clusterAt(state, target.coords, target.slot).name} · ${sys.name} [${sys.galaxy}:${sys.system}]`;
   return findBody(sys, target.body)?.name ?? target.body;
 }
+
+/** Nombre de la misión (la exploración de un cúmulo es una prospección). */
+export const missionName = (kind: MissionKind, target?: MissionTarget) =>
+  kind === "exploracion" && target?.type === "cumulo" ? "Prospección" : MISSION_NAMES[kind];
 
 const MISSION_NAMES: Record<MissionKind, string> = {
   ataque: "Ataque", espionaje: "Espionaje", reciclaje: "Reciclaje", exploracion: "Exploración",
@@ -861,6 +878,8 @@ const missionTime = (m: Mission) => (m.phase === "ida" ? m.arriveAt : m.phase ==
 /** Órdenes de una flota. */
 export interface FleetOrders {
   officerId?: number | null;
+  /** Minería en un cúmulo: orden de prioridad de los asteroides (índices). Sin él, lo más valioso primero. */
+  miningOrder?: number[];
   doctrine?: Doctrine;
   /**
    * Munición especial que se carga: cargas por tipo (como mucho una por
@@ -955,8 +974,9 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
     case "escolta":
       return isWarship(id) || escort;
     case "espionaje":
-    case "exploracion":
       return id === "sonda" || escort;
+    case "exploracion":
+      return id === "sonda" || id === "sonda_minera" || escort;
     case "reciclaje":
       return id === "reciclador" || escort;
     case "colonizacion":
@@ -1047,7 +1067,9 @@ export function planMission(
     damaged.push(...hurt.slice(0, Math.max(0, n - healthy)));
   }
 
-  if ((kind === "espionaje" || kind === "exploracion") && !chosen.sonda) return { ok: false, reason: "Hace falta al menos una sonda" };
+  if (kind === "exploracion" && target.type === "cumulo") {
+    if (!chosen.sonda_minera) return { ok: false, reason: "Para prospectar un cúmulo hace falta una sonda minera" };
+  } else if ((kind === "espionaje" || kind === "exploracion") && !chosen.sonda) return { ok: false, reason: "Hace falta al menos una sonda" };
   if (kind === "reciclaje" && (!chosen.reciclador || Object.keys(chosen).some(isWarship)))
     return { ok: false, reason: "Para reciclar hacen falta recicladores (y ninguna nave de guerra)" };
   if (kind === "ataque" && !Object.keys(chosen).some(isWarship)) return { ok: false, reason: "Un ataque necesita naves de combate" };
@@ -1059,7 +1081,11 @@ export function planMission(
 
   let dest: Planet | undefined;
   let mining: MissionPlan["mining"];
-  if (kind === "exploracion") {
+  if (kind === "exploracion" && target.type === "cumulo") {
+    if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
+    if (target.slot < 0 || target.slot >= clusterSlots(state.seed, target.coords.galaxy, target.coords.system)) return { ok: false, reason: "Ese cúmulo no existe" };
+    if (clusterAt(state, target.coords, target.slot).empty) return { ok: false, reason: "El cúmulo está vacío: espera a que llegue otro" };
+  } else if (kind === "exploracion") {
     if (target.type !== "sistema") return { ok: false, reason: "Se explora un sistema" };
     if (isExplored(state, target.coords)) return { ok: false, reason: "Ese sistema ya está explorado" };
   } else if (kind === "colonizacion" || kind === "puesto" || kind === "terraformacion") {
@@ -1071,12 +1097,18 @@ export function planMission(
     if (!check.ok) return check;
     const busy = state.missions.some((m) => m.kind === kind && m.target.type === "cuerpo" && m.target.body === target.body && m.target.coords.galaxy === target.coords.galaxy && m.target.coords.system === target.coords.system);
     if (busy) return { ok: false, reason: "Ya hay una nave tuya de camino a ese cuerpo" };
+  } else if (kind === "mineria" && target.type === "cumulo") {
+    if (!Object.keys(chosen).some(isMiner)) return { ok: false, reason: "Hace falta al menos una nave minera" };
+    if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
+    if (target.slot < 0 || target.slot >= clusterSlots(state.seed, target.coords.galaxy, target.coords.system)) return { ok: false, reason: "Ese cúmulo no existe" };
+    if (clusterAt(state, target.coords, target.slot).empty) return { ok: false, reason: "El cúmulo está vacío: espera a que llegue otro" };
   } else if (kind === "mineria") {
-    if (target.type !== "cuerpo") return { ok: false, reason: "Elige un asteroide, una luna o un planeta" };
+    if (target.type !== "cuerpo") return { ok: false, reason: "Se mina un cúmulo de asteroides o un gigante gaseoso" };
     if (!Object.keys(chosen).some(isMiner)) return { ok: false, reason: "Hace falta al menos una nave minera" };
     if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
     const body = findBody(systemAt(state, target.coords), target.body);
     if (!body) return { ok: false, reason: "Ese cuerpo no existe" };
+    if (!(body.kind === "planeta" && body.type === "gaseoso")) return { ok: false, reason: "La mena se saca de los cúmulos de asteroides; de un planeta solo se recoge el helio-3 de un gigante gaseoso" };
     if (ownerOf(state, target.coords, target.body)) return { ok: false, reason: "Ya es tuyo: sus minas lo explotan" };
   } else if (kind === "despliegue" || kind === "transporte") {
     if (target.type !== "orbita") return { ok: false, reason: "Elige uno de tus asentamientos" };
@@ -1266,7 +1298,7 @@ export function planMission(
   const fuelHave = fuelStock(p);
   if (fuelHave + 1e-9 < fuel) return { ok: false, reason: `Faltan ${Math.ceil(fuel - fuelHave).toLocaleString("es")} de hélix para el viaje (refínalo en la Planta de hélix o cómpralo)` };
 
-  if (kind === "mineria" && target.type === "cuerpo") {
+  if (kind === "mineria" && (target.type === "cuerpo" || target.type === "cumulo")) {
     const cap = miningCapacity(state, healthy, damaged);
     const security = securityAt(state, target.coords);
     mining = {
@@ -1348,6 +1380,9 @@ export function launchMission(
   if (kind === "mineria") m.mining = {
     perHour: v.mining!.perHour, hold: v.mining!.hold, since: m.arriveAt, banked: 0, mix: ZERO(), pirateAt: null,
     stance: orders.stance ?? "huir", fullAt: Infinity,
+    ...(target.type === "cumulo"
+      ? { cluster: { gen: clusterAt(state, target.coords, target.slot).gen, order: orders.miningOrder ? [...orders.miningOrder] : [], scanUntil: m.arriveAt, deep: deepShare(v.ships, v.damaged) } }
+      : {}),
   };
   if (v.ammoCharges > 0) {
     m.ammoLoads = { ...v.ammoLoads };
@@ -1416,15 +1451,18 @@ export function sendFleets(
 }
 
 /** Mena que lleva extraída una flota minera en el instante `t`. */
-export function minedSoFar(m: Mission, t: number): number {
+export function minedSoFar(m: Mission, t: number, state?: GameState): number {
   const x = m.mining;
+  if (x?.cluster && state) return clusterMinedAt(state, m, t);
   if (!x || m.phase !== "orbita") return x?.banked ?? 0;
+  if (x.cluster) return Math.min(x.hold, x.banked + (x.perHour * Math.max(0, t - x.since)) / HOUR);
   return Math.min(x.hold, x.banked + (x.perHour * Math.max(0, t - x.since)) / HOUR);
 }
 
 /** Guarda en la bodega la mena extraída hasta `t` (repartida por recursos). */
-function bankOre(m: Mission, t: number) {
+function bankOre(state: GameState, m: Mission, t: number): string[] {
   const x = m.mining!;
+  if (x.cluster) return bankCluster(state, m, t);
   const total = Math.floor(minedSoFar(m, t));
   for (const r of RESOURCES) m.cargo[r] = Math.floor(total * x.mix[r]);
   if (x.rare) {
@@ -1437,6 +1475,7 @@ function bankOre(m: Mission, t: number) {
   }
   x.banked = total;
   x.since = t;
+  return [];
 }
 
 /** Hace volver una flota que todavía va de camino (tarda lo mismo que lleva volado). */
@@ -1448,7 +1487,7 @@ export function recallMission(state: GameState, missionId: number, nowMs: number
     m.returnAt = state.now + (state.now - m.departAt);
     delete m.returnTo; // vuelve por donde vino
   } else {
-    if (m.kind === "mineria") bankOre(m, state.now);
+    if (m.kind === "mineria") bankOre(state, m, state.now);
     m.returnAt = state.now + backLegMs(state, m);
   }
   m.phase = "vuelta";
@@ -2204,6 +2243,7 @@ export function miningRare(state: GameState, m: Pick<Mission, "ships" | "damaged
 
 /** La flota minera llega: empieza a extraer hasta llenar la bodega (o hasta que aparezcan piratas). */
 function startMining(state: GameState, m: Mission, t: number) {
+  if (m.target.type === "cumulo") return startClusterMining(state, m, t);
   const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
   const x = m.mining!;
   x.mix = focusMix(miningMix(state, target.coords, target.body), m.ships);
@@ -2216,6 +2256,112 @@ function startMining(state: GameState, m: Mission, t: number) {
   x.pirateAt = rng.chance(chance) ? Math.round(t + rng.next() * (x.fullAt - t)) : null;
   m.phase = "orbita";
   m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
+}
+
+/** Mena cruda (cobre, titanita, neodimio) en unos bienes. */
+const rawOre = (g: Goods | undefined) => (g ? (g.cobre ?? 0) + (g.titanita ?? 0) + (g.neodimio ?? 0) : 0);
+
+/** Foto del cúmulo para un informe. */
+function clusterSnapshot(state: GameState, target: { coords: Coords; slot: number }, t: number): NonNullable<BattleReport["cluster"]> {
+  const v = clusterAt(state, target.coords, target.slot, t);
+  return { coords: { ...v.coords }, slot: target.slot, name: v.name, asteroids: v.asteroids.map((a) => ({ label: a.label, ore: a.ore, amount: a.amount, left: a.left })) };
+}
+
+/** La sonda minera llega al cúmulo: lo escanea y vuelve con el informe. */
+function prospect(state: GameState, m: Mission, t: number) {
+  const target = m.target as { type: "cumulo"; coords: Coords; slot: number };
+  const v = clusterAt(state, target.coords, target.slot, t);
+  if (v.empty) {
+    addReport(state, { at: t, kind: "exploracion", title: `Prospección: ${v.name} está vacío`, outcome: "informe", note: "Los asteroides se agotaron. Llegará otro cúmulo a este hueco más adelante." });
+  } else {
+    markScanned(state, clusterKey(target.coords, target.slot), t);
+    const byOre = new Map<string, number>();
+    for (const a of v.asteroids) if (a.left > 0) byOre.set(ORE_INFO[a.ore].name, (byOre.get(ORE_INFO[a.ore].name) ?? 0) + a.left);
+    addReport(state, {
+      at: t, kind: "exploracion", title: `Prospección de ${targetName(state, m.target)}`, outcome: "informe", cluster: clusterSnapshot(state, target, t),
+      note: `${v.asteroids.filter((a) => a.left > 0).length} asteroides: ${[...byOre].map(([k, n]) => `${k.toLowerCase()} ${n.toLocaleString("es")}`).join(", ")}.`,
+    });
+  }
+  goHome(state, m, t);
+}
+
+/** La flota minera llega al cúmulo: lo escanea si no lo conocías y extrae por orden de prioridad. */
+function startClusterMining(state: GameState, m: Mission, t: number) {
+  const target = m.target as { type: "cumulo"; coords: Coords; slot: number };
+  const key = clusterKey(target.coords, target.slot);
+  const x = m.mining!;
+  const cl = x.cluster!;
+  const rec = touchCluster(state, key, t);
+  const v = clusterAt(state, target.coords, target.slot, t);
+  const known = rec.scannedGen === rec.gen;
+  if (cl.gen !== rec.gen || cl.order.length === 0) {
+    cl.gen = rec.gen;
+    cl.order = defaultOrder(v);
+  } else {
+    // Lo que no estuviera en la lista va al final (por si se agotó otro).
+    const rest = defaultOrder(v).filter((i) => !cl.order.includes(i));
+    cl.order = [...cl.order.filter((i) => v.asteroids[i]), ...rest];
+  }
+  cl.deep = deepShare(m.ships, m.damaged);
+  cl.scanUntil = known ? t : t + Math.round(scanMs(state));
+  if (!known) markScanned(state, key, t);
+  x.mix = ZERO();
+  x.since = cl.scanUntil;
+  x.banked = 0;
+  m.phase = "orbita";
+  if (v.empty || v.left <= 0) {
+    addReport(state, { at: t, kind: "mineria", title: `Minería: ${v.name} está vacío`, outcome: "informe", note: "Otros se llevaron lo que quedaba. La flota vuelve." });
+    return goHome(state, m, t);
+  }
+  x.fullAt = clusterEnd(state, m, x.since).at;
+  const rng = createRng(battleSeed(state, m.id * 41 + 5));
+  const chance = MINING.pirateChance[securityAt(state, target.coords)];
+  x.pirateAt = rng.chance(chance) ? Math.round(t + rng.next() * Math.max(1, x.fullAt - t)) : null;
+  m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
+}
+
+/** Termina la extracción en un cúmulo: bodega llena, lista agotada o alguien se llevó parte (recalcula). */
+function clusterTick(state: GameState, m: Mission, t: number) {
+  const x = m.mining!;
+  const gone = bankOre(state, m, t);
+  const end = clusterEnd(state, m, t);
+  const full = x.banked >= x.hold - 1;
+  if (!full && end.at > t + 1000) {
+    // Otra flota se llevó mena de la lista: sigue con lo que queda.
+    x.fullAt = end.at;
+    m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
+    return;
+  }
+  const target = m.target as { type: "cumulo"; coords: Coords; slot: number };
+  const snap = clusterSnapshot(state, target, t);
+  addReport(state, {
+    at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: ${full ? "bodega llena" : "lista agotada"}`, outcome: "informe",
+    mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined, cluster: snap,
+    note: `${gone.length ? `Se agotaron ${gone.join(", ")}. ` : ""}La flota vuelve a la base con la mena.`,
+  });
+  goHome(state, m, t);
+}
+
+/**
+ * Cambia el orden de prioridad de una flota que mina un cúmulo (o que va de
+ * camino). Los asteroides que no estén en la lista no se tocan.
+ */
+export function setMiningPriority(state: GameState, missionId: number, order: number[], nowMs: number): FleetCheck<number[]> {
+  advance(state, nowMs);
+  const m = state.missions.find((x) => x.id === missionId);
+  if (!m || m.kind !== "mineria" || !m.mining?.cluster || m.target.type !== "cumulo") return { ok: false, reason: "Esa flota no está minando un cúmulo" };
+  if (m.phase === "vuelta") return { ok: false, reason: "La flota ya vuelve" };
+  const v = clusterAt(state, m.target.coords, m.target.slot, state.now);
+  const clean = [...new Set(order)].filter((i) => Number.isInteger(i) && v.asteroids[i]);
+  if (clean.length === 0) return { ok: false, reason: "Deja al menos un asteroide en la lista" };
+  const x = m.mining;
+  if (m.phase === "orbita") {
+    bankOre(state, m, Math.max(state.now, x.since));
+    x.cluster!.order = clean;
+    x.fullAt = clusterEnd(state, m, x.since).at;
+    m.tickAt = Math.min(x.fullAt, x.pirateAt ?? Infinity);
+  } else x.cluster!.order = clean;
+  return { ok: true, value: clean };
 }
 
 /** Las mineras especializadas (draga de gas) sacan sobre todo su recurso: un 70 % de lo que extraen. */
@@ -2247,7 +2393,8 @@ function miningTick(state: GameState, m: Mission) {
   const x = m.mining!;
   const t = m.tickAt!;
   if (x.pirateAt != null && x.pirateAt <= x.fullAt) return miningPirates(state, m, x.pirateAt);
-  bankOre(m, x.fullAt);
+  if (x.cluster) return clusterTick(state, m, t);
+  bankOre(state, m, x.fullAt);
   addReport(state, {
     at: t, kind: "mineria", title: `Minería en ${targetName(state, m.target)}: bodega llena`, outcome: "informe",
     mined: { ...m.cargo }, goods: m.goods ? { ...m.goods } : undefined,
@@ -2259,7 +2406,7 @@ function miningTick(state: GameState, m: Mission) {
 function miningPirates(state: GameState, m: Mission, t: number) {
   const x = m.mining!;
   x.pirateAt = null;
-  bankOre(m, t);
+  bankOre(state, m, t);
   const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
   const name = targetName(state, m.target);
   const security = securityAt(state, target.coords);
@@ -2284,7 +2431,7 @@ function miningPirates(state: GameState, m: Mission, t: number) {
       fleets: [missionFleet(state, m, p, "Flota minera", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
       bonus: playerBonus(state.research),
     },
-    terrainId: body?.kind === "asteroide" ? "asteroides" : "abierto",
+    terrainId: body?.kind === "asteroide" || m.target.type === "cumulo" ? "asteroides" : "abierto",
     seed: battleSeed(state, m.id * 47 + 11),
     approach: SPACE_APPROACH,
   });
@@ -2310,9 +2457,11 @@ function miningPirates(state: GameState, m: Mission, t: number) {
   const sv = outcome === "victoria" ? salvageInto([m], salvageFrom(battle.atacante, battleSeed(state, m.id * 53 + 7))) : {};
   x.hold = cap.hold;
   x.perHour = cap.perHour;
-  x.banked = m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3;
+  x.banked = m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3 + rawOre(m.goods);
+  if (x.cluster) x.cluster.deep = deepShare(m.ships, m.damaged);
   const alive = count(m.ships) + m.damaged.length > 0;
-  const keepMining = alive && outcome === "victoria" && x.perHour > 0 && x.banked < x.hold;
+  const keepMining = alive && outcome === "victoria" && x.perHour > 0 && x.banked < x.hold
+    && (!x.cluster || !clusterEnd(state, m, t).exhausted || clusterEnd(state, m, t).at > t);
   addReport(state, {
     at: t, kind: "mineria", title: `Piratas en ${name}`, playerSide: "defensor", battle, outcome, ammoUsed, mined: { ...m.cargo }, ...sv, stolen,
     note: !alive
@@ -2327,8 +2476,8 @@ function miningPirates(state: GameState, m: Mission, t: number) {
     return;
   }
   if (keepMining) {
-    x.since = t;
-    x.fullAt = t + Math.round(((x.hold - x.banked) / x.perHour) * HOUR);
+    x.since = Math.max(t, x.cluster?.scanUntil ?? t);
+    x.fullAt = x.cluster ? clusterEnd(state, m, x.since).at : t + Math.round(((x.hold - x.banked) / x.perHour) * HOUR);
       m.tickAt = x.fullAt;
     return;
   }
@@ -2405,6 +2554,7 @@ function arrive(state: GameState, m: Mission) {
     if (convoyAmbush(state, m, t)) deliver(state, m, t);
   } else if (m.kind === "comercio") tradeArrive(state, m, t);
   else if (m.kind === "exploracion" && m.target.type === "sistema") explore(state, m, m.target.coords, t);
+  else if (m.kind === "exploracion" && m.target.type === "cumulo") prospect(state, m, t);
   else if (m.kind === "colonizacion" || m.kind === "puesto") settle(state, m, t);
   else if (m.kind === "terraformacion") {
     if (startTerraform(state, m, t)) return;

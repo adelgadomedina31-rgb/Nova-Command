@@ -18,6 +18,7 @@ import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
 import { num } from "./format";
 import { ResIcon } from "./res";
+import { ClusterList } from "./asteroids-ui";
 
 const REGIONS_PER_GALAXY = regionOf(SYSTEMS_PER_GALAXY);
 export const SECURITY_TEXT: Record<Security, string> = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" };
@@ -380,6 +381,7 @@ function SystemPanel({ game, planet, sys, onPlan }: { game: GameState; planet: P
       </div>
       <div className="small muted">Distancia desde {planet.name}: {num(dist)}</div>
       <SystemLife game={game} sys={sys} onPlan={onPlan} />
+      <ClusterList game={game} sys={sys} explored={explored} onPlan={onPlan} />
       {!explored ? (
         <>
           <div className="small">
@@ -491,7 +493,8 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
       if (o.ok) actions.push({ kind: "puesto", label: o.kind === "luna" ? "Ocupar la luna" : "Puesto avanzado", pri: o.kind === "luna" });
     }
   }
-  if (!owner) actions.push({ kind: "mineria", label: "Minar" });
+  // De un planeta solo se recoge el helio-3 de un gigante gaseoso; la mena, de los cúmulos.
+  if (!owner && body.kind === "planeta" && body.type === "gaseoso") actions.push({ kind: "mineria", label: "Recoger helio-3" });
   const mining = game.missions.some((m) => m.kind === "mineria" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
   const terraforming = game.missions.some((m) => m.kind === "terraformacion" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
   const enRoute = game.missions.some((m) => (m.kind === "colonizacion" || m.kind === "puesto") && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);

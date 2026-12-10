@@ -235,6 +235,11 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     hull: 10, shield: 0, shieldType: "deflector", speed: 100000,
     weapons: [], cost: { ferrita: 0, silicio: 1000, helio3: 0 }, supplyDays: 1, combatant: false, cargo: 5, fuel: 1,
   }),
+  sonda_minera: ship({
+    id: "sonda_minera", name: "Sonda minera", tags: ["apoyo"], sizePoints: 0, signature: 0.6,
+    hull: 20, shield: 0, shieldType: "deflector", speed: 60000,
+    weapons: [], cost: { ferrita: 400, silicio: 1200, helio3: 100 }, supplyDays: 1, combatant: false, cargo: 0, fuel: 2,
+  }),
   carguero_ligero: ship({
     id: "carguero_ligero", name: "Carguero ligero", tags: ["apoyo"], sizePoints: 0, signature: 3,
     hull: 400, shield: 10, shieldType: "deflector", speed: 7500,
