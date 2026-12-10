@@ -210,6 +210,12 @@ export function App() {
           sync.schedule(g, 0);
           setBoot({ game: g, offline: [], away: 0 });
         }}
+        onLoad={(g) => {
+          g.actedAt = Date.now();
+          void saveGame(storage, SLOT, g);
+          sync.schedule(g, 0);
+          setBoot(wake(g, "codigo"));
+        }}
       />
     );
   return (
@@ -289,7 +295,32 @@ function ImportScreen({ code, onDone }: { code: string; onDone: (g: GameState | 
 
 /* ───────────── Nueva partida ───────────── */
 
-function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
+/** Traer una partida que ya existe pegando su código (por ejemplo, desde el artefacto de claude.ai). */
+function PasteCode({ onLoad }: { onLoad: (g: GameState) => void }) {
+  const [paste, setPaste] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const load = async () => {
+    setErr(null);
+    try {
+      const raw = paste.includes("#partida=") ? paste.slice(paste.indexOf("#partida=") + 9) : paste;
+      onLoad(deserialize(await unpackGame(raw)));
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Código no válido");
+    }
+  };
+  return (
+    <details className="transfer">
+      <summary>¿Ya tienes una partida? Pega su código</summary>
+      <textarea className="export" placeholder="Pega aquí el código o el enlace de partida" value={paste} onChange={(e) => setPaste(e.target.value)} />
+      <div className="row">
+        <button className="btn" disabled={!paste.trim()} onClick={() => void load()}>Seguir esta partida</button>
+        {err && <span className="bad small">{err}</span>}
+      </div>
+    </details>
+  );
+}
+
+function NewGame({ onStart, onLoad }: { onStart: (g: GameState) => void; onLoad: (g: GameState) => void }) {
   const [name, setName] = useState("Comandante");
   const [planet, setPlanet] = useState("Nova Prime");
   return (
@@ -325,6 +356,7 @@ function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
           Empezar
         </button>
         {!storage.persistent && <p className="warn">Este navegador no deja guardar: la partida se perderá al cerrar.</p>}
+        <PasteCode onLoad={onLoad} />
       </div>
     </div>
   );
