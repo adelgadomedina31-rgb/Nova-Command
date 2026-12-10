@@ -933,7 +933,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     }
     if (step) last.phase = `Aproximación: ${step.map((r) => RANGE_NAMES[r]).join(" y ")}`;
     else if (layered && Number.isFinite(frontLayer)) last.phase = input.layerNames?.[frontLayer] ?? `Capa ${frontLayer + 1}`;
-    if (regrouped) last.phase = `Sin cuartel${last.phase ? ` · ${last.phase}` : ""}`;
+    if (regrouped) last.phase = `¡A muerte!${last.phase ? ` · ${last.phase}` : ""}`;
 
     // 6b. Asedio: si la flota defensora se desmoraliza, huye (si tiene helio-3);
     // las defensas fijas siguen peleando sin moral.
@@ -1006,8 +1006,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
       limit = maxRounds + COMBAT.noQuarterRounds;
       att.morale = Math.max(att.morale, COMBAT.regroupMorale);
       refillShields = true;
-      last.phase = "Retirada táctica: la flota se reagrupa y vuelve sin cuartel";
-      reason = `Sin cuartel: ambos siguen en pie tras ${limit} rondas`;
+      last.phase = "Retirada táctica: la flota se reagrupa y vuelve ¡a muerte!";
+      reason = `¡A muerte!: ambos siguen en pie tras ${limit} rondas`;
     }
   }
 

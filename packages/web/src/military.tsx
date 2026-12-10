@@ -740,10 +740,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               Atacar {targetWorld!.name} es declarar la guerra a {targetCiv.name} ({TEMPERS[targetCiv.temper].name.toLowerCase()}) en cuanto salga la flota.
               {targetCiv.pact ? ` Rompes vuestro ${PACTS[targetCiv.pact].name.toLowerCase()}: el resto de civilizaciones dejará de fiarse de ti.` : ""}
               {targetCiv.temper === "pacifica" ? " Atacar a pacíficos enfada a las demás civilizaciones." : ""}
-              {" "}Destrucción total borra el mundo si es de nivel 2 o menos.
+              {" "}Sin cuartel (destrucción total) borra el mundo si es de nivel 2 o menos.
             </div>
           )}
-          {plan.kind === "ataque" && plan.target.type !== "incursion" && (
+          {(plan.kind === "ataque" || plan.kind === "escolta") && (
             <div className="cmp-sec">
               <div className="lbl">Si hay empate{drafts.length > 1 ? " (todas)" : ""}</div>
               <div className="objectives">
@@ -752,7 +752,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                   <span className="small">Si nadie gana en las rondas del combate, la flota vuelve a casa con lo que le queda.</span>
                 </button>
                 <button className={`order-card total ${shared.noQuarter ? "on" : ""}`} onClick={() => setShared({ ...shared, noQuarter: true })}>
-                  <b>Sin cuartel</b>
+                  <b>¡A muerte!</b>
                   <span className="small">
                     Si tras las rondas hay empate, la flota se retira tácticamente, se reagrupa y vuelve a atacar segundos después, sin retirarse, hasta un
                     resultado definitivo (como mucho {COMBAT.noQuarterRounds} rondas más).
@@ -1170,7 +1170,7 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
         <>
           <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
           {b.regroupedAfter != null && (
-            <div className="small warn-note">⚔ Sin cuartel: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
+            <div className="small warn-note">⚔ ¡A muerte!: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
           )}
           {r.formations && (r.formations.atacante || r.formations.defensor) && (
             <div className="small muted">

@@ -106,8 +106,8 @@ export const OBJECTIVES: Record<AttackObjective, { name: string; text: string; o
   destruir_defensas: { name: "Destruir defensas", text: "Arrasar las defensas: no se reconstruyen solas. Sin botín." },
   bombardeo: { name: "Bombardeo", text: "Bombardear instalaciones y almacenes: destruye parte de lo guardado y retrasa sus incursiones." },
   destruccion_total: {
-    name: "Destrucción total", onlyNests: true,
-    text: "Borrar el nido del mapa: botín, recompensa y ya no vuelve. Otra banda se instalará en otro sistema.",
+    name: "Sin cuartel", onlyNests: true,
+    text: "Destrucción total: borrar el objetivo del mapa. Un nido da botín y recompensa y ya no vuelve (otra banda se instalará en otro sistema); un mundo de nivel 2 o menos deja de existir.",
   },
 };
 

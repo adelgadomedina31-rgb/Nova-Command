@@ -498,7 +498,7 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   if (razed) {
     const ws = worldOf(state).worlds;
     ws.splice(ws.indexOf(w), 1);
-    note2 = "Destrucción total: el mundo deja de existir.";
+    note2 = "Sin cuartel: el mundo deja de existir.";
     if (c) {
       c.razed = (c.razed ?? 0) + 1;
       note(state, c, t, `Arrasaste ${w.name}.`, "bad");

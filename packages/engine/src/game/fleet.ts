@@ -1340,7 +1340,7 @@ export function launchMission(
     m.doctrine = orders.doctrine ?? (kind === "escolta" ? "defensa" : "asalto");
     m.officerId = orders.officerId ?? null;
     m.objective = orders.objective ?? "destruccion_total";
-    if (orders.noQuarter && kind === "ataque") m.noQuarter = true;
+    if (orders.noQuarter) m.noQuarter = true;
   }
   if (kind === "ataque" && target.type === "mundo") onWorldAttackLaunched(state, target.worldId, state.now);
   if (orders.formation && (kind === "ataque" || kind === "mineria" || kind === "comercio" || kind === "escolta")) m.formation = orders.formation;
@@ -2749,7 +2749,11 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
   const idx = state.raids.findIndex((r) => r.id === target.raidId);
   const p = getPlanet(state, m.planetId);
   if (idx < 0) {
-    addReport(state, { at: t, kind: "ataque", title: "Intercepción: la incursión ya no estaba", outcome: "informe" });
+    const patrol = state.world?.events.find((e) => e.kind === "patrulla" && e.raidId === target.raidId);
+    const why = patrol
+      ? "La Vanguardia se te adelantó y cortó la incursión antes de que llegaras: no llegará a tu planeta."
+      : "Cuando llegó tu flota la incursión ya no estaba en ruta: llegó antes a su destino o se dio la vuelta. Mira el informe de la defensa del planeta.";
+    addReport(state, { at: t, kind: "ataque", title: "Intercepción: la incursión ya no estaba", outcome: "informe", note: why });
     return;
   }
   const raid = state.raids[idx]!;
@@ -2760,7 +2764,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     bonus: playerBonus(state.research),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
-  const battle = resolveBattle({ attacker, defender, terrainId: "abierto", seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH });
+  const battle = resolveBattle({ attacker, defender, terrainId: "abierto", seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: m.noQuarter });
   const ammoUsed = burnAmmo(m, battle.atacante);
   burnFuel(state, m, battle.atacante, 0, t);
   const mine = survivors(battle.atacante);
@@ -2774,7 +2778,8 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
   const target2 = getPlanet(state, raid.planetId);
   const notes: string[] = [];
   let stopped = false;
-  if (won || count(pirates) === 0) {
+  // Interceptar es cortarle el paso: si gana tu flota o los piratas se retiran, la incursión no llega.
+  if (won || count(pirates) === 0 || battle.defensor.retreated) {
     // La incursión se deshace: lo que queda vuelve a su base y no llega a tu planeta.
     state.raids.splice(idx, 1);
     stopped = true;
@@ -2784,7 +2789,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     notes.push(`La incursión no llegará a ${target2.name}: ${count(pirates) > 0 ? "lo que queda de ella se vuelve a su base" : "no queda nada de ella"}.`);
   } else {
     raid.ships = pirates;
-    notes.push(`Lo que queda de la incursión sigue hacia ${target2.name} (${num0(count(pirates))} naves): allí la esperan tu flota defensora y tus defensas.`);
+    notes.push(`Tu flota no pudo frenarla: lo que queda de la incursión sigue hacia ${target2.name} (${num0(count(pirates))} naves): allí la esperan tu flota defensora y tus defensas.`);
   }
   const got = won ? salvageInto([m], salvageFrom(battle.defensor, battleSeed(state, m.id * 43 + 7))) : {};
   addReport(state, {
