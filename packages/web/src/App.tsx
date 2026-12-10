@@ -14,7 +14,7 @@ import { onPasswordRecovery, signOut, signedInEmail } from "./supabase";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
 import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, queueLabel, type Act, type GoToKind } from "./common";
-import { FleetView, RaidBanner, ReportsView } from "./military";
+import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
 import { OrdersPanel } from "./orders";
@@ -426,6 +426,7 @@ function Game(props: {
     return () => window.clearTimeout(id);
   }, [toast]);
 
+  const [intercept, setIntercept] = useState<Plan | null>(null);
   const act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => {
     const r = fn(gameRef.current, Date.now());
     if (typeof r === "object" && !r.ok && r.reason) setToast(r.reason);
@@ -490,7 +491,8 @@ function Game(props: {
         <ResourceBar game={g} planet={planet} />
       </header>
 
-      <RaidBanner game={g} planet={planet} />
+      <RaidBanner game={g} planet={planet} onIntercept={(raidId) => setIntercept({ kind: "ataque", target: { type: "incursion", raidId, planetId: planet.id } })} />
+      {intercept && <MissionComposer key={JSON.stringify(intercept)} game={g} planet={planet} plan={intercept} act={act} onClose={() => setIntercept(null)} />}
 
       {offline && (
         <div className="banner">

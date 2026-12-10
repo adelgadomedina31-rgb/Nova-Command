@@ -25,6 +25,10 @@ export interface Weapon {
   round1Only?: boolean;
   /** Tamaño S, M o L (si falta, se deduce del nombre). */
   size?: "S" | "M" | "L";
+  /** Penetración de blindaje (mm equivalentes). Si falta, sale del calibre o de la familia y el tamaño (penOf). */
+  pen?: number;
+  /** Solo puede disparar a blancos con alguna de estas etiquetas (las bombas, solo a defensas). */
+  onlyTags?: ShipTag[];
 }
 
 /** Motor: decide qué tecnología de propulsión acelera la nave. */
@@ -78,6 +82,12 @@ export interface ShipClass {
   mining?: { rate: number; hold: number; rare?: number; focus?: "ferrita" | "silicio" | "helio3" };
   /** Clase de casco S, M, L o XL (si no, se deduce de sus etiquetas). */
   hullClass?: HullClass;
+  /**
+   * Blindaje (mm equivalentes). Un arma cuya penetración no llega apenas hace
+   * daño al casco: cien cañones de 20 mm no le hacen cosquillas a un crucero
+   * pesado. Si falta, sale de su tamaño (armorOf).
+   */
+  armor?: number;
   /** Nave civil armada: lleva armas pero cuenta como nave de apoyo. */
   civil?: boolean;
   /**
@@ -130,8 +140,9 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     id: "caza_bombardero", name: "Caza-bombardero", tags: ["caza", "ligera"], sizePoints: 0.1, signature: 1.5,
     hull: 55, shield: 10, shieldType: "deflector", speed: 10000,
     weapons: [
-      { name: "Cañón 20 mm", size: "S", damage: 5, shots: 2, type: "cinetico", prefers: ["caza"] },
-      { name: "Torpedo ligero", size: "M", damage: 105, shots: 2, type: "explosivo", explosionSize: 4, prefers: ["media", "grande"] },
+      { name: "Cañón 20 mm", size: "S", damage: 5, shots: 3, type: "cinetico", prefers: ["caza"] },
+      // Solo contra defensas: bombas guiadas que caen sobre la órbita y la superficie.
+      { name: "Bombas guiadas", size: "M", damage: 70, shots: 3, type: "explosivo", explosionSize: 2, prefers: ["defensa"], onlyTags: ["defensa"] },
     ],
     cost: { ferrita: 5000, silicio: 2500, helio3: 500 }, supplyDays: 2, combatant: true, cargo: 120, fuel: 14,
   }),
@@ -329,11 +340,10 @@ Object.assign(SHIP_CLASSES, {
     id: "bombardero_linea", name: "Bombardero de línea", tags: ["grande"], sizePoints: 6, signature: 14,
     hull: 5500, shield: 500, shieldType: "deflector", speed: 5500,
     weapons: [
-      {
-        name: "Bombas orbitales", size: "L", damage: 1200, shots: 4, type: "explosivo", explosionSize: 2, prefers: ["defensa"],
-        vsTags: { defensa: 1, caza: 0.1, ligera: 0.25, media: 0.25, grande: 0.25, capital: 0.25 },
-      },
-      { name: "Cañón rotativo 20 mm", size: "S", damage: 6, shots: 16, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } },
+      // Muchas bahías de bombas, solo contra defensas (órbita y superficie), y su propia antiaérea.
+      { name: "Bombas orbitales", size: "M", damage: 200, shots: 24, type: "explosivo", explosionSize: 2, prefers: ["defensa"], onlyTags: ["defensa"] },
+      { name: "Cañón rotativo 20 mm", size: "S", damage: 8, shots: 16, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 2 } },
+      { name: "Láser de pulso ligero", size: "S", damage: 14, shots: 6, type: "termico", prefers: ["caza", "ligera"] },
     ],
     cost: { ferrita: 140000, silicio: 80000, helio3: 30000 }, supplyDays: 15, combatant: true, cargo: 10000, fuel: 450, drive: "plasma",
   }),
@@ -578,9 +588,8 @@ const rielM = (shots: number, damage = 50): Weapon => ({ name: "Cañón de riel 
 const rielL = (shots: number, damage = 200): Weapon => ({ name: "Cañón de riel", size: "L", damage, shots, type: "cinetico", prefers: ["media", "grande"] });
 const rielP = (shots: number, damage = 230): Weapon => ({ name: "Cañón de riel pesado", size: "L", damage, shots, type: "cinetico", prefers: ["media", "grande"], rapidFire: { media: 2 } });
 const plasL = (shots: number, damage = 280): Weapon => ({ name: "Cañón de plasma pesado", size: "L", damage, shots, type: "termico", prefers: ["grande", "media"] });
-const bombas = (shots: number, damage = 1200): Weapon => ({
-  name: "Bombas orbitales", size: "L", damage, shots, type: "explosivo", explosionSize: 2, prefers: ["defensa"],
-  vsTags: { defensa: 1, caza: 0.1, ligera: 0.25, media: 0.25, grande: 0.25, capital: 0.25 },
+const bombas = (shots: number, damage = 200): Weapon => ({
+  name: "Bombas orbitales", size: "M", damage, shots, type: "explosivo", explosionSize: 2, prefers: ["defensa"], onlyTags: ["defensa"],
 });
 
 /**
@@ -640,20 +649,53 @@ export const VARIANTS: Record<string, VariantSpec[]> = {
       weapons: [plasL(8), rielP(4, 240), lasM(8, 60), rot(28, 8)] },
   ],
   bombardero_linea: [
-    { id: "bombardero_linea_ariete", name: "Ariete", emphasis: "Máximo bombardeo", changes: "Cinco bombas por ronda; casco −15 %, menos cañones rotativos", hull: 0.85,
-      weapons: [bombas(5, 1250), rot(10, 6)] },
-    { id: "bombardero_linea_yunque", name: "Yunque", emphasis: "Blindado", changes: "Casco +35 %, escudo +10 %, velocidad −15 %; bombas algo más flojas", hull: 1.35, shield: 1.1, speed: 0.85,
-      weapons: [bombas(4, 1100), rot(12, 7)] },
-    { id: "bombardero_linea_guardian", name: "Guardián", emphasis: "Autodefensa", changes: "24 cañones rotativos y 8 láseres de pulso; una bomba menos",
-      weapons: [bombas(3), rot(24, 6), pulso(8, 14)] },
-    { id: "bombardero_linea_saeta", name: "Saeta", emphasis: "Rápido", changes: "Velocidad +30 %, casco −10 %; tres bombas y pocos rotativos", speed: 1.3, hull: 0.9,
-      weapons: [bombas(3, 1150), rot(12, 6)] },
+    { id: "bombardero_linea_ariete", name: "Ariete", emphasis: "Máximo bombardeo", changes: "30 bahías de bombas; casco −15 %, menos antiaérea", hull: 0.85,
+      weapons: [bombas(30, 210), rot(10, 8)] },
+    { id: "bombardero_linea_yunque", name: "Yunque", emphasis: "Blindado", changes: "Casco +35 %, escudo +10 %, velocidad −15 %; 20 bahías algo más flojas", hull: 1.35, shield: 1.1, speed: 0.85,
+      weapons: [bombas(20, 190), rot(14, 8)] },
+    { id: "bombardero_linea_guardian", name: "Guardián", emphasis: "Autodefensa", changes: "24 cañones rotativos y 10 láseres de pulso; 18 bahías",
+      weapons: [bombas(18), rot(24, 8), pulso(10, 14)] },
+    { id: "bombardero_linea_saeta", name: "Saeta", emphasis: "Rápido", changes: "Velocidad +30 %, casco −10 %; 18 bahías y poca antiaérea", speed: 1.3, hull: 0.9,
+      weapons: [bombas(18, 195), rot(12, 8)] },
   ],
 };
 
 for (const [baseId, specs] of Object.entries(VARIANTS)) {
   const base = SHIP_CLASSES[baseId]!;
   for (const v of specs) SHIP_CLASSES[v.id] = makeVariant(base, v);
+}
+
+/**
+ * Blindaje por clase (mm equivalentes). Los cazas casi no llevan; una fragata
+ * aguanta cañones S; los cruceros pesados y las naves de línea solo temen a
+ * las armas M grandes, las L, los torpedos y el riel.
+ */
+export const ARMOR: Record<string, number> = {
+  caza_ligero: 2, interceptor: 2, caza_bombardero: 4,
+  fragata: 10, fragata_escolta: 12, destructor: 28, crucero: 42, crucero_pesado: 60, crucero_batalla: 70, acorazado: 90, bombardero_linea: 75,
+  dreadnought: 130, portanaves: 100, titan: 160,
+  mercante_armado: 40, nodriza_flota: 80, nodriza_reparacion: 50, transporte_blindado: 45, minero_pesado: 50, nodriza_minera: 80,
+  // Defensas fijas: las ligeras van casi al descubierto; las pesadas, en casamatas.
+  centinela: 10, enjambre: 8, avispa: 10, lanza: 10, granizo: 10, abrojo: 4,
+  bastion: 35, tormenta_acero: 35, aurora: 30, ballesta: 45, halcon: 35, relampago: 35,
+  martillo: 70, alabarda: 65, tridente: 85, condor: 70, leviatan: 90, tempestad: 75, fragua: 85, volcan: 110,
+  kraken: 130, supernova: 150, egida: 60, baluarte: 100,
+};
+/** Blindaje por clase de casco para las que no están en la tabla (las civiles, algo menos). */
+const ARMOR_BY_CLASS: Record<HullClass, number> = { S: 10, M: 28, L: 55, XL: 90 };
+
+/** Blindaje de una clase: el suyo, el de la tabla, el de su base (variantes, según su casco) o el de su tamaño. */
+export function armorOf(c: ShipClass): number {
+  if (c.armor !== undefined) return c.armor;
+  const own = ARMOR[c.id];
+  if (own !== undefined) return own;
+  if (c.variantOf) {
+    const base = SHIP_CLASSES[c.variantOf];
+    if (base) return Math.round(armorOf(base) * Math.sqrt(c.hull / base.hull));
+  }
+  if (c.tags.includes("caza")) return 2;
+  const k = c.combatant && !c.civil ? 1 : 0.7;
+  return Math.round(ARMOR_BY_CLASS[hullClassOf(c)] * k);
 }
 
 export const totalCost = (c: ShipClass) => c.cost.ferrita + c.cost.silicio + c.cost.helio3;

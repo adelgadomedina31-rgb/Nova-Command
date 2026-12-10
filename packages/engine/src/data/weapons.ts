@@ -173,3 +173,46 @@ export function rangeOf(w: Weapon): WeaponRange {
 
 /** Alcances que disparan en cada paso de la aproximación (después, todos). */
 export const APPROACH_STEPS: WeaponRange[][] = [["largo"], ["largo", "medio"]];
+
+// ───────────── Penetración de blindaje ─────────────
+
+/** Penetración por familia y tamaño cuando el nombre no dice el calibre (mm equivalentes). */
+export const PEN_TABLE: Record<WeaponFamily, Record<WeaponSize, number>> = {
+  proyectil: { S: 12, M: 45, L: 120 },
+  rotativo: { S: 8, M: 16, L: 30 },
+  riel: { S: 35, M: 75, L: 140 },
+  laser: { S: 14, M: 40, L: 85 },
+  plasma: { S: 30, M: 70, L: 125 },
+  ionico: { S: 10, M: 30, L: 60 },
+  misil: { S: 20, M: 50, L: 95 },
+  torpedo: { S: 60, M: 85, L: 140 },
+  bomba: { S: 60, M: 90, L: 130 },
+  mina: { S: 40, M: 40, L: 40 },
+};
+
+/**
+ * Penetración de blindaje de un arma: la de su ficha; si no, la de su calibre
+ * (un cañón de 20 mm perfora 8, uno de 120 mm 48, uno de 400 mm 160) o la de
+ * su familia y tamaño. Las piezas "pesadas" o "capitales" perforan más.
+ */
+export function penOf(w: Weapon): number {
+  if (w.pen !== undefined) return w.pen;
+  const n = w.name.toLowerCase();
+  const mm = /(\d+)\s*mm/.exec(n);
+  if (mm) return Math.round(Number(mm[1]) * 0.4);
+  let p = PEN_TABLE[familyOf(w)][sizeOf(w)];
+  if (/capital|lanza de plasma/.test(n)) p *= 1.45;
+  else if (/pesad/.test(n) && sizeOf(w) !== "L") p *= 1.25;
+  return Math.round(p);
+}
+
+/**
+ * Parte del daño que llega al casco según penetración y blindaje: entero si
+ * perfora; si no, cae con el cuadrado de la proporción (un 20 mm contra un
+ * crucero pesado hace un 5 %: rebota casi todo).
+ */
+export const ARMOR_RULES = { exponent: 1.5, floor: 0.03 };
+export function armorFactor(pen: number, armor: number): number {
+  if (armor <= 0 || pen >= armor) return 1;
+  return Math.max(ARMOR_RULES.floor, Math.pow(pen / armor, ARMOR_RULES.exponent));
+}

@@ -65,6 +65,8 @@ export interface SideInput {
     shield?: number;
     hull?: number;
     vsDefense?: number;
+    /** Blindaje extra (fracción): materiales compuestos y aleaciones avanzadas. */
+    armor?: number;
     /** Escudo extra según el tipo de escudo de la unidad (Escudos reactivos, disipadores, iónicos). */
     shieldByType?: Partial<Record<ShieldType, number>>;
     /** Escudo extra de las defensas fijas (Escudos planetarios). */

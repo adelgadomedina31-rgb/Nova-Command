@@ -266,7 +266,9 @@ describe("naves, variantes y defensas", () => {
   it("el bombardero de línea destroza defensas pero apenas daña naves", () => {
     const bombs = SHIP_CLASSES.bombardero_linea!.weapons[0]!;
     expect(vsMultiplier(bombs, SHIP_CLASSES.bastion!)).toBe(1);
-    expect(vsMultiplier(bombs, SHIP_CLASSES.crucero!)).toBe(0.25);
+    // Las bombas solo caen sobre defensas: a las naves no les tiran.
+    expect(bombs.onlyTags).toEqual(["defensa"]);
+    expect(bombs.shots).toBeGreaterThanOrEqual(18);
   });
 
   it("el destructor sale del astillero pequeño 5; el escudo planetario, uno por planeta", () => {
