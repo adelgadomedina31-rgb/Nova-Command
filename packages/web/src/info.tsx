@@ -6,7 +6,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import {
   BUILDINGS, FACILITY_NAMES, FAMILIES, HOLD_NAMES, ITEM_VOLUME, PRODUCTION_BY_ID, RANGE_NAMES, SHIELD_TYPES, SHIP_CLASSES, SIZES, SUPPLY, TARGET_NAMES, TECHS,
-  FUEL_RATE, FUEL_TANK_KM, buildCost, hangarOf, buildTimeMs, buildingRequirements, hullClassOf, productionRequirements, researchCost, researchTimeMs, shipHolds, shipSpeed,
+  FUEL_RATE, FUEL_TANK_KM, buildCost, hangarOf, unitGoods, researchGoods, buildTimeMs, buildingRequirements, hullClassOf, productionRequirements, researchCost, researchTimeMs, shipHolds, shipSpeed,
   techRequirements, unitCost, unitProfile, unitTimeMs,
   type BuildingId, type DamageType, type GameState, type Planet, type TargetCol, type TechId,
 } from "@nova/engine";
@@ -244,7 +244,7 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
       {d && (
         <>
           <h3 className="info-h">Fabricación y requisitos</h3>
-          <CostLine cost={unitCost(id, 1)} have={planet.resources} />
+          <CostLine cost={unitCost(id, 1)} have={planet.resources} goods={unitGoods(id)} haveGoods={planet.goods} />
           <div className="small muted">⏱ {duration(unitTimeMs(id, facLvl, game.speed, 1))} cada una en {FACILITY_NAMES[d.facility]} {facLvl}</div>
           <Reqs reqs={productionRequirements(planet, id, game.research)} />
         </>
@@ -311,7 +311,7 @@ function TechInfo({ id, game, planet }: { id: TechId; game: GameState; planet: P
             {[lvl + 1, lvl + 2, lvl + 3, lvl + 4].map((n) => (
               <tr key={n}>
                 <td className="mono">{n}</td>
-                <td><CostLine cost={researchCost(id, n)} have={planet.resources} /></td>
+                <td><CostLine cost={researchCost(id, n)} have={planet.resources} goods={researchGoods(id, n)} haveGoods={planet.goods} /></td>
                 <td className="small mono">{duration(researchTimeMs(id, n, planet.buildings.laboratorio, game.speed, 1))}</td>
               </tr>
             ))}

@@ -17,8 +17,9 @@ import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./o
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
 import { refillDepot } from "./army";
 import { MOON_SIZE_NAMES } from "../data/universe";
-import { BATTERY, GOODS_STORE, HELIX, STORED_GOODS, rareYieldOf, type GoodId } from "../data/goods";
-import { addStock, creditRates, industryStep, upkeepPenalty } from "./industry";
+import { BATTERY, GOODS_STORE, HELIX, STORED_GOODS, rareYieldOf, type GoodId, type Goods } from "../data/goods";
+import { addStock, creditRates, goodsShort, industryStep, refundGoods, upkeepPenalty } from "./industry";
+import { researchGoodsCost } from "../data/materials";
 import { marketNextEvent, processMarketAt } from "./market";
 import { processWorldAt, worldNextEvent } from "./world";
 import { applyDeals } from "./diplomacy";
@@ -54,6 +55,9 @@ export function researchCost(tech: TechId, level: number): Resources {
   const d = TECHS[tech];
   return scaled(d.baseCost, d.costGrowth, level);
 }
+
+/** Materiales (placas, componentes, imanes) que pide la investigación avanzada. */
+export const researchGoods = (tech: TechId, level: number): Goods => researchGoodsCost(tech, level, researchCost(tech, level));
 
 /**
  * Tiempo de construcción en ms, con la fórmula de OGame:
@@ -766,7 +770,7 @@ export function canResearch(state: GameState, planetId: string, tech: TechId, op
   if (lock) return { ok: false, reason: lock };
   const level = nextResearchLevel(state, tech);
   const cost = researchCost(tech, level);
-  const missing = opts.wait ? null : missingResources(getPlanet(state, planetId), cost);
+  const missing = opts.wait ? null : missingResources(getPlanet(state, planetId), cost) ?? goodsShort(getPlanet(state, planetId), researchGoods(tech, level));
   if (missing) return { ok: false, reason: missing };
   return { ok: true, cost, level };
 }
@@ -799,6 +803,7 @@ export function cancelResearch(state: GameState, index: number, nowMs: number): 
   if (!item) return false;
   const p = getPlanet(state, item.planetId);
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
+  refundGoods(p, item);
   renumberResearch(state);
   allocateAll(state, state.now);
   return true;

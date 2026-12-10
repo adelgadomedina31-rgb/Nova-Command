@@ -33,3 +33,6 @@ export * from "./data/worldgen";
 export * from "./game/world";
 export * from "./data/diplomacy";
 export * from "./game/diplomacy";
+export * from "./data/materials";
+export * from "./data/asteroids";
+export * from "./game/asteroids";

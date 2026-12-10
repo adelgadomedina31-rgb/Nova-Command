@@ -5,7 +5,7 @@
  */
 import { useState } from "react";
 import {
-  hangarOf, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
+  hangarOf, unitGoods, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
   BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
@@ -191,7 +191,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
         <ReqList reqs={productionRequirements(planet, id, game.research)} />
       ) : (
         <>
-          <CostLine cost={unitCost(id, n)} have={planet.resources} />
+          <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={planet.goods} />
           <div className="small muted">⏱ {duration(time)} cada una{n > 1 ? ` · ${duration(time * n)} en total` : ""}</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Cantidad" />
@@ -448,7 +448,7 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
         <ReqList reqs={productionRequirements(planet, id, game.research)} />
       ) : (
         <>
-          <CostLine cost={unitCost(id, n)} have={planet.resources} />
+          <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={planet.goods} />
           <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT}</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Lotes" />

@@ -11,10 +11,12 @@ import { emptySupplies, type Supplies } from "../data/weapons";
 import type { Formation } from "../data/formations";
 import type { ScanAdvice } from "./intel";
 import type { WorldState } from "../data/world";
+import type { OreId } from "../data/asteroids";
+import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 16;
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -50,6 +52,8 @@ export interface ResearchItem {
   targetLevel: number;
   /** Planeta cuyo laboratorio investiga (y que pagó). */
   planetId: string;
+  /** Materiales pagados al empezar (placas, componentes, imanes). */
+  paidGoods?: Goods;
   paid: Resources;
   startedAt: number | null;
   finishAt: number | null;
@@ -67,6 +71,8 @@ export interface ProductionItem {
   hulls?: number[];
   /** Lo pagado hasta ahora (cada unidad se paga al empezar a fabricarla). */
   paid: Resources;
+  /** Materiales pagados hasta ahora (placas, componentes, imanes). */
+  paidGoods?: Goods;
   /** Unidades ya pagadas (done ≤ funded ≤ count). */
   funded?: number;
   prio?: number;
@@ -300,12 +306,16 @@ export interface MiningState {
   fullAt: number;
   /** Raros que salen con la mena (parte de la mena total por bien), si hay mineros de profundidad. */
   rare?: Goods;
+  /** Minería en un cúmulo: generación, orden de prioridad (índices de asteroide), escaneo y parte de mineros de profundidad. */
+  cluster?: { gen: number; order: number[]; scanUntil: number; deep: number };
 }
 export type MissionTarget =
   | { type: "nido"; nestId: string }
   | { type: "orbita"; planetId: string }
   | { type: "sistema"; coords: Coords }
   | { type: "cuerpo"; coords: Coords; body: string }
+  /** Un cúmulo de asteroides de un sistema (hueco 0-2). */
+  | { type: "cumulo"; coords: Coords; slot: number }
   | { type: "estacion"; stationId: string }
   /** Un suceso del universo vivo: el punto de encuentro y, en una batalla, el bando al que ayudas. */
   | { type: "suceso"; eventId: number; coords: Coords; side?: "a" | "b" }
@@ -445,6 +455,8 @@ export interface BattleReport {
   fleetNames?: string[];
   /** Exploración: sistema que vio la sonda. */
   system?: { galaxy: number; system: number };
+  /** Prospección o minería en un cúmulo: qué había al escanearlo (o al irse). */
+  cluster?: { coords: Coords; slot: number; name: string; asteroids: { label: string; ore: OreId; amount: number; left: number }[] };
   /** Colonización o terraformación: cuerpo afectado. */
   body?: { coords: Coords; body: string; name: string; habitability?: number };
   /** Texto del resultado (fundación fallida, terraformación terminada…). */
@@ -613,6 +625,8 @@ export interface GameState {
   log: GameEvent[];
   /** Sistemas explorados por una sonda ("galaxia:sistema"): se ve su habitabilidad y sus recursos. */
   explored: string[];
+  /** Cúmulos de asteroides con algo que recordar ("galaxia:sistema:hueco"). */
+  asteroids?: Record<string, ClusterRecord>;
   /** Habitabilidad actual de los cuerpos terraformados ("galaxia:sistema:cuerpo"). */
   terraform: Record<string, number>;
   /** Oficiales del imperio (fase 4). */

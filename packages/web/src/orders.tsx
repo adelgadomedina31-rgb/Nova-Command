@@ -6,7 +6,7 @@
 import {
   BUILDINGS, FACILITY_NAMES, TECHS, academyLabel, advance, buildTimeMs, cancelAcademy, cancelBuild, cancelProduction, cancelResearch,
   buildCost, energyBalance, fundedUnits, maxAffordable, moveOrder, orderNeed, planetOrders, productionMinCount, researchTimeMs, setProductionCount, shortageOf, unitTimeMs,
-  type GameState, type Order, type Planet,
+  type GameState, type GoodId, type Goods, type Order, type Planet,
 } from "@nova/engine";
 import { useEffect } from "react";
 import { QueuePanel, type QueueEntry, type QueueStatus } from "./common";
@@ -24,18 +24,23 @@ function entryOf(game: GameState, planet: Planet, o: Order, i: number, n: number
   const need = orderNeed(o);
   const short = o.running ? null : shortageOf(game, planet, need.cost);
   const creditsShort = !o.running && game.credits < need.credits ? Math.ceil(need.credits - game.credits) : undefined;
+  let goodsShort: Goods | undefined;
+  if (!o.running) for (const [g, x] of Object.entries(need.goods ?? {}) as [GoodId, number][]) {
+    const have = Math.floor(planet.goods?.[g] ?? 0);
+    if (x > have) (goodsShort ??= {})[g] = x - have;
+  }
   const startable = o.head && !o.running;
   const paused = o.item.progress;
   const status: QueueStatus = o.running
     ? "run"
-    : startable && (short || creditsShort)
+    : startable && (short || creditsShort || goodsShort)
       ? "wait"
       : paused
         ? "pause"
         : startable
           ? "turn"
           : "next";
-  const base = { canUp: i > 0, canDown: i < n - 1, shortage: short, creditsShort, status, paused };
+  const base = { canUp: i > 0, canDown: i < n - 1, shortage: short, creditsShort, goodsShort, status, paused };
   const ratio = energyBalance(planet, game.research).ratio;
   if (o.q === "obra") {
     const q = o.item;

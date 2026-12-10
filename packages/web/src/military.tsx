@@ -1,6 +1,7 @@
+import { OreIcon, PriorityEditor } from "./asteroids-ui";
 import { useEffect, useState } from "react";
 import {
-  AMMO_TYPES, COMBAT, FACILITY_NAMES, MISSION_NAMES, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
+  AMMO_TYPES, COMBAT, FACILITY_NAMES, MISSION_NAMES, missionName, liveClusterAt, defaultOrder, ORE_INFO, PIRATE_TIERS, SHIP_CLASSES, TERRAINS, ammoChoices, canHostFleet,
   deleteReport, deleteReports, distance, enqueueRepair, fleetLimits, fleetPositions, incomingRaids, isWarship, isFreighter, carriesCargo, minedSoFar, missionAllows,
   officerBusy, officerExp, officerTitle, planMission, recallMission, repairFacility, repairQuote, sendMission, targetName,
   type BattleReport, type Doctrine, type FleetOrders, type GameState, type MiningStance, type MissionKind,
@@ -185,7 +186,8 @@ const NO_SHIPS: Record<MissionKind, string> = {
 };
 
 /** Cuántas naves de cada tipo se proponen al abrir el compositor. */
-function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number): number {
+function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number, cluster = false): number {
+  if (kind === "exploracion" && cluster) return id === "sonda_minera" ? Math.min(1, max) : 0;
   // Los cargueros y la logística pueden ir en cualquier misión, pero no se proponen solos (salvo en transporte y comercio).
   if (kind === "ataque" || kind === "escolta") return id === "caza_ligero" ? Math.min(max, squadronSeats) : 0;
   if (kind === "espionaje") return id === "sonda" ? max : 0;
@@ -351,7 +353,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const newDraft = (i: number, from?: Record<string, number>): Draft => {
     const lim = fleetLimits(planet);
     const sel: Record<string, string> = {};
-    for (const id of ids) sel[id] = String(from ? Math.min(from[id] ?? 0, available[id]!) : initialPick(plan.kind, id, available[id]!, lim.squadron * lim.military));
+    for (const id of ids) sel[id] = String(from ? Math.min(from[id] ?? 0, available[id]!) : initialPick(plan.kind, id, available[id]!, lim.squadron * lim.military, plan.target.type === "cumulo"));
     return {
       key: i, name: multi ? `${i + 1}ª Flota` : "", flagship: "", sel,
       officerId: fights && i === 0 ? freeOfficers[0]?.id ?? null : null,
@@ -477,10 +479,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
 
   return (
     <div className="modal-scrim" onClick={props.onClose}>
-    <section className="modal composer wide" role="dialog" aria-modal="true" aria-label={MISSION_NAMES[plan.kind]} onClick={(e) => e.stopPropagation()}>
+    <section className="modal composer wide" role="dialog" aria-modal="true" aria-label={missionName(plan.kind, plan.target)} onClick={(e) => e.stopPropagation()}>
       <div className="card-head composer-head">
         <div>
-          <div className="lbl">{MISSION_NAMES[plan.kind]}{drafts.length > 1 ? ` · ${drafts.length} flotas` : ""}</div>
+          <div className="lbl">{missionName(plan.kind, plan.target)}{drafts.length > 1 ? ` · ${drafts.length} flotas` : ""}</div>
           <h2 className="reph">{targetName(game, plan.target)}</h2>
         </div>
         <button className="btn ghost small" onClick={props.onClose}>Cerrar</button>
@@ -785,6 +787,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                   mineras es muy alta.
                 </div>
               )}
+              {plan.target.type === "cumulo" && <ClusterOrder game={game} target={plan.target} order={shared.miningOrder} setOrder={(o) => setShared({ ...shared, miningOrder: o })} perHour={v?.mining?.perHour} />}
               {v?.mining && (
                 <div className="small">
                   Extrae {num(v.mining.perHour)}/h · bodega de mena {num(v.mining.hold)} · llena en {duration(v.mining.fillMs)} · región de{" "}
@@ -1289,6 +1292,18 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
         </>
       )}
       {r.collected && <div className="small">Recogido: <Amts res={r.collected} /></div>}
+      {r.cluster && (
+        <div className="cluster-report">
+          <div className="lbl mt">{r.cluster.name} · asteroides</div>
+          <div className="cr-grid">
+            {r.cluster.asteroids.map((a) => (
+              <span key={a.label} className={`cr-ast ${a.left <= 0 ? "gone" : ""}`}>
+                <OreIcon ore={a.ore} size={16} /> <b>{a.label}</b> {ORE_INFO[a.ore].name} <span className="mono">{a.left <= 0 ? "agotado" : num(a.left)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
       {r.system && <div className="small">Sistema [{r.system.galaxy}:{r.system.system}] explorado: ya puedes ver sus planetas en Galaxia.</div>}
       {r.body && (
         <div className="small">
@@ -1448,6 +1463,27 @@ function SiegeSummary({ report: r }: { report: BattleReport }) {
         </div>
       )}
       {s.notes?.map((n) => <div key={n} className="small effect">{n}</div>)}
+    </div>
+  );
+}
+
+/** Orden de minado al enviar la flota a un cúmulo (si está escaneado). */
+function ClusterOrder({ game, target, order, setOrder, perHour }: {
+  game: GameState; target: { coords: { galaxy: number; system: number }; slot: number }; order?: number[]; setOrder: (o: number[]) => void; perHour?: number;
+}) {
+  const v = liveClusterAt(game, target.coords, target.slot);
+  if (!v.scanned) {
+    return (
+      <div className="note-hint small">
+        Cúmulo sin escanear: al llegar, la flota tarda un rato en escanearlo y después mina lo más valioso primero. Prospéctalo antes con una sonda minera
+        para elegir el orden. Podrás cambiarlo desde la ficha de la flota mientras extrae.
+      </div>
+    );
+  }
+  return (
+    <div className="cmp-sec">
+      <div className="lbl">Orden de minado</div>
+      <PriorityEditor asteroids={v.asteroids} order={order ?? defaultOrder(v)} setOrder={setOrder} perHour={perHour} />
     </div>
   );
 }

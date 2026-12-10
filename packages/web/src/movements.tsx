@@ -163,7 +163,7 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
       {missions.map((m) => {
         const at = m.phase === "ida" ? m.arriveAt : m.phase === "vuelta" ? m.returnAt : m.mining ? m.mining.fullAt : m.tickAt ?? game.now;
         const n = Object.values(m.ships).reduce((a, x) => a + x, 0) + m.damaged.length;
-        const mined = m.kind === "mineria" && m.phase === "orbita" ? minedSoFar(m, game.now) : 0;
+        const mined = m.kind === "mineria" && m.phase === "orbita" ? minedSoFar(m, game.now, game) : 0;
         const rep = m.phase === "vuelta" ? arrivalReport(game, m) : undefined;
         const fresh = rep && game.now - (m.legStart ?? m.arriveAt) < AFTERGLOW;
         const arriving = m.phase === "ida" && (m.kind === "ataque" || m.kind === "comercio") && m.arriveAt - game.now < 20_000;

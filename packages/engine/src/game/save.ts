@@ -315,7 +315,23 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const world = createWorld(raw.seed as number, home, raw.now as number, (raw.speed as number) ?? UNIVERSE_SPEED);
     return { ...raw, schemaVersion: 15, nests, world };
   },
+  // v15 → v16 (minería por cúmulos y materiales): las naves grandes, la munición
+  // especial y la investigación avanzada piden placas de titanio, componentes e
+  // imanes. El planeta principal recibe una reserva para no quedarse parado
+  // mientras monta la cadena (sonda minera → cúmulo → refinería).
+  15: (raw) => {
+    const planets = (raw.planets as Raw[]).map((p, i) => {
+      if (i !== 0) return p;
+      const goods = { ...((p.goods as Record<string, number>) ?? {}) };
+      for (const [g, n] of Object.entries(MATERIALS_GRANT)) goods[g] = (goods[g] ?? 0) + n;
+      return { ...p, goods };
+    });
+    return { ...raw, schemaVersion: 16, planets };
+  },
 };
+
+/** Reserva de materiales que reciben las partidas de antes de la v16. */
+export const MATERIALS_GRANT: Record<string, number> = { placas_titanio: 300, componentes: 200, imanes: 60, cobre: 500, titanita: 400, neodimio: 80 };
 
 export function serialize(state: GameState): string {
   return JSON.stringify(state);

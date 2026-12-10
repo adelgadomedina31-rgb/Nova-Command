@@ -3,7 +3,7 @@ import {
   BASIC_AMMO, SCHEMA_VERSION, basicRefillPerHour, storeBasicAmmo, depotCapacity, depotRefillPerHour, rearmFleet, fleetSupplyCapacity, SHIP_CLASSES, advance, basicStockCapacity, buildingRequirements, canBuild, createGame, deleteReport, deleteReports,
   deserialize, enqueueRepair, fleetAmmoCapacity, fleetPositions, fuelCost, legOf, maxLevelOn, miningCapacity, planMission, playerBonus,
   productionRequirements, recallMission, sendMission, serialize, shieldBonusFor, systemAt, techRequirements, travelDistance,
-  type GameState, type Mission,
+  ORE_INFO, clusterAt, clusterKey, markScanned, type GameState, type Mission,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -24,7 +24,13 @@ function ready(seed = 1): GameState {
 }
 
 const asteroid = (g: GameState) => systemAt(g, g.planets[0]!.coords).bodies.find((b) => b.kind === "asteroide")!;
-const mineTarget = (g: GameState) => ({ type: "cuerpo" as const, coords: { ...g.planets[0]!.coords, position: asteroid(g).position }, body: asteroid(g).id });
+/** El primer cúmulo del sistema natal, ya escaneado (sin espera al llegar). */
+const mineTarget = (g: GameState) => {
+  markScanned(g, clusterKey(g.planets[0]!.coords, 0), g.now);
+  return { type: "cumulo" as const, coords: { ...g.planets[0]!.coords }, slot: 0 };
+};
+/** Orden con solo mena blanda (sin dureza), para que los tiempos se lean fácil. */
+const soft = (g: GameState) => clusterAt(g, g.planets[0]!.coords, 0).asteroids.filter((a) => ORE_INFO[a.ore].hardness === 1).map((a) => a.index);
 
 describe("requisitos completos", () => {
   it("un edificio bloqueado lista todos sus requisitos, cumplidos o no", () => {
@@ -103,7 +109,7 @@ describe("minería espacial", () => {
     const solo = miningCapacity(g, { nave_minera: 1 });
     expect(solo).toEqual({ perHour: 1500, hold: 5000 });
     expect(miningCapacity(g, { nave_minera: 1, carguero_ligero: 1 }).hold).toBe(10_000);
-    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 1, carguero_ligero: 1 }, T0, { stance: "huir" });
+    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 1, carguero_ligero: 1 }, T0, { stance: "huir", miningOrder: soft(g) });
     if (!sent.ok) throw new Error(sent.reason);
     const m = sent.value;
     advance(g, m.arriveAt + 1);
@@ -123,7 +129,7 @@ describe("minería espacial", () => {
     const g = ready();
     const p = g.planets[0]!;
     p.ships.nave_minera = 2;
-    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 2 }, T0, { stance: "huir" });
+    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 2 }, T0, { stance: "huir", miningOrder: soft(g) });
     if (!sent.ok) throw new Error(sent.reason);
     const m = sent.value;
     advance(g, m.arriveAt + 1);
@@ -160,7 +166,7 @@ describe("minería espacial", () => {
   it("recogerla a mitad guarda lo extraído", () => {
     const g = ready();
     g.planets[0]!.ships.nave_minera = 1;
-    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 1 }, T0);
+    const sent = sendMission(g, "p1", "mineria", mineTarget(g), { nave_minera: 1 }, T0, { miningOrder: soft(g) });
     if (!sent.ok) throw new Error(sent.reason);
     const m = sent.value;
     advance(g, m.arriveAt + 1);
