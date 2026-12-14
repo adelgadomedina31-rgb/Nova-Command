@@ -4,6 +4,7 @@
  * La escena no decide nada del juego: qué ves, de quién es cada cosa y
  * dónde va cada flota sale de aquí, y esto sale del motor.
  */
+import type { MapRef } from "./objects";
 import {
   GALAXIES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
   regionOf, targetCoords, visibleRaids, worldById,
@@ -22,7 +23,9 @@ export interface Flight {
   to: number;
   /** 0..1: cuánto lleva recorrido. */
   progress: number;
-  kind: "propia" | "incursion" | "aliada" | "enemiga" | "neutral";
+  kind: "propia" | "jugador" | "incursion" | "aliada" | "enemiga" | "neutral";
+  /** Qué es, para abrir su ficha al tocarlo. */
+  ref: MapRef;
 }
 
 export type FilterId = "sin_explorar" | "asteroides" | "piratas" | "colonias";
@@ -106,11 +109,13 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
       continue;
     }
     const leg = Math.max(1, m.arriveAt - m.departAt);
+    const kind = !m.owner || m.owner === game.player.id ? "propia" : "jugador";
+    const ref: MapRef = { type: "mision", id: m.id };
     if (m.phase === "ida") {
-      push({ key: `m${m.id}`, from: home.coords.system, to: dest.system, progress: clamp01((now - m.departAt) / leg), kind: "propia" }, home.coords.galaxy, dest.galaxy);
+      push({ key: `m${m.id}`, from: home.coords.system, to: dest.system, progress: clamp01((now - m.departAt) / leg), kind, ref }, home.coords.galaxy, dest.galaxy);
     } else {
       const start = m.returnAt - leg;
-      push({ key: `m${m.id}`, from: dest.system, to: home.coords.system, progress: clamp01((now - start) / leg), kind: "propia" }, dest.galaxy, home.coords.galaxy);
+      push({ key: `m${m.id}`, from: dest.system, to: home.coords.system, progress: clamp01((now - start) / leg), kind, ref }, dest.galaxy, home.coords.galaxy);
     }
   }
 
@@ -123,14 +128,14 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     } catch {
       continue;
     }
-    push({ key: `r${r.id}`, from: src.system, to: dst.system, progress: clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt)), kind: "incursion" }, src.galaxy, dst.galaxy);
+    push({ key: `r${r.id}`, from: src.system, to: dst.system, progress: clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt)), kind: "incursion", ref: { type: "incursion", id: r.id } }, src.galaxy, dst.galaxy);
   }
 
   for (const e of game.world?.events ?? []) {
     if (e.done || !e.from || e.departAt == null || e.arriveAt == null || e.departAt > now) continue;
     const side = WORLD_EVENTS[e.kind].side;
     const kind = side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral";
-    push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind }, e.from.galaxy, e.coords.galaxy);
+    push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id } }, e.from.galaxy, e.coords.galaxy);
   }
   return out;
 }

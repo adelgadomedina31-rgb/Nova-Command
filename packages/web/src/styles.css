@@ -1975,11 +1975,27 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .g3-stats { position: absolute; right: 10px; top: 10px; z-index: 10; padding: 6px 10px; border-radius: var(--radius); }
 
 .g3-labels { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
-.g3-label { position: absolute; left: 0; top: 0; visibility: hidden; font-size: 11px; white-space: nowrap; color: #b9c6e0; text-shadow: 0 1px 3px #000; will-change: transform; }
+.g3-label { position: absolute; left: 0; top: 0; visibility: hidden; display: flex; flex-direction: column; align-items: center; font-size: 10px; line-height: 1.15; white-space: nowrap; color: #b9c6e0; text-shadow: 0 1px 3px #000, 0 0 2px #000; will-change: transform, opacity; font-variant-numeric: tabular-nums; pointer-events: none; padding-bottom: 2px; }
+.g3-label .g3-name { padding: 0 3px; }
+.g3-label.unx { color: #8592ad; }
 .g3-label.own { color: #9be8b9; }
 .g3-label.home { color: var(--accent); font-weight: 700; }
-.g3-label.sel { color: #fff; font-weight: 700; padding: 1px 6px; border: 1px solid #ff9a3c99; background: #0b1222cc; border-radius: 3px; }
-.g3-label .mono { color: var(--muted); }
+.g3-label.sel .g3-name { color: #fff; font-weight: 700; padding: 1px 6px; border: 1px solid #ff9a3c99; background: #0b1222cc; border-radius: 3px; font-size: 11px; }
+.g3-label .mono { color: var(--muted); font-size: 9px; }
+.g3-sub { font-size: 9px; color: #8fa3c4; letter-spacing: 0.02em; transition: opacity 0.2s; opacity: 0; }
+.g3-cl { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: auto; background: #0b122299; border: 1px solid #4ea1ff44; color: #9cc3ff; font: inherit; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.g3-cl:hover { border-color: var(--accent); color: #fff; }
+.g3-cl-sel { max-width: 190px; }
+.g3-card { position: absolute; z-index: 13; top: calc(var(--hud-h, 110px) + 18px); left: 50%; transform: translateX(-50%); width: min(380px, calc(100% - 20px)); padding: 10px 12px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; border-left: 3px solid var(--line2); animation: g3-in 0.18s ease-out; }
+.galaxy-stage:has(.g3-drawer) .g3-card { left: calc((100% - min(400px, 42%)) / 2); }
+.g3-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.g3-card-head .icon-btn { width: 28px; height: 28px; flex: none; }
+.g3-card.t-own { border-left-color: var(--accent); }
+.g3-card.t-player { border-left-color: #b07cff; }
+.g3-card.t-bad { border-left-color: #ff5a5a; }
+.g3-card.t-warn, .g3-card.t-gold { border-left-color: #ffb347; }
+.g3-card.t-good { border-left-color: #4fd18b; }
+.g3-card.t-info { border-left-color: #8fb3d9; }
 
 .g3-drawer { position: absolute; z-index: 12; top: 10px; right: 10px; bottom: 10px; width: min(400px, 42%); overflow: auto; border-radius: var(--radius); padding: 12px; animation: g3-in 0.22s ease-out; }
 .g3-sys { display: flex; flex-direction: column; gap: 10px; }
@@ -2011,6 +2027,9 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .g3-legend { bottom: 6px; left: 76px; font-size: 11px; gap: 2px 8px; max-width: calc(100% - 130px); }
   .g3-zoom { right: 6px; bottom: 6px; }
   /* En móvil el panel del sistema es un cajón que sube desde abajo. */
+  .g3-card, .galaxy-stage:has(.g3-drawer) .g3-card { top: calc(var(--hud-h, 110px) + 12px); left: 50%; }
+  .g3-cl-sel { max-width: none; flex: 1 1 100%; order: 5; }
+  .g3-cl { font-size: 9px; letter-spacing: 0.08em; padding: 1px 6px; }
   .g3-drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-radius: 12px 12px 0 0; padding-top: 18px; animation-name: g3-up; }
   .g3-drawer::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line2); }
   .galaxy-stage:has(.g3-drawer) .g3-zoom { right: 6px; bottom: calc(52% + 10px); }

@@ -1,0 +1,101 @@
+/**
+ * Lo que vive en el mapa, sistema a sistema: tus flotas atracadas y trabajando,
+ * nidos y señales piratas, mundos NPC y sucesos. Puro: sale del motor y respeta
+ * lo que tus Sensores e informes te dejan ver (un nido sin descubrir es solo
+ * una señal; una incursión sin detectar no aparece).
+ *
+ * Preparado para el multijugador: cada objeto lleva su bando. Lo de otro
+ * jugador (planetas y flotas cuyo dueño no eres tú) sale como «jugador», con
+ * su propio color, aunque hoy en la partida para uno no exista.
+ */
+import {
+  DIPLO_STATUS, WORLD_EVENTS, diploStatus, nestSignal, nestVisible, targetCoords,
+  type GameState, type StarSystem,
+} from "@nova/engine";
+
+export type Side = "propio" | "jugador" | "aliado" | "enemigo" | "pirata" | "neutral";
+export type MapObjectKind = "atracada" | "mineria" | "orbita" | "nido" | "senal" | "mundo" | "suceso";
+
+export type MapRef =
+  | { type: "planeta"; id: string }
+  | { type: "mision"; id: number }
+  | { type: "incursion"; id: number }
+  | { type: "nido"; id: string }
+  | { type: "senal"; id: string }
+  | { type: "mundo"; id: string }
+  | { type: "suceso"; id: number };
+
+export interface MapObject {
+  key: string;
+  galaxy: number;
+  system: number;
+  kind: MapObjectKind;
+  side: Side;
+  ref: MapRef;
+  label: string;
+  /** Naves (si se sabe). */
+  ships: number;
+}
+
+const count = (ships: Record<string, number> | undefined) => Object.values(ships ?? {}).reduce((a, n) => a + (n > 0 ? n : 0), 0);
+
+/** ¿Es tuyo? (en multijugador, lo de otro jugador es «jugador»). */
+export const sideOf = (game: GameState, owner: string | undefined): Side => (!owner || owner === game.player.id ? "propio" : "jugador");
+
+/** Objetos del mapa en esos sistemas. */
+export function regionObjects(game: GameState, systems: StarSystem[]): MapObject[] {
+  const gal = systems[0]?.galaxy ?? 0;
+  const inRegion = new Set(systems.map((s) => s.system));
+  const here = (c: { galaxy: number; system: number }) => c.galaxy === gal && inRegion.has(c.system);
+  const out: MapObject[] = [];
+
+  for (const p of game.planets) {
+    const n = count(p.ships);
+    if (n > 0 && here(p.coords)) {
+      out.push({ key: `p${p.id}`, galaxy: gal, system: p.coords.system, kind: "atracada", side: sideOf(game, p.owner), ref: { type: "planeta", id: p.id }, label: `Flota atracada en ${p.name}`, ships: n });
+    }
+  }
+  for (const m of game.missions) {
+    if (m.phase !== "orbita") continue;
+    let c;
+    try {
+      c = targetCoords(game, m.target);
+    } catch {
+      continue;
+    }
+    if (!here(c)) continue;
+    out.push({
+      key: `o${m.id}`, galaxy: gal, system: c.system, kind: m.kind === "mineria" ? "mineria" : "orbita", side: sideOf(game, m.owner),
+      ref: { type: "mision", id: m.id }, label: m.kind === "mineria" ? "Flota minera trabajando" : "Flota en órbita", ships: count(m.ships),
+    });
+  }
+  for (const n of game.nests) {
+    if (n.destroyedAt !== null || n.gone || !here(n.coords)) continue;
+    if (nestVisible(game, n)) out.push({ key: `n${n.id}`, galaxy: gal, system: n.coords.system, kind: "nido", side: "pirata", ref: { type: "nido", id: n.id }, label: n.name, ships: count(n.ships) });
+    else if (nestSignal(game, n)) out.push({ key: `s${n.id}`, galaxy: gal, system: n.coords.system, kind: "senal", side: "pirata", ref: { type: "senal", id: n.id }, label: "Señal pirata sin confirmar", ships: 0 });
+  }
+  const civs = game.world?.diplomacy?.civs ?? [];
+  for (const w of game.world?.worlds ?? []) {
+    if (!here(w.coords)) continue;
+    const civ = civs.find((c) => c.name === w.group);
+    const tone = civ ? DIPLO_STATUS[diploStatus(civ)].tone : "info";
+    out.push({ key: `w${w.id}`, galaxy: gal, system: w.coords.system, kind: "mundo", side: tone === "good" ? "aliado" : tone === "bad" ? "enemigo" : "neutral", ref: { type: "mundo", id: w.id }, label: w.name, ships: count(w.ships) });
+  }
+  for (const e of game.world?.events ?? []) {
+    if (e.done || e.kind === "senales" || !here(e.coords)) continue;
+    const side = WORLD_EVENTS[e.kind].side;
+    out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "enemigo" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(e.ships) });
+  }
+  return out;
+}
+
+/** Sistemas con peligro a la vista: nido, señal, suceso enemigo o una incursión que viene hacia ti. */
+export function dangerSystems(objects: MapObject[], raidTargets: Iterable<number>): Map<number, "rojo" | "ambar"> {
+  const out = new Map<number, "rojo" | "ambar">();
+  for (const s of raidTargets) out.set(s, "rojo");
+  for (const o of objects) {
+    if (o.kind === "nido" || (o.kind === "suceso" && o.side === "enemigo")) out.set(o.system, "rojo");
+    else if (o.kind === "senal" && !out.has(o.system)) out.set(o.system, "ambar");
+  }
+  return out;
+}

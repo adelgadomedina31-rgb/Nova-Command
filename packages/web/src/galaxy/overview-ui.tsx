@@ -20,6 +20,8 @@ export function SystemOverview(props: {
   game: GameState;
   galaxy: number;
   regionSystems: StarSystem[];
+  /** Nombre del alcance corto: «Esta región» o el cúmulo enfocado. */
+  scopeName?: string;
   from: Coords;
   selected: { galaxy: number; system: number } | null;
   open: boolean;
@@ -72,7 +74,7 @@ export function SystemOverview(props: {
         <>
           <div className="ov-controls">
             <div className="seg ov-scope" role="group" aria-label="Alcance">
-              <button className={scope === "region" ? "on" : ""} onClick={() => setScope("region")}>Esta región</button>
+              <button className={scope === "region" ? "on" : ""} onClick={() => setScope("region")}>{props.scopeName ?? "Esta región"}</button>
               <button className={scope === "galaxia" ? "on" : ""} onClick={() => setScope("galaxia")}>Galaxia {galaxy}</button>
             </div>
           </div>

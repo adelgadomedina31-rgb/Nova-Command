@@ -187,6 +187,20 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `galaxy/overview-ui.tsx`: tabla con pestañas (Todos, Sin explorar, Explorados, Colonizables, Asteroides, Piratas y sucesos, Míos), columnas que se ordenan, alcance región o galaxia entera y botón «Sonda» por fila. Tocar una fila vuela al sistema y abre su panel. En escritorio va a la izquierda; en móvil es una hoja inferior que se pliega. La preferencia abierta/plegada se guarda en `localStorage` (`nova-command/galaxia-lista`).
 - El mapa 3D gana el filtro «Sin explorar».
 
+## Mapa táctico: cúmulos estelares, estados y objetos (sin cambio de guardado)
+
+- Jerarquía: galaxia → región → **cúmulo estelar** (la «constelación» del motor, 10 sistemas) → sistema. `packages/web/src/galaxy/layout.ts` (puro) reparte la región solo para dibujarla: separa los discos de los cúmulos (`CLUSTER_MARGIN`) y deja una distancia mínima entre estrellas (`MIN_STAR_GAP`), también vista desde arriba. No cambia coordenadas, distancias ni tiempos de vuelo. `clusterLinks` une cada cúmulo con su árbol más corto.
+- Selector de cúmulo: el mapa muestra solo ese cúmulo, la cámara lo encuadra y la Vista general se filtra.
+- `galaxy/objects.ts` (puro): lo que vive en el mapa con su bando (`propio`, `jugador`, `aliado`, `enemigo`, `pirata`, `neutral`). Incluye flotas atracadas, mineras y en órbita, nidos, señales, mundos NPC y sucesos. Lo que no es del jugador local sale como `jugador`, preparado para el multijugador. `dangerSystems` marca peligro (nido, suceso enemigo o incursión detectada).
+- Estrella: núcleo del color espectral y halo aditivo, con tamaño aparente acotado según la distancia a la cámara. El Bloom es sutil (umbral 0,92, intensidad 0,42). Anillos de estado:
+  - Explorado: fino, con arco dorado si hay asteroides.
+  - Natal o colonia: doble cian o verde.
+  - Otro jugador: doble violeta.
+  - Peligro: segmentos rojo y ámbar que giran.
+- Iconos y puntos de vuelo se pueden tocar y abren `galaxy/mapcard.tsx`. «Detalle» abre `FleetModal`.
+- Nombres con nivel de detalle: siempre los de natal, colonias, el elegido y los sistemas con flotas o vuelos. Los demás salen al acercar la cámara, cerca del foco; muy cerca se añade el resumen «5p · 9l · ☄ · h69».
+- No hay sistemas binarios en el motor, así que no se dibujan.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.
