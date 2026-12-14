@@ -16,7 +16,15 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 16;
+export const SCHEMA_VERSION = 17;
+
+/**
+ * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
+ * multijugador: todo lo que pertenece a un imperio (asentamientos, misiones,
+ * rutas) guarda su dueño, y el universo (sistemas, nidos, mercados, sucesos)
+ * es compartido.
+ */
+export const PLAYER_ID = "j1";
 
 /**
  * Velocidad del universo. Como en OGame, hay una sola para todos y no se elige:
@@ -112,7 +120,7 @@ export interface PlanetGuard {
   ships: Record<string, number>;
   /** Munición con la que sale la flota defensora (% de lo que cabe): se completa desde el depósito al sonar la alarma. */
   ammoPct: number;
-  /** Helio-3 en los tanques (% de lo que cabe): se carga del planeta al sonar la alarma; lo que sobra vuelve. */
+  /** Hélix en los tanques (% de lo que cabe): se carga del planeta al sonar la alarma; lo que sobra vuelve. */
   fuelPct: number;
   doctrine: Doctrine;
   /** Orden para el resto de naves atracadas (también las civiles). */
@@ -125,6 +133,8 @@ export const defaultGuard = (): PlanetGuard => ({ mode: "flotas", groups: [], un
 
 export interface Planet {
   id: string;
+  /** Jugador dueño del asentamiento (multijugador). */
+  owner: string;
   name: string;
   coords: Coords;
   /** Qué es: planeta (natal o colonia), luna o puesto avanzado. */
@@ -334,6 +344,8 @@ export interface TradeOrders {
 
 export interface Mission {
   id: number;
+  /** Jugador dueño de la flota (multijugador). */
+  owner: string;
   kind: MissionKind;
   planetId: string;
   target: MissionTarget;
@@ -586,6 +598,8 @@ export interface Contract {
 /** Ruta automática de cargueros entre dos asentamientos propios. */
 export interface Route {
   id: number;
+  /** Jugador dueño de la ruta (multijugador). */
+  owner: string;
   from: string;
   to: string;
   ships: Record<string, number>;
@@ -607,7 +621,13 @@ export interface GameState {
   createdAt: number;
   /** Último instante (ms) hasta el que se ha calculado la partida. */
   now: number;
-  player: { name: string };
+  /** El jugador de esta partida: `id` es su dueño en planetas, misiones y rutas. */
+  player: { id: string; name: string };
+  /**
+   * Id del planeta natal (la capital). No es siempre `planets[0]`: el orden de
+   * la lista no debe decidir nada.
+   */
+  homeId: string;
   credits: number;
   research: Record<TechId, number>;
   /** Cola de investigación global (una investigación a la vez). */
@@ -652,6 +672,11 @@ export const MAX_REPORTS = 40;
 
 export const MAX_LOG = 200;
 
+/** El planeta natal (la capital del imperio), sin depender del orden de la lista. */
+export function homePlanet(state: GameState): Planet {
+  return state.planets.find((p) => p.id === state.homeId) ?? state.planets[0]!;
+}
+
 export function pushLog(state: GameState, e: GameEvent) {
   state.log.push(e);
   if (state.log.length > MAX_LOG) state.log.splice(0, state.log.length - MAX_LOG);
@@ -684,6 +709,7 @@ export function createGame(opts: NewGameOptions): GameState {
   buildings.central_termica = 1;
   const home: Planet = {
     id: "p1",
+    owner: PLAYER_ID,
     name: opts.planetName ?? "Planeta natal",
     coords: { galaxy: 1 + rng.int(9), system: 1 + rng.int(499), position: 4 + rng.int(9) },
     fields: HOME_FIELDS,
@@ -710,7 +736,8 @@ export function createGame(opts: NewGameOptions): GameState {
     speed: opts.speed ?? UNIVERSE_SPEED,
     createdAt: opts.nowMs,
     now: opts.nowMs,
-    player: { name: opts.playerName ?? "Comandante" },
+    player: { id: PLAYER_ID, name: opts.playerName ?? "Comandante" },
+    homeId: home.id,
     credits: START_CREDITS,
     research: emptyResearch(),
     researchQueue: [],
@@ -737,6 +764,7 @@ export function homeMoon(seed: number, home: Planet, nowMs: number): Planet {
   const b = sys.bodies.find((x) => x.kind === "luna" && x.parent === home.body);
   return {
     id: "l1",
+    owner: home.owner,
     name: `Luna de ${home.name}`,
     coords: { ...home.coords },
     kind: "luna",

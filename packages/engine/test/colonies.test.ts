@@ -59,9 +59,9 @@ describe("universo", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     const moon = g.planets.find((p) => p.kind === "luna")!;
     expect(moon).toBeDefined();
-    expect(fieldsFor(moon)).toBe(1);
+    expect(fieldsFor(g, moon)).toBe(1);
     moon.buildings.base_lunar = 2;
-    expect(fieldsFor(moon)).toBe(7);
+    expect(fieldsFor(g, moon)).toBe(7);
     expect(placementLock(moon, "laboratorio")).toMatch(/luna/);
     expect(placementLock(moon, "mina_ferrita")).toBeNull();
     expect(placementLock(g.planets[0]!, "base_lunar")).toBe("Solo en lunas");
@@ -84,6 +84,23 @@ describe("exploración y colonización", () => {
     expect(getPlanet(g, "p1").ships.sonda).toBe(3);
   });
 
+  it("los cargueros que acompañan a la colonizadora dejan su carga en la nueva colonia", () => {
+    const g = ready();
+    const s = sister(g);
+    getPlanet(g, "p1").ships.carguero_ligero = 2;
+    const target = { type: "cuerpo" as const, coords: { ...home(g), position: s.position }, body: s.id };
+    const cargo = { ferrita: 1000, silicio: 500, helio3: 0 };
+    const before = getPlanet(g, "p1").resources.ferrita;
+    const m = sendMission(g, "p1", "colonizacion", target, { colonizadora: 1, carguero_ligero: 2 }, T0, { cargo });
+    if (!m.ok) throw new Error(m.reason);
+    expect(getPlanet(g, "p1").resources.ferrita).toBeCloseTo(before - 1000, 3);
+    advance(g, m.value.arriveAt + 1);
+    const col = g.planets.find((p) => p.body === s.id)!;
+    expect(col.resources.ferrita).toBeCloseTo(COLONIES.startResources.ferrita + 1000, 3);
+    expect(col.resources.silicio).toBeCloseTo(COLONIES.startResources.silicio + 500, 3);
+    expect(col.owner).toBe(g.player.id);
+  });
+
   it("funda una colonia en un planeta habitable y gasta la colonizadora", () => {
     const g = ready();
     const s = sister(g);
@@ -101,7 +118,7 @@ describe("exploración y colonización", () => {
     expect(g.log.some((e) => e.type === "colonia_fundada")).toBe(true);
     // Las casillas crecen con los edificios.
     col.buildings.mina_ferrita = 5;
-    expect(fieldsFor(col)).toBe(COLONIES.startFields + 10);
+    expect(fieldsFor(g, col)).toBe(COLONIES.startFields + 10);
     expect(colonyCheck(g, target.coords, s.id).ok).toBe(false);
   });
 

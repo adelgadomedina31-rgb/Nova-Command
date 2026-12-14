@@ -17,7 +17,7 @@
 import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
 import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
-import { emptyBuildings, emptyMilitary, getPlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
+import { emptyBuildings, emptyMilitary, getPlanet, homePlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
 
 const HOUR = 3_600_000;
 
@@ -45,7 +45,8 @@ export const COLONIES = {
   terraformCost: { ferrita: 0, silicio: 400, helio3: 300 } as Resources,
 };
 
-export const homeOf = (state: GameState) => state.planets[0]!;
+/** El planeta natal (la capital del imperio). */
+export const homeOf = homePlanet;
 
 /** El sistema en esas coordenadas (con las garantías del sistema natal). */
 export function systemAt(state: GameState, c: { galaxy: number; system: number }): StarSystem {
@@ -137,16 +138,16 @@ export function terraformTickMs(state: GameState): number {
 }
 
 /** Casillas de un asentamiento según su tipo y sus edificios. */
-export function fieldsFor(p: Planet): number {
+export function fieldsFor(state: GameState, p: Planet): number {
   if (p.kind === "luna") return 1 + 3 * (p.buildings.base_lunar ?? 0);
   if (p.kind === "puesto") return p.maxFields;
-  if (p.id === "p1") return p.maxFields;
+  if (p.id === state.homeId) return p.maxFields;
   const levels = Object.values(p.buildings).reduce((a, n) => a + n, 0);
   return Math.min(p.maxFields, COLONIES.startFields + COLONIES.fieldsPerLevel * levels);
 }
 
-export function refreshFields(p: Planet) {
-  p.fields = fieldsFor(p);
+export function refreshFields(state: GameState, p: Planet) {
+  p.fields = fieldsFor(state, p);
 }
 
 /** Por qué no se puede construir ese edificio en ese tipo de asentamiento (null si se puede). */
@@ -155,7 +156,7 @@ export function placementLock(p: Planet, b: BuildingId): string | null {
   const allowed = BUILDINGS[b].onlyOn ?? ["planeta"];
   if (allowed.includes(kind)) return null;
   if (kind === "luna") return "No se puede construir en una luna";
-  if (kind === "puesto") return "Un puesto avanzado solo admite minas, almacenes, energía y defensas";
+  if (kind === "puesto") return "No se puede construir en un puesto avanzado";
   return "Solo en lunas";
 }
 
@@ -197,6 +198,7 @@ export function foundSettlement(state: GameState, c: Coords, body: Body, kind: B
   const fields = kind === "puesto" ? (body.kind === "asteroide" ? body.fields : body.kind === "luna" ? COLONIES.outpostFields.luna : COLONIES.outpostFields.planeta) : body.fields;
   const p: Planet = {
     id: `c${state.nextId++}`,
+    owner: state.player.id,
     name,
     coords: { galaxy: c.galaxy, system: c.system, position: body.position },
     kind,
@@ -214,7 +216,7 @@ export function foundSettlement(state: GameState, c: Coords, body: Body, kind: B
     ...emptyMilitary(),
   };
   if (kind === "luna") p.size = rollMoonSize(state.seed, p);
-  refreshFields(p);
+  refreshFields(state, p);
   state.planets.push(p);
   pushLog(state, { at, type: "colonia_fundada", planetId: p.id, name: p.name, kind });
   return p;

@@ -5,6 +5,7 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, goodsCapacity, STORED_GOODS, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  homePlanet,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
@@ -354,7 +355,7 @@ function Game(props: {
   const [reportFocus, setReportFocus] = useState<number | null>(null);
   const [navCollapsed, setNavCollapsed] = useState(() => localStorage.getItem("nova-command/menu") === "plegado");
   const [navOpen, setNavOpen] = useState(false);
-  const [planetId, setPlanetId] = useState(props.initial.planets[0]!.id);
+  const [planetId, setPlanetId] = useState(homePlanet(props.initial).id);
   const [jump, setJump] = useState<Jump | null>(null);
   // Centra en pantalla la tarjeta a la que lleva un requisito y la resalta un momento.
   useEffect(() => {
@@ -438,7 +439,7 @@ function Game(props: {
     return () => document.removeEventListener("pointerdown", down, true);
   }, []);
   const act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => {
-    const cur = gameRef.current.planets.find((p) => p.id === planetId) ?? gameRef.current.planets[0]!;
+    const cur = gameRef.current.planets.find((p) => p.id === planetId) ?? homePlanet(gameRef.current);
     const before = queueSummary(gameRef.current, cur).n;
     const r = fn(gameRef.current, Date.now());
     if (typeof r === "object" && !r.ok && r.reason) setToast(r.reason);
@@ -464,7 +465,7 @@ function Game(props: {
     rerender();
   }, [save, rerender]);
   const g = gameRef.current;
-  const planet = g.planets.find((p) => p.id === planetId) ?? g.planets[0]!;
+  const planet = g.planets.find((p) => p.id === planetId) ?? homePlanet(g);
   const unread = g.reports.filter((r) => !r.read).length;
 
   const view: Tab = tabAllowed(planet, tab) ? tab : "planeta";
@@ -476,7 +477,7 @@ function Game(props: {
   const goTo = (kind: GoToKind, id: string) => {
     if (kind === "tecnologia") {
       // La investigación es de todo el imperio: desde una luna o un puesto se va al planeta natal.
-      if (!tabAllowed(planet, "investigacion")) setPlanetId(g.planets[0]!.id);
+      if (!tabAllowed(planet, "investigacion")) setPlanetId(homePlanet(g).id);
       setTab("investigacion");
     } else setTab("planeta");
     setNavOpen(false);
@@ -582,7 +583,7 @@ type Jump = { kind: GoToKind; id: string; n: number };
 function PlanetSwitcher({ game, value, onChange }: { game: GameState; value: string; onChange: (id: string) => void }) {
   if (game.planets.length <= 1) return null;
   const label = (p: Planet) =>
-    `${p.name} [${p.coords.galaxy}:${p.coords.system}:${p.coords.position}]${p.id === game.planets[0]!.id ? "" : ` · ${SETTLEMENT_NAMES[p.kind].toLowerCase()}`}`;
+    `${p.name} [${p.coords.galaxy}:${p.coords.system}:${p.coords.position}]${p.id === game.homeId ? "" : ` · ${SETTLEMENT_NAMES[p.kind].toLowerCase()}`}`;
   return (
     <select className="sel planet-sel" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Planeta">
       {game.planets.map((p) => (
@@ -719,7 +720,7 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
     (c) => c.buildings.length > 0,
   );
   const category = cats.find((c) => c.id === cat) ?? cats[0]!;
-  const home = game.planets[0]!;
+  const home = homePlanet(game);
   const body = findBody(systemAt(game, planet.coords), planet.body);
   const hab = body && planet.kind === "planeta" ? habitability(game, planet.coords, body) : null;
   const sec = region(game.seed, planet.coords.galaxy, regionOf(planet.coords.system), home.coords).security;

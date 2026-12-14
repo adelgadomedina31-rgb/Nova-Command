@@ -449,7 +449,7 @@ function processEventsAt(state: GameState, t: number) {
       const head = p.queue[0];
       if (head?.finishAt != null && head.finishAt <= t) {
         p.buildings[head.building] = head.targetLevel;
-        refreshFields(p);
+        refreshFields(state, p);
         pushLog(state, { at: head.finishAt, type: "edificio_terminado", planetId: p.id, building: head.building, level: head.targetLevel });
         p.queue.shift();
         allocate(state, p, head.finishAt);

@@ -102,12 +102,12 @@ export const TECHS = {
   quimica: t({
     id: "quimica", name: "Química", branch: "Química y energía",
     baseCost: { ferrita: 200, silicio: 600, helio3: 200 }, costGrowth: 2, lab: 1,
-    effect: "Base de combustibles y munición. Química 4 abre la energía nuclear.",
+    effect: "Base de combustibles y munición.",
   }),
   ingenieria_estructural: t({
     id: "ingenieria_estructural", name: "Ingeniería estructural", branch: "Estructura y materiales",
     baseCost: { ferrita: 800, silicio: 200, helio3: 0 }, costGrowth: 2, lab: 2,
-    effect: "Cascos de nave. Necesaria para el hangar y los astilleros (fase 2).",
+    effect: "Cascos de nave. Necesaria para el hangar y los astilleros.",
   }),
   electronica: t({
     id: "electronica", name: "Electrónica", branch: "Sensores y guerra electrónica",
@@ -224,7 +224,7 @@ Object.assign(TECHS, {
     id: "energia_fusion", name: "Energía de fusión", branch: "Química y energía",
     baseCost: { ferrita: 4000, silicio: 8000, helio3: 4000 }, costGrowth: 2, lab: 6,
     requires: { ingenieria_energetica: 6, quimica: 4 },
-    effect: "Energía para armas pesadas y el impulso de plasma. La central de fusión llega en la fase 5.",
+    effect: "Energía para armas pesadas y el impulso de plasma.",
   }),
   logistica_flota: t({
     id: "logistica_flota", name: "Logística de flota", branch: "Doctrina y mando",
@@ -282,7 +282,7 @@ Object.assign(TECHS, {
     id: "eficiencia_combustible", name: "Eficiencia de combustible", branch: "Propulsión",
     baseCost: { ferrita: 800, silicio: 1200, helio3: 1200 }, costGrowth: 2, lab: 3,
     requires: { propulsion_combustion: 3, quimica: 2 },
-    effect: "Motores que queman mejor el helio-3. −4 % de combustible por nivel en todos los viajes (hasta −40 %).",
+    effect: "Motores que queman mejor el hélix. −4 % de combustible por nivel en todos los viajes (hasta −40 %).",
   }),
   mineria_espacial: t({
     id: "mineria_espacial", name: "Minería espacial", branch: "Industria",
@@ -310,7 +310,7 @@ Object.assign(TECHS, {
     id: "comercio", name: "Comercio interestelar", branch: "Comercio y logística",
     baseCost: { ferrita: 1000, silicio: 2000, helio3: 500 }, costGrowth: 2, lab: 2,
     requires: { propulsion_combustion: 2 },
-    effect: "Nivel 1: Puerto comercial, convoyes de comercio y contratos. Nivel 3: rutas automáticas de cargueros. −0,5 % de impuesto en los mercados por nivel.",
+    effect: "Nivel 1: Puerto comercial, convoyes de comercio y contratos. Nivel 2: contratos que piden bienes. Nivel 3: rutas automáticas de cargueros. −0,5 % de impuesto en los mercados por nivel.",
   }),
   refinado: t({
     id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",

@@ -12,6 +12,7 @@ import {
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
   NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
   DIPLO_STATUS, diploStatus,
+  homePlanet,
 } from "@nova/engine";
 import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
@@ -38,7 +39,7 @@ export function bonusParts(bonus: Partial<Record<keyof typeof RES_SHORT, number>
 }
 
 export function GalaxyView({ game, planet, act, focus }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null }) {
-  const home = game.planets[0]!.coords;
+  const home = homePlanet(game).coords;
   const start = focus ?? planet.coords;
   const [gal, setGal] = useState(start.galaxy);
   const [reg, setReg] = useState(regionOf(start.system));
@@ -123,7 +124,7 @@ function StarMap({ game, systems, selected, onSelect }: { game: GameState; syste
   }, [systems]);
 
   const owned = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === systems[0]?.galaxy).map((p) => p.coords.system)), [game.planets, game.planets.length, systems]);
-  const homeSys = game.planets[0]!.coords;
+  const homeSys = homePlanet(game).coords;
   // Universo vivo: nidos que conoces, señales, mundos NPC y sucesos de esta región.
   const gal = systems[0]?.galaxy ?? homeSys.galaxy;
   const inRegion = new Set(systems.map((s) => s.system));
@@ -505,7 +506,7 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
         <div className="body-text">
           <div>
             <b>{moon ? "" : `${body.position}. `}{owner?.name ?? body.name}</b>
-            {owner && <span className="chip own-chip">{owner.id === game.planets[0]!.id ? "Planeta natal" : SETTLEMENT_NAMES[owner.kind]}</span>}
+            {owner && <span className="chip own-chip">{owner.id === game.homeId ? "Planeta natal" : SETTLEMENT_NAMES[owner.kind]}</span>}
           </div>
           <div className="small muted">
             {bodyTypeName(body.type)}{body.kind === "luna" ? ` ${MOON_SIZE_NAMES[owner?.size ?? moonSize(game.seed, sys.galaxy, sys.system, body.id)]}` : ` · ${body.fields} ${body.fields === 1 ? "casilla" : "casillas"}`}

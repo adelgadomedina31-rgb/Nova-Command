@@ -14,7 +14,7 @@ import { region, regionOf, type Security } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
 import type { Goods } from "../data/goods";
 import { systemAt } from "./colonies";
-import type { Coords, DamagedShip, GameState, Mission } from "./state";
+import { homePlanet, type Coords, type DamagedShip, type GameState, type Mission } from "./state";
 
 const HOUR = 3_600_000;
 
@@ -35,7 +35,7 @@ export const respawnMs = (state: GameState) => (ASTEROIDS.respawnH * HOUR) / sta
 export const scanMs = (state: GameState) => (ASTEROIDS.scanMin * 60_000) / state.speed;
 
 const securityOf = (state: GameState, c: { galaxy: number; system: number }): Security =>
-  region(state.seed, c.galaxy, regionOf(c.system), state.planets[0]!.coords).security;
+  region(state.seed, c.galaxy, regionOf(c.system), homePlanet(state).coords).security;
 
 /** Estado de un hueco en el instante `t` (sin tocar la partida). */
 export function clusterRecordAt(state: GameState, key: string, t: number): ClusterRecord {

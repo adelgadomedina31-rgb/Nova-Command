@@ -47,7 +47,7 @@ import {
 import { bodyKey, findBody, region, regionOf, systemKey, type Security } from "../data/universe";
 import type { Requirement } from "./economy";
 import {
-  MAX_REPORTS, defaultGuard, getPlanet, nestBase, pushLog, spreadNest,
+  MAX_REPORTS, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
   type BattleReport, type DockedOrder, type FleetGroup, type PlanetGuard, type SiegeReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
   type PirateNest, type Planet, type ProductionItem, type TradeOrders,
 } from "./state";
@@ -420,7 +420,7 @@ export const isMiner = (id: string) => !!SHIP_CLASSES[id]?.mining;
 /** Nave de guerra: combate en la línea y no es minera. */
 export const isWarship = (id: string) => !!SHIP_CLASSES[id]?.combatant && !SHIP_CLASSES[id]?.immobile && !isMiner(id) && !SHIP_CLASSES[id]?.civil;
 const isSupport = (id: string) => (isMiner(id) || !SHIP_CLASSES[id]!.combatant || !!SHIP_CLASSES[id]!.civil) && !SHIP_CLASSES[id]!.immobile && id !== "sonda";
-/** Nave logística (suministros de munición, combustible y víveres). */
+/** Nave logística (suministros de munición y combustible). */
 export const isLogistics = (id: string) => !!SHIP_CLASSES[id]?.logistics;
 /** Las que no son transportes aunque tengan bodega. */
 const NOT_FREIGHTERS = new Set(["sonda", "reciclador", "colonizadora", "terraformadora"]);
@@ -736,7 +736,7 @@ export function travelTimeMs(dist: number, speed: number, gameSpeed: number): nu
   return Math.round(((10 + 3500 * Math.sqrt((10 * dist) / speed)) * 1000) / gameSpeed);
 }
 
-/** Helio-3 del viaje de ida y vuelta (la Eficiencia de combustible lo rebaja). */
+/** Hélix del viaje de ida y vuelta (la Eficiencia de combustible lo rebaja). */
 export function fuelCost(ships: Record<string, number>, dist: number, research?: Record<TechId, number>): number {
   let f = 0;
   // Los cazas que caben en los hangares de la flota viajan a bordo sin gastar.
@@ -828,7 +828,7 @@ export function raiderCargo(ships: Record<string, number>): number {
 export function targetCoords(state: GameState, target: MissionTarget): Coords {
   if (target.type === "estacion") {
     const st = stationById(state, target.stationId);
-    return st ? stationCoords(st) : { ...state.planets[0]!.coords };
+    return st ? stationCoords(st) : { ...homePlanet(state).coords };
   }
   if (target.type === "nido") return state.nests.find((n) => n.id === target.nestId)!.coords;
   if (target.type === "suceso") return { ...target.coords };
@@ -836,7 +836,7 @@ export function targetCoords(state: GameState, target: MissionTarget): Coords {
   if (target.type === "sistema") return { ...target.coords, position: 8 };
   if (target.type === "mundo") {
     const w = worldById(state, target.worldId);
-    return w ? { ...w.coords } : { ...state.planets[0]!.coords };
+    return w ? { ...w.coords } : { ...homePlanet(state).coords };
   }
   if (target.type === "cumulo") return { ...clusterAt(state, target.coords, target.slot).coords };
   const body = findBody(systemAt(state, target.coords), target.body);
@@ -1012,7 +1012,7 @@ export const MINING = {
 };
 
 export const securityAt = (state: GameState, c: Coords): Security =>
-  region(state.seed, c.galaxy, regionOf(c.system), state.planets[0]!.coords).security;
+  region(state.seed, c.galaxy, regionOf(c.system), homePlanet(state).coords).security;
 
 /** Extracción y bodega de mena de un grupo de naves. */
 export function miningCapacity(state: GameState, ships: Record<string, number>, damaged: DamagedShip[] = []): { perHour: number; hold: number } {
@@ -1276,7 +1276,7 @@ export function planMission(
   const goodsLoad = orders.goods ?? {};
   const loadTotal = load.ferrita + load.silicio + load.helio3 + goodsTotal(goodsLoad);
   if (loadTotal > 0) {
-    if (kind !== "transporte" && kind !== "despliegue" && kind !== "comercio") return { ok: false, reason: "Esta misión no lleva carga" };
+    if (!carriesCargo(kind)) return { ok: false, reason: "Esta misión no lleva carga" };
     if (RESOURCES.some((r) => load[r] < 0) || GOODS.some((g) => (goodsLoad[g] ?? 0) < 0)) return { ok: false, reason: "Carga no válida" };
     const vol = loadVolumes(load, goodsLoad);
     if (vol.general > free.general) return { ok: false, reason: `La bodega de carga es de ${free.general.toLocaleString("es")} (mena y materiales)` };
@@ -1358,7 +1358,7 @@ export function launchMission(
     }
   }
   const m: Mission = {
-    id: state.nextId++, kind, planetId, target, ships: { ...v.ships }, damaged: v.damaged.map((d) => ({ ...d })), cargo,
+    id: state.nextId++, owner: getPlanet(state, planetId).owner, kind, planetId, target, ships: { ...v.ships }, damaged: v.damaged.map((d) => ({ ...d })), cargo,
     departAt: state.now, arriveAt: state.now + v.travelMs, returnAt: state.now + v.travelMs + v.backMs, phase: "ida",
   };
   if (orders.returnTo && orders.returnTo !== planetId && kind !== "despliegue") m.returnTo = orders.returnTo;
@@ -1520,7 +1520,7 @@ export function driftMs(backMs: number, fuel: number, oneWay: number, need: numb
   return Math.round(backMs * (covered + (1 - covered) * DRIFT_SLOWDOWN));
 }
 
-/** Reserva de helio-3 para un combate entero (maniobras de todas las rondas de un asedio) y un salto para huir. */
+/** Reserva de hélix para un combate entero (maniobras de todas las rondas de un asedio) y un salto para huir. */
 export function combatFuelReserve(ships: Record<string, number>, research?: Record<TechId, number>): number {
   let f = 0;
   for (const [id, n] of Object.entries(ships)) {
@@ -1637,7 +1637,7 @@ const pirateFormationName = (nest: PirateNest) => formationById(undefined, PIRAT
 /** Formación de cada clase de banda pirata. */
 const PIRATE_FORMATION: Record<string, string> = { contrabandistas: "enjambre", saqueadores: "pantalla", corsarios: "artilleria", senor_guerra: "martillo" };
 
-/** Helio-3 que queda en los tanques al llegar (para maniobrar, huir y volver). Sin dato: sin límite. */
+/** Hélix que queda en los tanques al llegar (para maniobrar, huir y volver). Sin dato: sin límite. */
 export function missionFuelLeft(m: Mission): number | undefined {
   if (m.fuelLoaded === undefined) return undefined;
   const oneWay = m.fuelOneWay ?? (m.fuelNeed ?? 0) / 2;
@@ -1645,7 +1645,7 @@ export function missionFuelLeft(m: Mission): number | undefined {
 }
 
 /**
- * Gasta el helio-3 que la flota quemó maniobrando o huyendo. Si ya no llega
+ * Gasta el hélix que la flota quemó maniobrando o huyendo. Si ya no llega
  * para volver, la vuelta irá a la deriva (más lenta).
  */
 export function burnFuel(state: GameState, m: Mission, side: SideResult, index: number, t: number) {

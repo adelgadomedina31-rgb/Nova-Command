@@ -162,7 +162,7 @@ export const BUILDINGS = {
     id: "fabrica_robots", name: "Fábrica de robots", kind: "industria",
     baseCost: { ferrita: 400, silicio: 120, helio3: 200 }, costGrowth: 2,
     requires: { mina_ferrita: 4, mina_silicio: 2 }, energyUse: 8,
-    description: "Cada nivel acelera las obras un 10 %.",
+    description: "Acelera las obras: el tiempo se divide entre 1 + nivel (el nivel 1 ya construye el doble de rápido).",
   }),
   laboratorio: def({
     id: "laboratorio", name: "Laboratorio", kind: "ciencia",
@@ -226,7 +226,7 @@ export const BUILDINGS = {
     id: "dique_lunar", name: "Dique lunar", kind: "industria",
     baseCost: { ferrita: 5000, silicio: 3000, helio3: 1000 }, costGrowth: 2, energyUse: 8,
     requires: { base_lunar: 1 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
-    description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar helio-3 y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. No fabrica naves.",
+    description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar hélix y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. No fabrica naves.",
   }),
 } as Record<BuildingId, BuildingDef>;
 
@@ -242,7 +242,7 @@ Object.assign(BUILDINGS, {
     id: "refineria", name: "Refinería", kind: "industria",
     baseCost: { ferrita: 4000, silicio: 2500, helio3: 1000 }, costGrowth: 1.8, energyUse: 15,
     requires: { fabrica_robots: 2 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
-    description: "Convierte recursos y raros en refinados que valen más: aleaciones, componentes o combustible de salto. Se reconfigura cuando quieras (una receta a la vez) y permite reprocesar naves y defensas.",
+    description: "Convierte recursos y raros en refinados que valen más: aleaciones, componentes, placas de titanio, imanes o hélix. Se reconfigura cuando quieras (una receta a la vez) y permite reprocesar naves y defensas.",
   }),
   puerto_comercial: def({
     id: "puerto_comercial", name: "Puerto comercial", kind: "almacen",
@@ -276,7 +276,7 @@ Object.assign(BUILDINGS, {
     id: "bunker_helio3", name: "Búnker de helio-3", kind: "almacen",
     baseCost: { ferrita: 2500, silicio: 1500, helio3: 0 }, costGrowth: 1.7, protects: { resource: "helio3", factor: 1500 },
     requires: { tanque_helio3: 2, centro_defensa: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
-    description: "Depósito criogénico enterrado: el helio-3 que guarda no se lo llevan, y siempre queda combustible para que la flota escape o vuelva.",
+    description: "Depósito criogénico enterrado: el helio-3 que guarda no se lo llevan, y siempre queda materia prima para obras e investigación tras un saqueo.",
   }),
   planta_helix: def({
     id: "planta_helix", name: "Planta de hélix", kind: "industria",
