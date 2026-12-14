@@ -45,4 +45,4 @@ tools/sim/            Simuladores de línea de comandos
 docs/                 Arquitectura y notas técnicas
 ```
 
-Más detalles en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+Más detalles en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). Para retomar el proyecto (accesos, cómo publicar, todas las mecánicas y los problemas conocidos), lee [docs/TRASPASO.md](docs/TRASPASO.md).

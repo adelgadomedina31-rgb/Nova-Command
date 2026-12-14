@@ -1,5 +1,7 @@
 # Arquitectura
 
+> Estas notas llegan hasta el guardado v15. El estado completo y al día (v16: combate con blindaje, diplomacia, minería por cúmulos, materiales) está en [TRASPASO.md](TRASPASO.md).
+
 ## Principios
 
 1. **El motor no sabe nada de pantallas.** `packages/engine` es TypeScript puro, sin DOM ni red. La interfaz (React + Three.js, fase 1 en adelante) solo lee el estado y envía órdenes. Así el mismo motor sirve en el navegador, en la app (PWA o Capacitor) y, cuando llegue el multijugador, en un servidor que tenga la última palabra.
