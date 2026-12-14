@@ -9,12 +9,12 @@
  * su propio color, aunque hoy en la partida para uno no exista.
  */
 import {
-  DIPLO_STATUS, WORLD_EVENTS, diploStatus, nestSignal, nestVisible, targetCoords,
+  DIPLO_STATUS, WORLD_EVENTS, diploStatus, getPlanet, nestSignal, nestVisible, raidTitle, targetCoords, visibleRaids,
   type GameState, type StarSystem,
 } from "@nova/engine";
 
 export type Side = "propio" | "jugador" | "aliado" | "enemigo" | "pirata" | "neutral";
-export type MapObjectKind = "atracada" | "mineria" | "orbita" | "nido" | "senal" | "mundo" | "suceso";
+export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "nido" | "senal" | "mundo" | "suceso";
 
 export type MapRef =
   | { type: "planeta"; id: string }
@@ -69,6 +69,17 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
       ref: { type: "mision", id: m.id }, label: m.kind === "mineria" ? "Flota minera trabajando" : "Flota en órbita", ships: count(m.ships),
     });
   }
+  // Incursiones que tus Sensores ya ven, sobre el sistema que atacan.
+  for (const r of visibleRaids(game)) {
+    let c;
+    try {
+      c = getPlanet(game, r.planetId).coords;
+    } catch {
+      continue;
+    }
+    if (!here(c)) continue;
+    out.push({ key: `r${r.id}`, galaxy: gal, system: c.system, kind: "incursion", side: "enemigo", ref: { type: "incursion", id: r.id }, label: raidTitle(r), ships: (r.intelLevel ?? 0) >= 4 ? count(r.ships) : 0 });
+  }
   for (const n of game.nests) {
     if (n.destroyedAt !== null || n.gone || !here(n.coords)) continue;
     if (nestVisible(game, n)) out.push({ key: `n${n.id}`, galaxy: gal, system: n.coords.system, kind: "nido", side: "pirata", ref: { type: "nido", id: n.id }, label: n.name, ships: count(n.ships) });
@@ -93,6 +104,7 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
 export function dangerSystems(objects: MapObject[], raidTargets: Iterable<number>): Map<number, "rojo" | "ambar"> {
   const out = new Map<number, "rojo" | "ambar">();
   for (const s of raidTargets) out.set(s, "rojo");
+  for (const o of objects) if (o.kind === "incursion") out.set(o.system, "rojo");
   for (const o of objects) {
     if (o.kind === "nido" || (o.kind === "suceso" && o.side === "enemigo")) out.set(o.system, "rojo");
     else if (o.kind === "senal" && !out.has(o.system)) out.set(o.system, "ambar");

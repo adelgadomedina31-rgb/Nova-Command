@@ -7,7 +7,7 @@
 import type { MapRef } from "./objects";
 import {
   GALAXIES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
-  regionOf, targetCoords, visibleRaids, worldById,
+  raidIntel, regionOf, targetCoords, visibleRaids, worldById,
   type GameState, type StarSystem,
 } from "@nova/engine";
 
@@ -26,7 +26,15 @@ export interface Flight {
   kind: "propia" | "jugador" | "incursion" | "aliada" | "enemiga" | "neutral";
   /** Qué es, para abrir su ficha al tocarlo. */
   ref: MapRef;
+  /**
+   * Llega desde fuera de lo que se dibuja (origen desconocido o en otra
+   * región): `from` vale -1 y el arco entra desde este ángulo (radianes).
+   */
+  entry?: number;
 }
+
+/** Ángulo de entrada fijo para una incursión sin origen visible: no delata de dónde viene. */
+export const entryAngle = (id: number) => ((id * 2654435761) % 360) * (Math.PI / 180);
 
 export type FilterId = "sin_explorar" | "asteroides" | "piratas" | "colonias";
 export const FILTERS: { id: FilterId; label: string; hint: string }[] = [
@@ -119,16 +127,23 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     }
   }
 
+  // Incursiones detectadas: siempre se ven llegar a su objetivo. El origen solo
+  // se dibuja si tus Sensores ya saben quién ataca (nivel 6) y está a la vista;
+  // si no, el arco entra desde fuera del mapa sin delatar de dónde viene.
   for (const r of visibleRaids(game)) {
-    const src = r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords;
-    if (!src) continue;
     let dst;
     try {
       dst = getPlanet(game, r.planetId).coords;
     } catch {
       continue;
     }
-    push({ key: `r${r.id}`, from: src.system, to: dst.system, progress: clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt)), kind: "incursion", ref: { type: "incursion", id: r.id } }, src.galaxy, dst.galaxy);
+    if (dst.galaxy !== gal || !inRegion.has(dst.system)) continue;
+    const progress = clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
+    const base = { key: `r${r.id}`, to: dst.system, progress, kind: "incursion" as const, ref: { type: "incursion", id: r.id } as MapRef };
+    const known = raidIntel(r).source !== undefined;
+    const src = known ? (r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords) : undefined;
+    if (src && src.galaxy === gal && inRegion.has(src.system) && src.system !== dst.system) out.push({ ...base, from: src.system });
+    else out.push({ ...base, from: -1, entry: entryAngle(r.id) });
   }
 
   for (const e of game.world?.events ?? []) {

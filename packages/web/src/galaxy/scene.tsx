@@ -168,7 +168,7 @@ function World(props: SceneProps) {
         );
       })}
       {flights.map((f) => (
-        <FlightArc key={f.key} f={f} a={pos.get(f.from)!} b={pos.get(f.to)!} onPick={() => onPick(f.ref, f.to)} />
+        <FlightArc key={f.key} f={f} a={f.from < 0 ? entryPoint(pos.get(f.to)!, f.entry ?? 0) : pos.get(f.from)!} b={pos.get(f.to)!} onPick={() => onPick(f.ref, f.to)} />
       ))}
       <Labels pos={pos} layout={layout} layer={labels} extent={layout.extent} />
       <Rig layout={layout} mode={mode} fly={fly} zoom={zoom} drawerOpen={drawerOpen} regionKey={`${gal}:${layout.clusters[0]?.systems[0] ?? 0}`} />
@@ -387,16 +387,26 @@ function SelectRing() {
 /* ───────────── Iconos de lo que hay en cada sistema (se pueden tocar) ───────────── */
 
 const G_ICON_HIT = new THREE.CircleGeometry(1.25, 12);
-const ORDER: MapObject["kind"][] = ["atracada", "mineria", "orbita", "nido", "senal", "mundo", "suceso"];
+const ORDER: MapObject["kind"][] = ["incursion", "atracada", "mineria", "orbita", "nido", "senal", "mundo", "suceso"];
+
+/** Anillo que late (sucesos e incursiones). */
+function Pulse({ color, r = 0.75 }: { color: string; r?: number }) {
+  const ref = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!ref.current) return;
+    const k = (clock.elapsedTime % 1.6) / 1.6;
+    ref.current.scale.setScalar(0.6 + k * 1.4);
+    (ref.current.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+  });
+  return (
+    <mesh ref={ref}>
+      <ringGeometry args={[r, r + 0.22, 24]} />
+      <meshBasicMaterial color={color} transparent toneMapped={false} />
+    </mesh>
+  );
+}
 
 function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, system: number) => void }) {
-  const pulse = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (!pulse.current) return;
-    const k = (clock.elapsedTime % 2) / 2;
-    pulse.current.scale.setScalar(0.6 + k * 1.2);
-    (pulse.current.material as THREE.MeshBasicMaterial).opacity = 1 - k;
-  });
   const sorted = [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).slice(0, 5);
   return (
     <>
@@ -453,10 +463,16 @@ function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, syst
                   <circleGeometry args={[0.48, 16]} />
                   <meshBasicMaterial color={color} toneMapped={false} />
                 </mesh>
-                <mesh ref={pulse}>
-                  <ringGeometry args={[0.75, 0.95, 24]} />
-                  <meshBasicMaterial color={color} transparent toneMapped={false} />
+                <Pulse color={color} />
+              </>
+            )}
+            {o.kind === "incursion" && (
+              <>
+                <mesh rotation-z={Math.PI}>
+                  <circleGeometry args={[1.05, 3]} />
+                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
                 </mesh>
+                <Pulse color="#ff3b4e" r={1.2} />
               </>
             )}
             <mesh
@@ -539,6 +555,9 @@ function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout
 }
 
 /* ───────────── Arcos de vuelo ───────────── */
+
+/** Punto lejano desde el que entra una flota cuyo origen no ves. */
+const entryPoint = (to: Vec3, angle: number): Vec3 => [to[0] + Math.cos(angle) * 95, to[1] + 30, to[2] + Math.sin(angle) * 95];
 
 function FlightArc({ f, a, b, onPick }: { f: Flight; a: Vec3; b: Vec3; onPick: () => void }) {
   const line = useRef<{ material: { dashOffset: number } } | null>(null);

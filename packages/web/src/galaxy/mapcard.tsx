@@ -62,6 +62,8 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
     tone = "bad";
     kicker = "Incursión detectada";
     title = `Hacia ${target?.name ?? "tu planeta"} · llega en ${left(r.arriveAt)}`;
+    const done = Math.round(Math.max(0, Math.min(1, (game.now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt))) * 100);
+    kicker = `Incursión detectada · lleva el ${done} % del viaje`;
     body = (
       <>
         <RaidIntelBlock raid={r} game={game} />

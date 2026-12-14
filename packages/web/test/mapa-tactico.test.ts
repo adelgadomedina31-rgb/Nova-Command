@@ -93,3 +93,44 @@ describe("mapa táctico: lo que vive en el mapa", () => {
     expect(danger.get(other.system)).toBe("rojo");
   });
 });
+
+describe("mapa táctico: incursiones detectadas", () => {
+  function withRaid(intelLevel: number) {
+    const g = createGame({ seed: 7, nowMs: T0, livingWorld: true });
+    const home = homePlanet(g);
+    const systems = regionSystems(g.seed, home.coords.galaxy, regionOf(home.coords.system), home.coords);
+    const nest = g.nests.find((n) => !n.gone && n.destroyedAt === null) ?? g.nests[0]!;
+    g.raids = [{
+      id: 901, nestId: nest.id, planetId: home.id, ships: { fragata: 12 }, launchAt: g.now - 60_000, arriveAt: g.now + 400_000,
+      detectedAt: g.now - 1000, intelLevel, announced: true, source: nest.name,
+    } as never];
+    return { g, home, systems };
+  }
+
+  it("sin Sensores 6 se ve llegar a tu planeta, pero desde fuera del mapa (no delata el origen)", () => {
+    const { g, home, systems } = withRaid(2);
+    const f = regionFlights(g, systems).find((x) => x.kind === "incursion")!;
+    expect(f).toBeDefined();
+    expect(f.to).toBe(home.coords.system);
+    expect(f.from).toBe(-1);
+    expect(typeof f.entry).toBe("number");
+    const o = regionObjects(g, systems).find((x) => x.kind === "incursion")!;
+    expect(o.system).toBe(home.coords.system);
+    expect(o.label).toBe("Flota hostil no identificada");
+    expect(dangerSystems(regionObjects(g, systems), []).get(home.coords.system)).toBe("rojo");
+  });
+
+  it("con Sensores 6 se sabe quién ataca", () => {
+    const { g, systems } = withRaid(6);
+    const o = regionObjects(g, systems).find((x) => x.kind === "incursion")!;
+    expect(o.label).not.toBe("Flota hostil no identificada");
+    expect(o.ships).toBe(12);
+  });
+
+  it("una incursión aún no detectada no aparece", () => {
+    const { g, systems } = withRaid(2);
+    g.raids![0]!.detectedAt = g.now + 10_000;
+    expect(regionFlights(g, systems).some((x) => x.kind === "incursion")).toBe(false);
+    expect(regionObjects(g, systems).some((x) => x.kind === "incursion")).toBe(false);
+  });
+});
