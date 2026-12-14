@@ -1,7 +1,7 @@
 /**
  * Fase 5, economía profunda: bienes que no son los tres recursos básicos.
- * Los raros se extraen solo en ciertos cuerpos; los refinados salen de la
- * Refinería a partir de recursos y raros. Todos se compran y venden en los
+ * Los raros se extraen solo en ciertos cuerpos; los intermedios y los
+ * refinados salen de las cadenas de producción de la industria (Fase 3). Todos se compran y venden en los
  * mercados (documento: "Recursos", "Mercado y comercio").
  */
 import { RESOURCES, type ResourceId } from "./buildings";
@@ -86,7 +86,7 @@ export const REF_PRICE: Record<ItemId, number> = {
   lingote_cobre: 14,
   lingote_titanio: 22,
   polvo_neodimio: 34,
-  aleacion_bruta: 6,
+  aleacion_bruta: 6.5,
   circuito_basico: 11,
   celda_bruta: 6,
   aleaciones: 9,
@@ -156,8 +156,8 @@ export const HELIX = { factor: 16, ratio: 1.25, minRatio: 1, catalysisRatio: 0.0
 /**
  * Almacén de bienes: raros y refinados (aleaciones, componentes) tienen tope por
  * tipo. Sin almacén caben `base`; cada nivel suma como los almacenes de recursos
- * (una quinta parte). Con el tope lleno, el extractor de raros y la refinería
- * se paran para ese bien. Lo que llega en una flota se guarda aunque se pase.
+ * (una quinta parte). Con el tope lleno, el extractor de raros y las plantas
+ * de la industria se frenan para ese bien. Lo que llega en una flota se guarda aunque se pase.
  */
 export const STORED_GOODS: readonly GoodId[] = [
   "iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio",

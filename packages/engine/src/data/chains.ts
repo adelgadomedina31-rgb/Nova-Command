@@ -11,7 +11,7 @@
  */
 import type { BuildingId } from "./buildings";
 import type { GoodId, ItemId } from "./goods";
-import type { TechId } from "./research";
+import { TECH_BONUS, type TechId } from "./research";
 
 /** Plantas que tienen líneas de producción. */
 export type PlantId = "fundicion" | "laminadora" | "planta_electromagnetica" | "fabrica_componentes";
@@ -86,7 +86,7 @@ export const CHAIN_LINES: Record<LineId, ChainLine> = {
   }),
   e_celda_bruta: line({
     id: "e_celda_bruta", plant: "planta_electromagnetica", output: "celda_bruta", inputs: { silicio: 3 }, rate: 10, stage: 1,
-    loss: 0.08, lossTechs: ["electronica"], tech: { electronica: 2 },
+    loss: 0.08, lossTechs: ["electronica", "refinado"], tech: { electronica: 2 },
     name: "Celdas brutas", description: "3 de silicio por celda. La Planta de baterías las carga (sin celdas, las hace a mano con 4 de silicio).",
   }),
   l_aleaciones: line({
@@ -110,9 +110,9 @@ export const CHAIN_LINES: Record<LineId, ChainLine> = {
     name: "Componentes (con iridio)", description: "Un circuito y una pizca de iridio por componente: igual de buena, para quien tiene iridio.",
   }),
   c_componentes_basico: line({
-    id: "c_componentes_basico", plant: "fabrica_componentes", output: "componentes", inputs: { circuito_basico: 1.5 }, rate: 12, stage: 3,
+    id: "c_componentes_basico", plant: "fabrica_componentes", output: "componentes", inputs: { circuito_basico: 1.4 }, rate: 12, stage: 3,
     loss: 0.12, lossTechs: ["electronica"], tech: { refinado: 2, electronica: 3 },
-    name: "Componentes (sin raros)", description: "Circuito y medio por componente, sin xenón ni iridio. Peor rendimiento, pero no depende de nadie.",
+    name: "Componentes (sin raros)", description: "1,4 circuitos por componente, sin xenón ni iridio. Peor rendimiento, pero no depende de nadie.",
   }),
   n_placas_titanio: line({
     id: "n_placas_titanio", plant: "laminadora", output: "placas_titanio", inputs: { titanita: 2.2, ferrita: 1.5, silicio: 0.5 }, rate: 6, stage: 3,
@@ -139,7 +139,7 @@ export const CHAIN = {
   /** Merma que quita cada nivel de una tecnología de la lista de la línea. */
   lossPerLevel: 0.005,
   /** Producción extra por nivel de Refinado eficiente (como la antigua Refinería). */
-  outputPerRefinado: 0.1,
+  outputPerRefinado: TECH_BONUS.refineryPerLevel,
 };
 
 /**

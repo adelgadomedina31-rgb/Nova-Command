@@ -38,7 +38,6 @@ const TECH_WEIGHT: Partial<Record<TechId, number>> = {
   ingenieria_estructural: 0.5,
   electronica: 0.4,
   propulsion_combustion: 0.4,
-  quimica_municion: 0,
   refinado: 0.3,
 };
 

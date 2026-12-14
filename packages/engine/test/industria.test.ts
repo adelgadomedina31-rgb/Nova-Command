@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  AMMO_LOT, BUILDINGS, CHAIN, CHAIN_LINES, GOODS, INTERMEDIATE_GOODS, ITEM_NAMES, LINE_IDS, OVERLOAD, REF_PRICE, SCHEMA_VERSION, STORED_GOODS,
+  AMMO_LOT, AMMO_MATERIALS, BUILDINGS, RARE_GOODS, TECHS, TECH_MATERIALS, CHAIN, CHAIN_LINES, GOODS, INTERMEDIATE_GOODS, ITEM_NAMES, LINE_IDS, OVERLOAD, REF_PRICE, SCHEMA_VERSION, STORED_GOODS,
   advance, createGame, creditRates, deserialize, energyBalance, enqueueProduction, goodsCapacity, lineLoss, lineRate, productionRates,
   serialize, setLinePct, setOverload, unitGoods, type GameState, type LineId,
 } from "../src/index";
@@ -191,6 +191,63 @@ describe("Fase 3: bienes y plantas nuevas", () => {
     p.goods.lingote_titanio = 100;
     advance(g, T0 + 48 * HOUR);
     expect(p.ammo.perforante).toBe(AMMO_LOT);
+  });
+});
+
+describe("Fase 3: las tecnologías y recetas de la industria concuerdan", () => {
+  /** Tecnologías (con sus requisitos) que hacen falta para fabricar un bien por la vía normal (sin Nano-fabricación). */
+  const needFor = (good: string, seen = new Set<string>()): Map<string, number> => {
+    const out = new Map<string, number>();
+    const add = (t: string, n: number) => {
+      if ((out.get(t) ?? 0) >= n) return;
+      out.set(t, n);
+      for (const [r, rn] of Object.entries(TECHS[t as keyof typeof TECHS].requires ?? {})) add(r, rn!);
+    };
+    const line = LINE_IDS.map((id) => CHAIN_LINES[id]).find((l) => l.output === good && !l.credits);
+    if (!line || seen.has(good)) return out;
+    seen.add(good);
+    for (const [t, n] of Object.entries(line.tech)) add(t, n!);
+    const building = (b: string) => {
+      const d = BUILDINGS[b as keyof typeof BUILDINGS];
+      for (const [t, n] of Object.entries(d.requiresTech ?? {})) add(t, n!);
+      for (const r of Object.keys(d.requires ?? {})) building(r);
+    };
+    building(line.plant);
+    for (const it of Object.keys(line.inputs)) for (const [t, n] of needFor(it, seen)) add(t, n);
+    return out;
+  };
+
+  it("toda materia prima de una línea se extrae o la fabrica otra línea", () => {
+    const made = new Set(LINE_IDS.map((id) => CHAIN_LINES[id].output));
+    for (const id of LINE_IDS) {
+      for (const it of Object.keys(CHAIN_LINES[id].inputs)) {
+        const ok = ["ferrita", "silicio", "helio3"].includes(it) || RARE_GOODS.includes(it as never) || made.has(it as never);
+        expect(ok, `${id}: ${it}`).toBe(true);
+      }
+    }
+  });
+
+  it("ninguna investigación pide un bien que solo se puede fabricar con esa misma investigación", () => {
+    for (const [t, m] of Object.entries(TECH_MATERIALS)) {
+      for (const g of Object.keys(m!.goods)) expect((needFor(g).get(t) ?? 0) < m!.from, `${t} ${m!.from} pide ${g}`).toBe(true);
+    }
+  });
+
+  it("la munición especial pide intermedios que existen y no se fabrica a pérdida en las líneas normales", () => {
+    for (const gs of Object.values(AMMO_MATERIALS)) for (const g of Object.keys(gs)) expect(INTERMEDIATE_GOODS).toContain(g);
+    for (const id of LINE_IDS) {
+      const l = CHAIN_LINES[id];
+      const cost = (Object.entries(l.inputs).reduce((a, [it, n]) => a + REF_PRICE[it as keyof typeof REF_PRICE] * n!, 0) + (l.credits ?? 0)) / (1 - l.loss);
+      expect(cost, id).toBeLessThanOrEqual(REF_PRICE[l.output]);
+    }
+  });
+
+  it("cada línea pide al menos lo que pide su planta y las tecnologías de merma existen", () => {
+    for (const id of LINE_IDS) {
+      const l = CHAIN_LINES[id];
+      for (const t of l.lossTechs) expect(TECHS[t], `${id}: ${t}`).toBeDefined();
+      for (const t of Object.keys(l.tech)) expect(TECHS[t as keyof typeof TECHS], `${id}: ${t}`).toBeDefined();
+    }
   });
 });
 

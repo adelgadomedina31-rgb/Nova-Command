@@ -299,13 +299,13 @@ Object.assign(BUILDINGS, {
     id: "almacen_bienes", name: "Almacén de bienes", kind: "almacen",
     baseCost: { ferrita: 1500, silicio: 1200, helio3: 0 }, costGrowth: 2,
     requires: { almacen_ferrita: 1 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
-    description: "Naves climatizadas para los bienes: raros (iridio, xenón, cristal de plasma) y refinados (aleaciones, componentes). Cada nivel amplía el tope de cada bien; con el tope lleno, el extractor de raros y la refinería se paran para ese bien. Lo que traen tus flotas se guarda aunque se pase.",
+    description: "Naves climatizadas para los bienes: menas y raros, intermedios (lingotes, aleación bruta, polvo de neodimio, circuitos, celdas) y refinados (aleaciones, placas, componentes, imanes). Cada nivel amplía el tope de cada bien; con el tope lleno, el extractor de raros y las plantas de la industria se frenan para ese bien. Lo que traen tus flotas se guarda aunque se pase.",
   }),
   planta_baterias: def({
     id: "planta_baterias", name: "Planta de baterías", kind: "energia",
     baseCost: { ferrita: 1500, silicio: 2500, helio3: 300 }, costGrowth: 1.6,
     requires: { central_termica: 2 }, requiresTech: { ingenieria_energetica: 1 }, onlyOn: EVERYWHERE, moonMax: [3, 6, 10],
-    description: "Fabrica baterías con la energía que sobra (25 de energía y 4 de silicio cada una) al ritmo que elijas. Se guardan en el Banco de baterías, se venden en el mercado y las llevan los transportes. Sin energía sobrante no carga.",
+    description: "Fabrica baterías con la energía que sobra (25 de energía y una celda bruta cada una; sin celdas, 4 de silicio) al ritmo que elijas. Se guardan en el Banco de baterías, se venden en el mercado y las llevan los transportes. Sin energía sobrante no carga.",
   }),
   embajada: def({
     id: "embajada", name: "Embajada", kind: "diplomacia",

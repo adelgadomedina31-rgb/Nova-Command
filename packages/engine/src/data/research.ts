@@ -115,7 +115,7 @@ export const TECHS = {
   electronica: t({
     id: "electronica", name: "Electrónica", branch: "Sensores y guerra electrónica",
     baseCost: { ferrita: 300, silicio: 600, helio3: 100 }, costGrowth: 2, lab: 2,
-    effect: "Base de sensores, sondas y guerra electrónica.",
+    effect: "Base de sensores, sondas y guerra electrónica. Nivel 2: Planta electromagnética y celdas brutas. Nivel 3: Fábrica de componentes. Nivel 4: imanes. −0,5 % de merma por nivel en la Planta electromagnética y la Fábrica de componentes.",
   }),
   propulsion_combustion: t({
     id: "propulsion_combustion", name: "Propulsión de combustión", branch: "Propulsión",
@@ -173,7 +173,7 @@ Object.assign(TECHS, {
     id: "materiales_compuestos", name: "Materiales compuestos", branch: "Estructura y materiales",
     baseCost: { ferrita: 1200, silicio: 600, helio3: 0 }, costGrowth: 2, lab: 4,
     requires: { ingenieria_estructural: 3, quimica: 2 },
-    effect: "Blindaje de destructores y cruceros. +2 % de casco por nivel en todas las naves y defensas.",
+    effect: "Blindaje de destructores y cruceros. +2 % de casco por nivel en todas las naves y defensas. Nivel 2: placas de titanio en la Laminadora. −0,5 % de merma por nivel en la Laminadora.",
   }),
   aleaciones_avanzadas: t({
     id: "aleaciones_avanzadas", name: "Aleaciones avanzadas", branch: "Estructura y materiales",
@@ -319,7 +319,7 @@ Object.assign(TECHS, {
     id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { quimica: 2 },
-    effect: "Nivel 1: Refinería (hélix del tanque), Fundición y Laminadora (aleaciones). Nivel 2: placas de titanio, circuitos y componentes. Nivel 3: imanes. +10 % de producción de la Refinería y de las plantas de la industria por nivel, y −0,5 % de merma en Fundición y Planta electromagnética.",
+    effect: "Nivel 1: Refinería (hélix del tanque), Fundición (lingotes y aleación bruta) y Laminadora (aleaciones). Nivel 2: polvo de neodimio, circuitos, placas de titanio (con Materiales compuestos 2) y componentes (con Electrónica 3). Nivel 3: imanes (con Electrónica 4). +10 % de producción de la Refinería y de las plantas de la industria por nivel, y −0,5 % de merma por nivel en la Fundición y la Planta electromagnética.",
   }),
   reprocesado: t({
     id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
@@ -411,7 +411,7 @@ export const TECH_BONUS = {
   /** Extracción y bodega de las naves mineras por nivel. */
   miningRatePerLevel: 0.1,
   miningHoldPerLevel: 0.1,
-  /** Producción extra de la refinería por nivel de Refinado eficiente. */
+  /** Producción extra de la Refinería por nivel de Refinado eficiente (las plantas de la industria usan CHAIN.outputPerRefinado, el mismo valor). */
   refineryPerLevel: 0.1,
 };
 
