@@ -29,6 +29,8 @@ export interface FleetInput {
   groups: ShipGroupInput[];
   /** Multiplicador de eficacia (defensas con poca energía, por ejemplo). Por defecto 1. */
   efficiency?: number;
+  /** Fase 2: multiplicador del hélix que cuesta huir (postura orbital alta 0,6; baja 1,5). Por defecto 1. */
+  fleeCost?: number;
   /** Munición básica a bordo por línea. Sin dato: sin límite (piratas, simulaciones). */
   supply?: Partial<Supplies>;
   /**
@@ -56,6 +58,11 @@ export interface FleetInput {
 export interface SideInput {
   name: string;
   fleets: FleetInput[];
+  /**
+   * Fase 2: ¿puede este bando emboscar? (doctrina emboscada en terreno que lo
+   * permite). Por defecto sí; tus defensores e interceptores necesitan Sensores 4.
+   */
+  ambushReady?: boolean;
   /**
    * Bonos de investigación: daño extra por tipo (0.06 = +6 %), escudo extra,
    * casco extra y daño extra contra defensas (bombardeo orbital).
@@ -189,4 +196,6 @@ export interface BattleResult {
   debris: { ferrita: number; silicio: number };
   /** Nombre de cada bando (para batallas entre NPC, donde no hay "tus fuerzas"). */
   names?: { atacante: string; defensor: string };
+  /** Fase 2: terreno donde se combatió (las batallas de antes no lo guardan). */
+  terrainId?: string;
 }

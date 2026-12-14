@@ -171,6 +171,16 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `galaxy/map2d.tsx`: el mapa 2D de antes, de respaldo si el navegador no tiene WebGL o la escena falla.
 - Calidad: automática (ligera en móvil o equipos con ≤ 4 núcleos), se baja sola si los FPS caen y el jugador puede elegirla (se guarda en `nova-command/galaxia-calidad`).
 
+## Terreno en todas las batallas (Fase 2, save v19)
+
+- `game/terrain.ts`: terreno del asedio a un cuerpo (`siegeTerrainAt`): estrella azul o blanca → estrella; cinturón en el sistema o luna grande → asteroides; gigante gaseoso o seguridad baja / sin ley → nebulosa; el resto → abierto. Determinista con la semilla.
+- Postura orbital (`PlanetGuard.orbitalPosture`, pestaña Defensa planetaria): alta fuerza espacio abierto y el salto de huida cuesta un 40 % menos de hélix; media deja el natural; baja busca cobertura (asteroides o nebulosa), pero huir cuesta un 50 % más y caen un 50 % más de satélites solares. Se elige con Sensores 1 o un oficial en el planeta.
+- Intercepciones, emboscadas a convoyes y batallas de sucesos: `spaceTerrain` / `interceptTerrain` según la seguridad (alta 70/20/10, baja 40/35/25, sin ley 20/40/40: abierto / nebulosa / asteroides).
+- Armas (`combat/battle.ts`): en asteroides las armas L y los torpedos aciertan un 15 % menos y como mucho 1 nave XL por cada 15 puntos de frente; en nebulosa misiles y torpedos recuperan la mitad de la penalización; cerca de una estrella las celdas se gastan un 20 % más.
+- La emboscada (doctrina Emboscada en terreno que lo permite) de tus defensores e interceptores necesita Sensores 4 (`canAmbush`). Los rasgos de oficial siguen siendo descriptivos.
+- El terreno sale en el aviso de incursión con Sensores 4+ (`raidTerrain`), en el informe (`BattleResult.terrainId`, `SiegeReport.posture`) y en el visor de batalla.
+- Migración v18 → v19: postura media en todas las defensas.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.

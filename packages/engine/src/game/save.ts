@@ -362,6 +362,12 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 18, raids };
   },
+  // v18 → v19 (terreno): postura orbital "media" en todas las defensas
+  // planetarias. Media deja el terreno natural: nada cambia hasta que la toques.
+  18: (raw) => {
+    const planets = ((raw.planets as Raw[]) ?? []).map((p) => (p.guard ? { ...p, guard: { ...(p.guard as Raw), orbitalPosture: "media" } } : p));
+    return { ...raw, schemaVersion: 19, planets };
+  },
 };
 
 /** Reserva de materiales que reciben las partidas de antes de la v16. */

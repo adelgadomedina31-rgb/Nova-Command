@@ -163,7 +163,7 @@ export function raidWho(raid: Raid): string {
 /** Qué verías con más nivel de Sensores (null si ya lo ves todo). */
 export function sensorHint(level: number): string | null {
   if (level < 2) return "Con Sensores 2 verías el tamaño de la flota.";
-  if (level < 4) return "Con Sensores 4 verías su composición.";
+  if (level < 4) return "Con Sensores 4 verías su composición y el terreno del combate.";
   if (level < 6) return "Con Sensores 6 sabrías quién ataca y qué busca.";
   return null;
 }

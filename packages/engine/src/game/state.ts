@@ -3,7 +3,7 @@ import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/univ
 import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
-import type { Doctrine } from "../data/terrain";
+import type { Doctrine, OrbitalPosture } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId } from "../data/goods";
 import { createRng } from "../rng";
@@ -16,7 +16,7 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 18;
+export const SCHEMA_VERSION = 19;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -127,9 +127,15 @@ export interface PlanetGuard {
   others: DockedOrder;
   /** Formación de la flota defensora. */
   formation?: string;
+  /**
+   * Fase 2 · Postura orbital: alta (espacio abierto, huida fácil), media (el
+   * terreno natural) o baja (cobertura, pero huida difícil y más satélites
+   * caídos). Manda con Sensores 1 o un oficial en el planeta.
+   */
+  orbitalPosture: OrbitalPosture;
 }
 
-export const defaultGuard = (): PlanetGuard => ({ mode: "flotas", groups: [], unassigned: true, ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla" });
+export const defaultGuard = (): PlanetGuard => ({ mode: "flotas", groups: [], unassigned: true, ships: {}, ammoPct: 100, fuelPct: 50, doctrine: "defensa", others: "atracada", formation: "pantalla", orbitalPosture: "media" });
 
 export interface Planet {
   id: string;
@@ -528,6 +534,9 @@ export interface SiegeReport {
   destroyed?: Resources;
   /** Notas sueltas del final del asedio. */
   notes?: string[];
+  /** Fase 2: postura orbital con la que se defendió y terreno natural del planeta. */
+  posture?: OrbitalPosture;
+  naturalTerrain?: string;
 }
 
 export type GameEvent =

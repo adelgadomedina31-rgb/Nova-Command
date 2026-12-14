@@ -148,7 +148,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
           {raidIntel(r).objective && <Fact k="Buscan" v={OBJECTIVES[raidIntel(r).objective!].name} />}
           <Fact k="Detectada" v={clock(r.detectedAt ?? r.launchAt)} />
         </div>
-        <RaidIntelBlock raid={r} chips />
+        <RaidIntelBlock raid={r} chips game={game} />
         {nest && raidIntel(r).source && !nest.intel && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={`su nido (${nest.name})`} />}
       </Modal>
     );

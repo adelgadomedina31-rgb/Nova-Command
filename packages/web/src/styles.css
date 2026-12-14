@@ -2017,3 +2017,11 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .galaxy-stage:has(.g3-drawer) .g3-legend { display: none; }
   @keyframes g3-up { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
 }
+
+/* ───────────── Fase 2 · Terreno ───────────── */
+.terrain-line { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
+.chip.terrain { border-color: var(--line2); }
+.chip.terrain.t-asteroides { border-color: #b08a5a; color: #e2c08f; }
+.chip.terrain.t-nebulosa { border-color: #8a6bd1; color: #c7b4ff; }
+.chip.terrain.t-estrella { border-color: #e0b84a; color: #ffe08a; }
+.chip.terrain.t-abierto { border-color: #35d0e6; color: #9be8f3; }
