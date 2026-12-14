@@ -91,7 +91,7 @@ export function Amts({ res }: { res: Partial<Resources> }) {
 
 /* ───────────── Fase 5: bienes (raros y refinados) ───────────── */
 
-const GOOD_STYLE: Record<GoodId, { color: string; shape: JSX.Element }> = {
+const GOOD_STYLE: Record<GoodId, { color: string; shape: React.JSX.Element }> = {
   iridio: { color: "#9fc0dc", shape: <path d="M12 2.5l7.5 4.3v8.6L12 21.5l-7.5-6.1V6.8z M12 2.5v19 M4.5 6.8l15 8.6 M19.5 6.8l-15 8.6" /> },
   xenon: { color: "#b993ff", shape: <><circle cx="12" cy="12" r="4.2" /><ellipse cx="12" cy="12" rx="9.5" ry="3.6" /><ellipse cx="12" cy="12" rx="3.6" ry="9.5" /></> },
   cristal_plasma: { color: "#ff6fb4", shape: <path d="M12 2l6 7-6 13-6-13z M6 9h12 M9.5 9L12 22l2.5-13" /> },

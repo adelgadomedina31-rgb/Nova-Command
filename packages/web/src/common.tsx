@@ -1,4 +1,5 @@
 import { createContext, useContext, useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import * as RTooltip from "@radix-ui/react-tooltip";
 import type { GameState, GoodId, Goods, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
 import { Amt, ItemAmt, RES_NAME } from "./res";
@@ -446,3 +447,34 @@ export function PctSlider({ value, onCommit, label }: { value: number; onCommit:
     </div>
   );
 }
+
+/**
+ * Ventanita de información al pasar el ratón (Radix Tooltip). En táctil no se
+ * abre: lo importante debe verse también sin ella.
+ */
+export function Tip({ content, children, side = "bottom" }: { content: ReactNode; children: ReactNode; side?: "top" | "bottom" | "left" | "right" }) {
+  return (
+    <RTooltip.Root delayDuration={150}>
+      <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
+      <RTooltip.Portal>
+        <RTooltip.Content className="tip" side={side} sideOffset={6} collisionPadding={8}>
+          {content}
+          <RTooltip.Arrow className="tip-arrow" />
+        </RTooltip.Content>
+      </RTooltip.Portal>
+    </RTooltip.Root>
+  );
+}
+
+/** Filas «clave · valor» dentro de una ventanita. */
+export function TipRows({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <>
+      {rows.map(([k, v]) => (
+        <div key={k} className="tip-row"><span>{k}</span><span>{v}</span></div>
+      ))}
+    </>
+  );
+}
+
+export const TipProvider = RTooltip.Provider;

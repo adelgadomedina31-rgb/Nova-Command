@@ -13,7 +13,7 @@ import {
   hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
 } from "@nova/engine";
 import { CostLine, Fold, NumInput, ReqList, ShortageNote, queueLabel, type Act } from "./common";
-import { unitArt } from "./res";
+import { UnitArt } from "./cardart";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
 import { InfoTitle, WeaponSummary, useInfo } from "./info";
@@ -156,18 +156,13 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
   const check = canProduce(game, planet.id, id, n, { wait: true });
   const short = shortageOf(game, planet, unitCost(id, n));
   const canNow = Math.min(n, maxAffordable(planet, id));
-  const art = unitArt(id);
   const have = d.facility === "centro_defensa" ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
   const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]), game.speed, props.ratio);
   const info = useInfo();
   return (
-    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art unit-art" : ""}`}>
+    <div className={`card ${lock ? "locked" : ""} has-art unit-art`}>
       <TreeBtn kind="unidad" id={id} />
-      {art && (
-        <div className="card-art clickable" onClick={() => info({ kind: "unidad", id })}>
-          <img src={art} alt="" loading="lazy" draggable={false} />
-        </div>
-      )}
+      <UnitArt id={id} onClick={() => info({ kind: "unidad", id })} />
       <div className="card-head">
         <InfoTitle subject={{ kind: "unidad", id }}>{!c.immobile && <HullChip id={id} />}{c.name}</InfoTitle>
         <div className="level">Tienes {num(have)}</div>
