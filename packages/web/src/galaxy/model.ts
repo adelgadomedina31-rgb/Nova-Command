@@ -25,8 +25,9 @@ export interface Flight {
   kind: "propia" | "incursion" | "aliada" | "enemiga" | "neutral";
 }
 
-export type FilterId = "asteroides" | "piratas" | "colonias";
+export type FilterId = "sin_explorar" | "asteroides" | "piratas" | "colonias";
 export const FILTERS: { id: FilterId; label: string; hint: string }[] = [
+  { id: "sin_explorar", label: "Sin explorar", hint: "Sistemas a los que aún no mandaste una sonda" },
   { id: "asteroides", label: "Asteroides", hint: "Sistemas con cinturón y asteroides grandes" },
   { id: "piratas", label: "Piratas", hint: "Nidos que conoces y señales piratas" },
   { id: "colonias", label: "Mis colonias", hint: "Tu planeta natal, colonias y puestos avanzados" },
@@ -135,9 +136,10 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
 }
 
 /** ¿Cumple el sistema los filtros activos? Sin filtros, todos cumplen. */
-export function matchesFilters(s: StarSystem, filters: ReadonlySet<FilterId>, owned: ReadonlySet<number>, marks: ReadonlyMap<number, SysMarks>): boolean {
+export function matchesFilters(s: StarSystem, filters: ReadonlySet<FilterId>, owned: ReadonlySet<number>, marks: ReadonlyMap<number, SysMarks>, explored = true): boolean {
   if (filters.size === 0) return true;
   for (const f of filters) {
+    if (f === "sin_explorar" && !explored) return true;
     if (f === "asteroides" && s.bodies.some((b) => b.kind === "asteroide")) return true;
     if (f === "piratas") {
       const m = marks.get(s.system);
