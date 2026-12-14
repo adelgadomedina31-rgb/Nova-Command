@@ -6,15 +6,15 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import {
-  DIPLO_STATUS, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, diploStatus, eventRoles, eventTarget, missionName, targetName,
+  DIPLO_STATUS, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, diploStatus, eventRoles, eventTarget, missionName, raidTitle, targetName,
   type GameState,
 } from "@nova/engine";
 import { unitName } from "../army";
-import { RaidIntelBlock } from "../defense";
 import type { FleetRef } from "../fleetmodal";
 import { duration, num } from "../format";
 import type { Plan } from "../military";
 import type { MapRef } from "./objects";
+import { raidReadout } from "./model";
 
 const shipsLine = (ships: Record<string, number> | undefined) =>
   Object.entries(ships ?? {}).filter(([, n]) => n > 0).map(([id, n]) => `${unitName(id)} × ${num(n)}`).join(" · ");
@@ -59,12 +59,25 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
     const r = (game.raids ?? []).find((x) => x.id === at.id);
     if (!r) return null;
     const target = game.planets.find((x) => x.id === r.planetId);
+    const ro = raidReadout(game, r);
     tone = "bad";
-    kicker = "Incursión detectada";
+    kicker = `${raidTitle(r)} · Sensores ${ro.level}`;
     title = `Hacia ${target?.name ?? "tu planeta"} · llega en ${left(r.arriveAt)}`;
     body = (
       <>
-        <RaidIntelBlock raid={r} game={game} />
+        <div className="small">
+          {ro.source ? <>Ataca <b>{ro.source}</b>{ro.origin ? <> desde {ro.origin}</> : null}{ro.objective ? <> · busca <b>{ro.objective}</b></> : null}</> : <>Origen desconocido</>}
+        </div>
+        {ro.percent !== undefined && (
+          <div className="small">
+            Lleva el {ro.percent} % del viaje
+            {ro.distanceLeft !== undefined && <> · le quedan {ro.distanceExact ? "" : "unas "}<b>{num(ro.distanceLeft)}</b> u de distancia</>}
+          </div>
+        )}
+        {ro.size && <div className="small">Flota <b>{ro.size}</b></div>}
+        {ro.ships !== undefined && <div className="small"><b>{num(ro.ships)} naves</b>: {shipsLine(r.ships)}</div>}
+        {ro.level < 2 && <div className="small muted">Tus Sensores solo dan la hora de llegada; la dirección del arco es aproximada.</div>}
+        {ro.next && <div className="small muted">{ro.next}</div>}
         <div className="row nomt"><button className="btn small" onClick={() => onDetail({ type: "raid", id: r.id })}>Detalle e interceptar</button></div>
       </>
     );

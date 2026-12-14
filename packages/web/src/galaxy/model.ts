@@ -6,9 +6,9 @@
  */
 import type { MapRef } from "./objects";
 import {
-  GALAXIES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
-  regionOf, targetCoords, visibleRaids, worldById,
-  type GameState, type StarSystem,
+  GALAXIES, OBJECTIVES, RAID_SIZE_NAMES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, distance, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
+  raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
+  type GameState, type Raid, type StarSystem,
 } from "@nova/engine";
 
 export type Vec3 = [number, number, number];
@@ -26,7 +26,15 @@ export interface Flight {
   kind: "propia" | "jugador" | "incursion" | "aliada" | "enemiga" | "neutral";
   /** Qué es, para abrir su ficha al tocarlo. */
   ref: MapRef;
+  /**
+   * Llega desde fuera de lo que se dibuja (origen desconocido o en otra
+   * región): `from` vale -1 y el arco entra desde este ángulo (radianes).
+   */
+  entry?: number;
 }
+
+/** Ángulo de entrada fijo para una incursión sin origen visible: no delata de dónde viene. */
+export const entryAngle = (id: number) => ((id * 2654435761) % 360) * (Math.PI / 180);
 
 export type FilterId = "sin_explorar" | "asteroides" | "piratas" | "colonias";
 export const FILTERS: { id: FilterId; label: string; hint: string }[] = [
@@ -119,16 +127,23 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     }
   }
 
+  // Incursiones detectadas: siempre se ven llegar a su objetivo. El origen solo
+  // se dibuja si tus Sensores ya saben quién ataca (nivel 6) y está a la vista;
+  // si no, el arco entra desde fuera del mapa sin delatar de dónde viene.
   for (const r of visibleRaids(game)) {
-    const src = r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords;
-    if (!src) continue;
     let dst;
     try {
       dst = getPlanet(game, r.planetId).coords;
     } catch {
       continue;
     }
-    push({ key: `r${r.id}`, from: src.system, to: dst.system, progress: clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt)), kind: "incursion", ref: { type: "incursion", id: r.id } }, src.galaxy, dst.galaxy);
+    if (dst.galaxy !== gal || !inRegion.has(dst.system)) continue;
+    const progress = clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
+    const base = { key: `r${r.id}`, to: dst.system, progress, kind: "incursion" as const, ref: { type: "incursion", id: r.id } as MapRef };
+    const known = raidIntel(r).source !== undefined;
+    const src = known ? (r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords) : undefined;
+    if (src && src.galaxy === gal && inRegion.has(src.system) && src.system !== dst.system) out.push({ ...base, from: src.system });
+    else out.push({ ...base, from: -1, entry: entryAngle(r.id) });
   }
 
   for (const e of game.world?.events ?? []) {
@@ -137,6 +152,68 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     const kind = side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral";
     push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id } }, e.from.galaxy, e.coords.galaxy);
   }
+  return out;
+}
+
+/* ───────────── Ficha de una incursión según tus Sensores ───────────── */
+
+/** Lo que el mapa dice de una incursión detectada: más nivel de Sensores, más detalle. */
+export interface RaidReadout {
+  level: number;
+  /** Cuándo llega (se sabe siempre). */
+  arriveAt: number;
+  /** Parte del viaje recorrida, 0–100 (Sensores 2+). */
+  percent?: number;
+  /** Distancia que le queda: aproximada con Sensores 2–3, exacta con 4+. */
+  distanceLeft?: number;
+  distanceExact?: boolean;
+  /** Tamaño aproximado (2–3) o número exacto de naves (4+). */
+  size?: string;
+  ships?: number;
+  /** Quién ataca, desde dónde y qué busca (6+). */
+  source?: string;
+  origin?: string;
+  objective?: string;
+  /** Lo que verías con un nivel más. */
+  next: string | null;
+}
+
+const raidOrigin = (game: GameState, r: Raid) =>
+  r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords;
+
+/** Lo que sabes de una incursión ya detectada, tal como lo enseña el mapa. Puro. */
+export function raidReadout(game: GameState, r: Raid): RaidReadout {
+  const level = r.intelLevel ?? 0;
+  const out: RaidReadout = { level, arriveAt: r.arriveAt, next: null };
+  const progress = clamp01((game.now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
+  let target;
+  try {
+    target = getPlanet(game, r.planetId).coords;
+  } catch {
+    target = undefined;
+  }
+  const from = raidOrigin(game, r);
+  const total = from && target ? distance(from, target) : undefined;
+  if (level >= 2) {
+    out.percent = Math.round(progress * 100);
+    if (total !== undefined) {
+      const left = total * (1 - progress);
+      out.distanceExact = level >= 4;
+      out.distanceLeft = level >= 4 ? Math.round(left) : Math.max(500, Math.round(left / 500) * 500);
+    }
+  }
+  if (level >= 2 && level < 4) out.size = RAID_SIZE_NAMES[raidSize(r.ships)];
+  if (level >= 4) out.ships = Object.values(r.ships).reduce((a, n) => a + (n > 0 ? n : 0), 0);
+  if (level >= 6) {
+    out.source = r.source;
+    if (from) out.origin = `[${from.galaxy}:${from.system}:${from.position}]`;
+    if (r.objective) out.objective = OBJECTIVES[r.objective]?.name;
+  }
+  out.next =
+    level < 2 ? "Con Sensores 2 verías su tamaño, cuánto le queda y la distancia aproximada."
+    : level < 4 ? "Con Sensores 4 verías cuántas naves trae, de qué clases y la distancia exacta."
+    : level < 6 ? "Con Sensores 6 sabrías quién ataca, desde dónde y qué busca."
+    : null;
   return out;
 }
 
