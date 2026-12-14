@@ -41,7 +41,7 @@ advance(g, now - 60_000);
 console.log(g.reports.slice(-3).map((r) => `${r.title} ${r.outcome} ${r.battle?.reason ?? ""}`).join("\n"));
 // Y una incursión en camino.
 const other = g.nests.find((n) => n !== nest && n.destroyedAt === null)!;
-g.raids.push({ id: g.nextId++, nestId: other.id, planetId: p.id, ships: { caza_ligero: 20, fragata: 6, destructor: 2 }, launchAt: now - 3_600_000, arriveAt: now + 2 * 3_600_000, objective: "saqueo" });
+g.raids.push({ id: g.nextId++, nestId: other.id, planetId: p.id, ships: { caza_ligero: 20, fragata: 6, destructor: 2 }, launchAt: now - 3_600_000, arriveAt: now + 2 * 3_600_000, objective: "saqueo", detectedAt: now - 3_600_000, intelLevel: 6, source: other.name });
 g.now = now - 30_000;
 writeFileSync(out, serialize(g));
 console.log("ok", out, PIRATE_TIERS[4]!.bounty);

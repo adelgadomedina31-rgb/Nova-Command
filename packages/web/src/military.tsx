@@ -11,7 +11,7 @@ import {
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
   eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
-  raidSourceName, operationBalance,
+  operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS,
 } from "@nova/engine";
 import { CostLine, NumInput, type Act } from "./common";
@@ -326,8 +326,9 @@ function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnTy
   }
   // Incursiones: tus sensores ya las han escaneado.
   if (target.type === "incursion") {
-    const r = game.raids.find((x) => x.id === target.raidId);
-    if (r) return { advice: scanAdvice(r.ships), at: game.now, title: `Incursión · ${raidSourceName(game, r)}` };
+    const r = visibleRaids(game).find((x) => x.id === target.raidId);
+    const ships = r ? raidIntel(r).ships : undefined;
+    if (r && ships) return { advice: scanAdvice(ships), at: game.now, title: raidTitle(r) };
   }
   // Mundos vecinos: con Inteligencia en la Embajada se conoce su guarnición.
   if (target.type === "mundo" && embassyLevel(game) >= EMBASSY.intelLevel) {
@@ -1056,13 +1057,14 @@ export function RaidBanner({ game, planet, onIntercept }: { game: GameState; pla
   if (raids.length === 0) return null;
   const r = raids[0]!;
   const nest = game.nests.find((n) => n.id === r.nestId);
-  const total = Object.values(r.ships).reduce((a, x) => a + x, 0);
+  const k = raidIntel(r);
+  const force = k.ships ? `${Object.values(k.ships).reduce((a, x) => a + x, 0)} naves` : k.size ? `una flota ${RAID_SIZE_NAMES[k.size]}` : "una flota";
   return (
     <div className="banner alert-banner">
       <div>
-        <b>⚠ Incursión pirata en {duration(r.arriveAt - game.now)} · {OBJECTIVES[r.objective ?? "saqueo"].name.toLowerCase()}</b>
+        <b>⚠ {raidTitle(r)} en {duration(r.arriveAt - game.now)}{k.objective ? ` · ${OBJECTIVES[k.objective].name.toLowerCase()}` : ""}</b>
         <div className="small">
-          {raidSourceName(game, r)} manda {total} naves contra {planet.name}. Pelearán por capas tu flota defensora, la órbita y la superficie; si cae
+          {raidWho(r)} manda {force} contra {planet.name}. Pelearán por capas tu flota defensora, la órbita y la superficie; si cae
           todo, cumplen su objetivo. Revisa la pestaña Defensa planetaria. {raids.length > 1 ? `Hay ${raids.length} incursiones en camino.` : ""}
         </div>
       </div>

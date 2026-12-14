@@ -347,6 +347,21 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       routes: ((raw.routes as Raw[]) ?? []).map(own),
     };
   },
+  // v17 → v18 (sensores): las incursiones ya no se ven al salir. Las que están
+  // en vuelo ya las veías: se marcan detectadas al salir, con tu nivel actual
+  // de Sensores, y su aviso ya salió.
+  17: (raw) => {
+    const level = ((raw.research as Raw)?.sensores as number) ?? 0;
+    const nests = (raw.nests as Raw[]) ?? [];
+    const civs = ((((raw.world as Raw)?.diplomacy as Raw)?.civs as Raw[]) ?? []);
+    const raids = ((raw.raids as Raw[]) ?? []).map((r) => {
+      const civ = civs.find((c) => c.id === r.civId);
+      const nest = nests.find((n) => n.id === r.nestId);
+      const source = (civ?.name ?? nest?.name) as string | undefined;
+      return { ...r, detectedAt: r.launchAt, intelLevel: level, announced: true, ...(source ? { source } : {}), ...(r.civId ? { civ: true } : {}) };
+    });
+    return { ...raw, schemaVersion: 18, raids };
+  },
 };
 
 /** Reserva de materiales que reciben las partidas de antes de la v16. */

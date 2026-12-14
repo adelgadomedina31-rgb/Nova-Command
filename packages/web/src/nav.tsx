@@ -4,7 +4,7 @@
  * deslizante en el móvil. Cada asentamiento muestra solo lo que tiene
  * sentido en él: una luna no tiene investigación ni astillero de naves.
  */
-import type { GameState, Planet } from "@nova/engine";
+import { visibleRaids, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "energia" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
@@ -120,12 +120,12 @@ export function SideNav(props: {
     if (id === "municion" && planet.production.fabrica_municion.length > 0) return { kind: "dot" };
     if (id === "dique" && planet.production.dique_lunar.length > 0) return { kind: "dot" };
     if (id === "academia" && planet.academy.length > 0) return { kind: "dot" };
-    if (id === "piratas" && game.raids.length > 0) return { kind: "alert" };
+    if (id === "piratas" && visibleRaids(game).length > 0) return { kind: "alert" };
     if (id === "sucesos") {
       const n = (game.world?.events ?? []).filter((e) => !e.done).length;
       return n > 0 ? { kind: "count", n } : null;
     }
-    if (id === "guardia" && game.raids.some((r) => r.planetId === planet.id)) return { kind: "alert" };
+    if (id === "guardia" && visibleRaids(game).some((r) => r.planetId === planet.id)) return { kind: "alert" };
     if (id === "movimientos" && game.missions.length > 0) return { kind: "count", n: game.missions.length };
     if (id === "informes" && unread > 0) return { kind: "count", n: unread };
     if (id === "mercado" && (game.market?.orders.length || game.contracts?.some((c) => c.status === "activo"))) return { kind: "dot" };

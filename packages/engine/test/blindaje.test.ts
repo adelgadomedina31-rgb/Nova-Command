@@ -115,9 +115,12 @@ describe("interceptar una incursión", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     g.nests = g.nests.slice(0, 1);
     const p = g.planets[0]!;
+    g.research.sensores = 7;
     advance(g, g.nests[0]!.nextRaidAt + 1);
     const raid = g.raids[0]!;
     expect(raid).toBeTruthy();
+    // Solo se puede salir a interceptarla cuando los sensores la ven.
+    advance(g, raid.detectedAt + 1);
     p.ships = { ...p.ships, destructor: 1 };
     addStock(p, "helix", 50_000);
     const sent = sendMission(g, p.id, "ataque", { type: "incursion", raidId: raid.id, planetId: p.id }, { destructor: 1 }, g.now);
@@ -134,9 +137,12 @@ describe("interceptar una incursión", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     g.nests = g.nests.slice(0, 1);
     const p = g.planets[0]!;
+    g.research.sensores = 7;
     advance(g, g.nests[0]!.nextRaidAt + 1);
     const raid = g.raids[0]!;
     expect(raid).toBeTruthy();
+    // Solo se puede salir a interceptarla cuando los sensores la ven.
+    advance(g, raid.detectedAt + 1);
     expect(g.world).toBeTruthy();
     const wayAt = Math.round(g.now + (raid.arriveAt - g.now) * 0.3);
     g.world!.events.push(newEvent(g, "patrulla", g.now, p.coords, "La Vanguardia sale al paso", "", wayAt, {

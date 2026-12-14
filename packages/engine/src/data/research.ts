@@ -148,7 +148,7 @@ export const TECHS = {
     id: "sensores", name: "Sensores", branch: "Sensores y guerra electrónica",
     baseCost: { ferrita: 200, silicio: 800, helio3: 200 }, costGrowth: 2, lab: 2,
     requires: { electronica: 1 },
-    effect: "Sondas de espionaje. Más nivel: ves antes las incursiones que se acercan.",
+    effect: "Sondas de espionaje y alerta temprana. Ves venir las incursiones cuando les queda el 12 % del vuelo, +6 % por nivel (hasta el 55 %; +10 % si tienes una flota yendo a su sistema). Nivel 2: tamaño de la flota. Nivel 4: su composición. Nivel 6: quién ataca y qué busca. También amplía el alcance para ver nidos.",
   }),
   terraformacion: t({
     id: "terraformacion", name: "Terraformación", branch: "Industria",
