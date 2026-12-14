@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  BUILDINGS, CHAIN_LINES, PLANTS, linesOf, lineRate, type PlantId, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
@@ -18,6 +18,7 @@ import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, Tip, TipProvider, 
 import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
+import { IndustryScreen } from "./industry-ui";
 import { QueueFab, QueueModal, queueSummary } from "./orders";
 import { TreeBtn, TreeProvider } from "./tree";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
@@ -558,6 +559,7 @@ function Game(props: {
           {view === "defensa" && <DefenseView game={g} planet={planet} act={act} />}
           {view === "municion" && <AmmoView game={g} planet={planet} act={act} />}
           {view === "energia" && <EnergyView game={g} planet={planet} act={act} />}
+          {view === "industria" && <IndustryScreen game={g} planet={planet} act={act} />}
           {view === "dique" && <DockView game={g} planet={planet} act={act} />}
           {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
           {view === "flotas" && <FleetView game={g} planet={planet} act={act} onPirates={() => setTab("piratas")} />}
@@ -723,7 +725,7 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias"] },
   {
     id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
+    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
     soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
   { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_bienes", "puerto_comercial"] },
@@ -885,7 +887,13 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const b = productionRates(next, ctx).helix;
     return `${signed(b - a)} hélix/h (si el extractor da helio-3 suficiente) · ${en()} energía`;
   }
-  if (id === "refineria") return `${num(refineryRate(game, next, 1))} refinados/h con la receta elegida · ${en()} energía`;
+  if (id === "refineria") return `${num(refineryRate(game, { ...next, refinery: "helix" }, 1))} hélix/h del tanque · ${en()} energía`;
+  if ((PLANTS as readonly string[]).includes(id)) {
+    const a = planet.buildings[id] ?? 0;
+    const b = next.buildings[id] ?? 0;
+    if (a <= 0) return `Abre ${linesOf(id as PlantId).length} líneas de producción (pantalla Industria) · cada línea al 100 % gasta ${num(BUILDINGS[id].energyUse! * b * 1.1 ** b)} de energía`;
+    return `Todas sus líneas un ${Math.round(((b * 1.1 ** b) / (a * 1.1 ** a) - 1) * 100)} % más rápidas · más energía por línea encendida`;
+  }
   if (id === "puerto_comercial") return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, next)).toFixed(1)} % en el mercado de la región · ${en()} energía`;
   if (id === "laboratorio") return `Investigación más rápida · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   return "";
@@ -952,8 +960,15 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       return `Refina hasta ${num(cap)} helio-3/h → ${num(cap / helixRatio(game.research))} hélix/h${energyUse}`;
     }
     case "refineria": {
-      const r = refineryRate(game, { ...p, refinery: p.refinery ?? "aleaciones" }, 1);
-      return `${num(r)} ${p.refinery ? ITEM_NAMES[p.refinery].toLowerCase() : "aleaciones"}/h${energyUse}`;
+      const r = refineryRate(game, { ...p, refinery: "helix" }, 1);
+      return `${num(r)} hélix/h del helio-3 guardado${energyUse}`;
+    }
+    case "fundicion":
+    case "laminadora":
+    case "planta_electromagnetica":
+    case "fabrica_componentes": {
+      const parts = linesOf(id).filter((l) => !CHAIN_LINES[l].credits).map((l) => `${num(lineRate(game, { ...p, industry: { lines: { [l]: 100 } } }, l, 1))} ${ITEM_NAMES[CHAIN_LINES[l].output].toLowerCase()}`);
+      return `Por línea al 100 %: ${parts.join(" · ")} tandas/h · −${num(d.energyUse! * level * 1.1 ** level)} energía por línea`;
     }
     case "puerto_comercial": return `Impuesto ${(100 * taxRate(game, localStation(game, planet).id, p)).toFixed(1)} %${energyUse}`;
   }
@@ -962,7 +977,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
 
 /** Raros y refinados guardados frente al tope del Almacén de bienes. */
 function GoodsStock({ game, planet }: { game: GameState; planet: Planet }) {
-  const rows = STORED_GOODS.filter((g) => (planet.goods?.[g] ?? 0) >= 1 || (game && planet.refinery === g));
+  const rows = STORED_GOODS.filter((g) => (planet.goods?.[g] ?? 0) >= 1);
   if (rows.length === 0) return null;
   return (
     <div className="goods-stock">
@@ -1025,7 +1040,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
           <span className="small"><b>Refinar también el helio-3 del tanque</b><span className="muted"> · a tope aunque el extractor dé menos</span></span>
         </label>
       )}
-      {(id === "almacen_bienes" || id === "refineria" || id === "extractor_raros") && <GoodsStock game={game} planet={planet} />}
+      {(id === "almacen_bienes" || id === "extractor_raros" || (PLANTS as readonly string[]).includes(id)) && <GoodsStock game={game} planet={planet} />}
       {id === "planta_baterias" && lvl > 0 && (
         <PctSlider
           label={<>Ritmo de carga · {num(Math.max(0, productionRates(planet, { speed: game.speed, research: game.research, state: game }).batteries))} baterías/h</>}

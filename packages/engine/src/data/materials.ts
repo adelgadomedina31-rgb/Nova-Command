@@ -37,22 +37,27 @@ export const CIVIL_MATERIAL_SHARE: Record<"L" | "XL", Partial<Record<MaterialId,
   XL: { componentes: 0.025, imanes: 0.01 },
 };
 
-/** Bienes por lote de munición especial. */
+/**
+ * Bienes por lote de munición especial (decisión 7 del plan): la especial se
+ * fabrica en el Arsenal con bienes intermedios: lingotes de titanio para los
+ * núcleos, circuitos básicos para la guía y polvo de neodimio para las
+ * cargas magnéticas. La munición básica sigue siendo de ferrita y silicio.
+ */
 export const AMMO_MATERIALS: Record<string, Goods> = {
-  lote_perforante: { placas_titanio: 3 },
-  lote_alta_velocidad: { placas_titanio: 2 },
-  lote_guiada: { componentes: 4 },
-  lote_tungsteno: { placas_titanio: 3, imanes: 1 },
-  lote_nucleo_iridio: { placas_titanio: 5, imanes: 2 },
-  lote_multiespectral: { componentes: 2 },
-  lote_gamma: { componentes: 3 },
-  lote_plasma_estabilizado: { imanes: 2 },
-  lote_plasma_sobrecargado: { imanes: 3 },
-  lote_ion_saturado: { componentes: 2, imanes: 1 },
-  lote_misil_perforante: { placas_titanio: 2 },
-  lote_termobarico: { componentes: 2 },
-  lote_torpedo_guiado: { componentes: 5 },
-  lote_torpedo_fusion: { imanes: 4, placas_titanio: 3 },
+  lote_perforante: { lingote_titanio: 4 },
+  lote_alta_velocidad: { lingote_titanio: 3 },
+  lote_guiada: { circuito_basico: 6 },
+  lote_tungsteno: { lingote_titanio: 4, polvo_neodimio: 2 },
+  lote_nucleo_iridio: { lingote_titanio: 7, polvo_neodimio: 3 },
+  lote_multiespectral: { circuito_basico: 3 },
+  lote_gamma: { circuito_basico: 5 },
+  lote_plasma_estabilizado: { polvo_neodimio: 3 },
+  lote_plasma_sobrecargado: { polvo_neodimio: 4 },
+  lote_ion_saturado: { circuito_basico: 3, polvo_neodimio: 2 },
+  lote_misil_perforante: { lingote_titanio: 3 },
+  lote_termobarico: { circuito_basico: 3 },
+  lote_torpedo_guiado: { circuito_basico: 7 },
+  lote_torpedo_fusion: { polvo_neodimio: 6, lingote_titanio: 4 },
 };
 
 /** Bienes que cuesta una unidad (nave, defensa o lote de munición). */

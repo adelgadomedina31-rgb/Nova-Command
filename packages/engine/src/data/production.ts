@@ -17,7 +17,7 @@ export const FACILITY_NAMES: Record<FacilityId, string> = {
   astillero_mediano: "Astillero mediano",
   astillero_orbital: "Astillero orbital",
   centro_defensa: "Centro de defensa",
-  fabrica_municion: "Fábrica de munición",
+  fabrica_municion: "Arsenal",
   dique_lunar: "Dique lunar",
 };
 

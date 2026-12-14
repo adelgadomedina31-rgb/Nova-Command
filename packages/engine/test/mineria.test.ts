@@ -127,7 +127,7 @@ describe("materiales avanzados", () => {
     expect(unitGoods("acorazado").componentes).toBeGreaterThan(0);
     expect(unitGoods("titan").imanes).toBeGreaterThan(0);
     expect(unitGoods("colonizadora")).toEqual({});
-    expect(unitGoods("lote_perforante").placas_titanio).toBeGreaterThan(0);
+    expect(unitGoods("lote_perforante").lingote_titanio).toBeGreaterThan(0);
   });
 
   it("sin placas no se encarga un destructor; con ellas se pagan al empezar y se devuelven al cancelar", () => {

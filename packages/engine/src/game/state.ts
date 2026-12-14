@@ -6,6 +6,7 @@ import type { BattleResult } from "../combat/types";
 import type { Doctrine, OrbitalPosture } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId } from "../data/goods";
+import type { LineId } from "../data/chains";
 import { createRng } from "../rng";
 import { emptySupplies, type Supplies } from "../data/weapons";
 import type { Formation } from "../data/formations";
@@ -16,7 +17,7 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 20;
+export const SCHEMA_VERSION = 21;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -201,8 +202,13 @@ export interface Planet {
   ammoAuto: boolean;
   /** Fase 5: bienes almacenados (raros y refinados). */
   goods: Goods;
-  /** Receta de la refinería (null: parada). */
+  /** Receta de la Refinería (null: parada). Desde la Fase 3 solo hace hélix. */
   refinery: RecipeId | null;
+  /**
+   * Fase 3 (industria): ritmo de cada línea de las plantas (0 a 100 %; si no
+   * está, apagada) y si la Sobrecarga industrial está encendida.
+   */
+  industry?: PlanetIndustry;
   /** Ritmo de la Planta de hélix en % (100 por defecto). */
   helixPct?: number;
   /** La Planta de hélix también refina el helio-3 guardado en el tanque (no solo el recién extraído). */
@@ -215,6 +221,11 @@ export interface Planet {
   wrecked?: Record<string, number>;
   /** Daño de los edificios por bombardeo (0..1): rinden menos hasta repararlos. */
   buildingDamage?: Partial<Record<BuildingId, number>>;
+}
+
+export interface PlanetIndustry {
+  lines?: Partial<Record<LineId, number>>;
+  overload?: boolean;
 }
 
 /**

@@ -201,6 +201,15 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - Nombres con nivel de detalle: siempre los de natal, colonias, el elegido y los sistemas con flotas o vuelos. Los demás salen al acercar la cámara, cerca del foco; muy cerca se añade el resumen «5p · 9l · ☄ · h69».
 - No hay sistemas binarios en el motor, así que no se dibujan.
 
+## Industria: cadenas de producción (Fase 3, save v21)
+
+- `data/chains.ts`: 6 bienes intermedios (`INTERMEDIATE_GOODS` en `data/goods.ts`) y 4 plantas por niveles (Fundición, Planta electromagnética, Laminadora, Fábrica de componentes). Cada planta tiene líneas (`CHAIN_LINES`) con su ritmo 0–100 % en `Planet.industry.lines`; el nivel acelera todas y cada línea encendida gasta energía (`plantEnergyShare`).
+- Merma por línea (`lineLoss`): base 6–12 %, −0,5 % por nivel de sus tecnologías, mínimo 4 %. `metalurgia` (y Sobrecarga en nivel 2) y `nano_fabricacion` (líneas `n_*` que saltan una etapa con energía ×3 y créditos por tanda, contados en `creditRates`).
+- Motor de flujos (`industryFlows` en `game/industry.ts`): cada tramo de `advance` calcula ritmos constantes para extractor de raros, Refinería (solo hélix), Planta de hélix, líneas y Sobrecarga. Cada línea tiene un freno por bien: un bien vacío reparte lo que llega entre sus consumidores y un almacén lleno frena a sus productores; los frenos se recalculan hasta que no cambian. `productionRates` (con `state` en el contexto) devuelve `industry` y descuenta de `perHour` lo que gasta. `industryNextEvent` hace suceso cuando un bien se agota o se llena, así que de golpe = a pasos (prueba en `test/industria.test.ts`).
+- La Planta de baterías gasta celdas brutas y, sin ellas, silicio. El Arsenal (`fabrica_municion`) pide intermedios para la munición especial (`AMMO_MATERIALS`).
+- Migración v20 → v21: si había Refinería de nivel N, las 4 plantas reciben nivel N y la receta antigua pasa a sus líneas (`REFINERY_TO_LINES`); la Refinería se queda con el hélix.
+- Web: pantalla `industry-ui.tsx` (menú del asentamiento → Industria) con el diagrama de la cadena y las líneas.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.
@@ -208,5 +217,5 @@ El plan de actualización por fases (sensores, terreno, cadenas de producción, 
 ### Hélix, almacén de bienes y botín detallado (save v15)
 
 - **Fuentes de hélix**: Planta de hélix (`HELIX.factor` 16) con `Planet.helixFromStock` para refinar también el helio-3 del tanque (gasto neto negativo en `perHour.helio3`; `advance` programa el suceso de tanque vacío); investigación `catalisis_helix` (`helixRatio`, `helixPlantCap`); receta `helix` en la Refinería (1,5 helio-3); minería en gigantes gaseosos (`MINING.mixGas`); convoyes cisterna (`TANKER`, `WorldEvent.tanker`, `rewardGoods` pagado en el planeta de la escolta); el mercader suele traer hélix.
-- **Almacén de bienes** (`almacen_bienes`): tope por bien para `STORED_GOODS` (`goodsCapacity`); `industryStep` deja de producir con el tope lleno. Lo que llega en flotas se guarda aunque se pase. `deserialize` rellena con 0 los edificios nuevos.
+- **Almacén de bienes** (`almacen_bienes`): tope por bien para `STORED_GOODS` (`goodsCapacity`); la industria deja de producir con el tope lleno. Lo que llega en flotas se guarda aunque se pase. `deserialize` rellena con 0 los edificios nuevos.
 - **Informes**: `salvage` (lo que subió), `salvageFound` (todo lo que había), `stolen` (recursos y bienes que te robaron), `received` (pago en bienes). Un saqueo pirata también se lleva hélix, baterías y bienes (`RAID_GOODS`); al rechazar una incursión se recupera lo de los restos en el planeta.

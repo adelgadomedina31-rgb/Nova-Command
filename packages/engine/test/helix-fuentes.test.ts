@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GOODS_STORE, HELIX, MINING, advance, createGame, deserialize, findBody, goodsCapacity, helixRatio, miningMix, productionRates, serialize,
-  setHelixFromStock, setRecipe, storageCapacity, systemAt, type GameState,
+  setHelixFromStock, setLinePct, setRecipe, storageCapacity, systemAt, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -84,9 +84,11 @@ describe("almacén de bienes", () => {
     expect(goodsCapacity(p, "aleaciones")).toBe(Math.floor(storageCapacity(6) * GOODS_STORE.share));
     expect(goodsCapacity(p, "bateria")).toBe(Infinity);
     p.buildings.almacen_bienes = 0;
-    p.buildings.refineria = 12;
+    p.buildings.fundicion = 12;
+    p.buildings.laminadora = 12;
     p.resources = { ferrita: 1e6, silicio: 1e6, helio3: 1e6 };
-    setRecipe(g, p.id, "aleaciones", T0);
+    expect(setLinePct(g, p.id, "f_aleacion_bruta", 100, T0).ok).toBe(true);
+    expect(setLinePct(g, p.id, "l_aleaciones", 100, T0).ok).toBe(true);
     advance(g, T0 + 100 * HOUR);
     expect(p.goods.aleaciones).toBeLessThanOrEqual(GOODS_STORE.base + 1e-6);
     expect(p.goods.aleaciones).toBeGreaterThan(GOODS_STORE.base - 1);

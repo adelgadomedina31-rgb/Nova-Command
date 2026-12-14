@@ -307,10 +307,10 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
   return (
     <>
       <section className="panel intro">
-        <div className="lbl">Fábrica de munición · {planet.name} · nivel {lvl}</div>
+        <div className="lbl">Arsenal · {planet.name} · nivel {lvl}</div>
         <div className="small">
           {lvl === 0
-            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de cada munición; " : ""}construye la Fábrica de munición en Industria para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
+            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de cada munición; " : ""}construye el Arsenal en Industria para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
             : `El depósito tiene tres líneas que se reponen solas; la munición especial se encarga por lotes en su propia cola.${planet.kind === "luna" ? ` En una luna ${MOON_SIZE_NAMES[moonSizeOf(planet)]} la fábrica es más pequeña (la mitad de depósito).` : ""}`}
         </div>
       </section>

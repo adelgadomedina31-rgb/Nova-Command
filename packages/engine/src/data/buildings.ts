@@ -51,7 +51,12 @@ export type BuildingId =
   // Baterías: se fabrican con la energía que sobra.
   | "planta_baterias"
   // Diplomacia con las civilizaciones vecinas.
-  | "embajada";
+  | "embajada"
+  // Fase 3 (industria): plantas de las cadenas de producción.
+  | "fundicion"
+  | "laminadora"
+  | "planta_electromagnetica"
+  | "fabrica_componentes";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa" | "diplomacia";
 
@@ -67,7 +72,7 @@ export interface BuildingDef {
   costGrowth: number;
   /** Mina: recurso y factor de producción por hora (P = factor · N · 1.1^N · MINE_BONUS · velocidad). */
   produces?: { resource: ResourceId; factor: number };
-  /** Consumo de energía: factor · N · 1.1^N. */
+  /** Consumo de energía: factor · N · 1.1^N (en las plantas de la industria, por cada línea al 100 %). */
   energyUse?: number;
   /** Central: energía producida = factor · N · 1.1^N. */
   energyOut?: number;
@@ -209,12 +214,12 @@ export const BUILDINGS = {
     description: "Forma oficiales que mandan las flotas y entrena tripulaciones. Cada nivel: un oficial más; entrena oficiales hasta el nivel de academia ÷ 2 (máx. 4) y pilotos hasta Experimentado.",
   }),
   fabrica_municion: def({
-    id: "fabrica_municion", name: "Fábrica de munición", kind: "industria",
+    id: "fabrica_municion", name: "Arsenal", kind: "industria",
     baseCost: { ferrita: 1500, silicio: 800, helio3: 400 }, costGrowth: 2, energyUse: 12,
     requires: { centro_defensa: 1 }, requiresTech: { quimica_municion: 1 },
     onlyOn: EVERYWHERE,
     moonMax: [2, 4, 6],
-    description: "Repone sola el depósito de munición básica (las flotas cargan de ahí al salir) y fabrica munición especial en su propia cola. En una luna es más pequeña: la mitad de depósito.",
+    description: "Repone solo el depósito de munición básica con ferrita y silicio (las flotas cargan de ahí al salir) y fabrica munición especial en su propia cola, que pide bienes intermedios: lingotes de titanio, circuitos básicos y polvo de neodimio. En una luna es más pequeño: la mitad de depósito.",
   }),
   astillero_orbital: def({
     id: "astillero_orbital", name: "Astillero orbital", kind: "industria",
@@ -242,7 +247,7 @@ Object.assign(BUILDINGS, {
     id: "refineria", name: "Refinería", kind: "industria",
     baseCost: { ferrita: 4000, silicio: 2500, helio3: 1000 }, costGrowth: 1.8, energyUse: 15,
     requires: { fabrica_robots: 2 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
-    description: "Convierte recursos y raros en refinados que valen más: aleaciones, componentes, placas de titanio, imanes o hélix. Se reconfigura cuando quieras (una receta a la vez) y permite reprocesar naves y defensas.",
+    description: "Química de combustible: refina en hélix el helio-3 que tienes guardado en el tanque, y permite reprocesar naves y defensas. Las aleaciones, los componentes, las placas y los imanes ya no salen de aquí: salen de la Fundición, la Laminadora, la Planta electromagnética y la Fábrica de componentes.",
   }),
   puerto_comercial: def({
     id: "puerto_comercial", name: "Puerto comercial", kind: "almacen",
@@ -307,6 +312,36 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2000, silicio: 3000, helio3: 500 }, costGrowth: 1.8, energyUse: 15,
     requires: { laboratorio: 1 },
     description: "Casa de embajadores y traductores. Abre la Diplomacia con las civilizaciones vecinas: ver su actitud, declarar la guerra, firmar la paz, regalos y trueques de recursos por hora. Cada nivel da más trueques a la vez, más volumen y menos comisión; nivel 2 mejora la actitud de las no belicosas, 3 te deja ver su fuerza y sus planes, 4 permite pactos de no agresión y 6 alianzas. Sirve una para todo el imperio (cuenta la de mayor nivel).",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Fase 3 (industria): cada planta tiene varias líneas, cada una con su ritmo
+  // de 0 a 100 %. El nivel acelera todas las líneas; cada línea encendida
+  // gasta energía según su ritmo.
+  fundicion: def({
+    id: "fundicion", name: "Fundición", kind: "industria",
+    baseCost: { ferrita: 3000, silicio: 1500, helio3: 500 }, costGrowth: 1.8, energyUse: 8,
+    requires: { fabrica_robots: 2 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
+    description: "Primera etapa de la industria: funde titanita en lingotes de titanio, mena de cobre en lingotes de cobre, y ferrita con silicio en aleación bruta. Cada línea con su ritmo.",
+  }),
+  laminadora: def({
+    id: "laminadora", name: "Laminadora", kind: "industria",
+    baseCost: { ferrita: 3500, silicio: 2000, helio3: 500 }, costGrowth: 1.8, energyUse: 8,
+    requires: { fundicion: 1 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
+    description: "Lamina la aleación bruta en aleaciones y, con lingotes de titanio y ferrita, en placas de titanio: el cuello de botella de las naves M, L y XL.",
+  }),
+  planta_electromagnetica: def({
+    id: "planta_electromagnetica", name: "Planta electromagnética", kind: "industria",
+    baseCost: { ferrita: 3000, silicio: 3500, helio3: 800 }, costGrowth: 1.8, energyUse: 8,
+    requires: { fundicion: 1 }, requiresTech: { electronica: 2 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
+    description: "Muele el neodimio en polvo y lo prensa en imanes; imprime circuitos básicos con silicio y lingotes de cobre; y moldea celdas brutas para la Planta de baterías.",
+  }),
+  fabrica_componentes: def({
+    id: "fabrica_componentes", name: "Fábrica de componentes", kind: "industria",
+    baseCost: { ferrita: 4000, silicio: 4000, helio3: 1500 }, costGrowth: 1.8, energyUse: 8,
+    requires: { planta_electromagnetica: 2 }, requiresTech: { electronica: 3, refinado: 2 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
+    description: "Monta componentes electrónicos con circuitos básicos y una pizca de xenón o iridio (o, peor, solo con circuitos): naves L y XL, munición guiada e investigación avanzada.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

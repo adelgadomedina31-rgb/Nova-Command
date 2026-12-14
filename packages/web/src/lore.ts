@@ -184,12 +184,16 @@ export const LORE: Record<string, string> = {
   astillero_mediano: "Gradas para destructores, cruceros, recicladores y terraformadoras.",
   astillero_orbital: "Un astillero en órbita para naves de línea y capitales, demasiado grandes para despegar de un planeta.",
   centro_defensa: "Fabrica y repara las defensas del planeta, desde centinelas hasta escudos planetarios.",
-  fabrica_municion: "Fabrica proyectiles, misiles y celdas, y repone el depósito de munición del planeta.",
+  fabrica_municion: "El Arsenal fabrica proyectiles, misiles y celdas, y repone el depósito de munición del planeta. La munición especial pide bienes intermedios.",
   academia: "Forma oficiales y entrena tripulaciones. Una flota veterana vale el doble que una recién salida del astillero.",
   base_lunar: "Excavaciones bajo la superficie lunar que abren espacio para nuevas instalaciones.",
   dique_lunar: "Atraque para flotas en la luna: reabastece hélix y munición y repara naves.",
   extractor_raros: "Taladros especializados que buscan iridio, xenón y cristal de plasma en los cuerpos que los tienen.",
-  refineria: "Convierte recursos y raros en aleaciones y componentes que valen mucho más en el mercado. También desmonta naves y defensas para recuperar materiales.",
+  refineria: "Química de combustible: convierte en hélix el helio-3 guardado en los tanques. También desmonta naves y defensas para recuperar materiales.",
+  fundicion: "Hornos de arco que funden la mena en lingotes y mezclan ferrita y silicio en aleación bruta. Aquí empieza toda la industria.",
+  laminadora: "Trenes de rodillos que convierten la aleación bruta y los lingotes de titanio en aleaciones y placas de blindaje.",
+  planta_electromagnetica: "Molinos, prensas magnéticas y litografía: polvo de neodimio, imanes, circuitos básicos y celdas brutas.",
+  fabrica_componentes: "Salas limpias donde se montan los componentes electrónicos con circuitos y una pizca de xenón o iridio.",
   puerto_comercial: "Conecta el planeta con el mercado de su región: compras y ventas al momento y órdenes que se cruzan solas.",
   bunker_ferrita: "Cámaras enterradas: la ferrita que cabe aquí no se la llevan los saqueadores.",
   bunker_silicio: "Silicio a salvo de saqueos y bombardeos para reconstruir tras una derrota.",
@@ -235,6 +239,8 @@ export const LORE: Record<string, string> = {
   comercio: "Rutas, contratos y mercados entre regiones.",
   refinado: "Refinerías más eficientes y nuevas recetas.",
   reprocesado: "Recupera más materiales al desmontar naves y defensas.",
+  metalurgia: "Hornos más limpios y aleaciones mejor medidas: menos merma en la Fundición y la Laminadora, y la Sobrecarga industrial.",
+  nano_fabricacion: "Ensambladores moleculares que se saltan una etapa de la cadena, a cambio de mucha energía y créditos.",
 };
 
 /** Historia de una unidad: la suya o la de su clase base (variantes). */

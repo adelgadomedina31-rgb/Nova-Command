@@ -104,7 +104,7 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
         <div className="etiles">
           <Tile k="Planta de baterías" v={`Nv ${plant}`} sub={plant > 0 ? `hasta ${num(plantMax)}/h a este ritmo` : "sin construir"} />
           <Tile k="Banco de baterías" v={`Nv ${bank}`} sub={`tope ${num(cap)}`} />
-          <Tile k="Coste" v={`${BATTERY.silicio} silicio`} sub={`+ ${BATTERY.energy} de energía cada una`} />
+          <Tile k="Coste" v={`${BATTERY.celdas} celda bruta`} sub={`o ${BATTERY.silicio} de silicio sin celdas · + ${BATTERY.energy} de energía cada una`} />
         </div>
         {plant > 0 && (
           <PctSlider

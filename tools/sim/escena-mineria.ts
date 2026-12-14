@@ -15,7 +15,7 @@ const start = now - 32 * 60_000;
 const g = createGame({ seed: 21, nowMs: start, livingWorld: true });
 const p = g.planets[0]!;
 Object.assign(p.buildings, {
-  hangar: 8, astillero_pequeno: 8, astillero_mediano: 6, centro_defensa: 4, laboratorio: 8, central_termica: 20, fabrica_municion: 4, refineria: 4,
+  hangar: 8, astillero_pequeno: 8, astillero_mediano: 6, centro_defensa: 4, laboratorio: 8, central_termica: 20, fabrica_municion: 4, refineria: 4, fundicion: 4, laminadora: 4,
 });
 Object.assign(g.research, {
   ingenieria_estructural: 6, balistica: 4, propulsion_combustion: 6, motor_fusion: 3, quimica: 3, escudos: 3, sensores: 3, electronica: 3,
@@ -24,7 +24,7 @@ Object.assign(g.research, {
 p.resources = { ferrita: 2e6, silicio: 1.5e6, helio3: 5e5 };
 addStock(p, "helix", 1e6);
 p.goods = { ...p.goods, placas_titanio: 30, componentes: 120, cobre: 900, titanita: 0 };
-p.refinery = "placas_titanio";
+p.industry = { lines: { f_lingote_titanio: 100, f_aleacion_bruta: 50, l_placas_titanio: 100 } };
 Object.assign(p.ships, { barcaza_minera: 6, nave_minera: 10, minero_profundidad: 2, carguero_pesado: 4, sonda_minera: 3, sonda: 2, fragata: 6, destructor: 2 });
 const home = p.coords;
 // Un cúmulo cercano con titanita y neodimio, prospectado, con una flota trabajando por prioridades.

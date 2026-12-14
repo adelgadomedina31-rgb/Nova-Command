@@ -49,6 +49,9 @@ export type TechId =
   | "refinado"
   | "reprocesado"
   | "catalisis_helix"
+  // Fase 3 (industria).
+  | "metalurgia"
+  | "nano_fabricacion"
   // Mando de flotas: varias flotas a la vez y puestos por tipo.
   | "estado_mayor"
   | "mando_escuadras"
@@ -316,7 +319,7 @@ Object.assign(TECHS, {
     id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { quimica: 2 },
-    effect: "Nivel 1: Refinería (aleaciones y hélix del tanque). Nivel 2: componentes electrónicos. +10 % de producción de la refinería por nivel.",
+    effect: "Nivel 1: Refinería (hélix del tanque), Fundición y Laminadora (aleaciones). Nivel 2: placas de titanio, circuitos y componentes. Nivel 3: imanes. +10 % de producción de la Refinería y de las plantas de la industria por nivel, y −0,5 % de merma en Fundición y Planta electromagnética.",
   }),
   reprocesado: t({
     id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
@@ -357,6 +360,22 @@ Object.assign(TECHS, {
     baseCost: { ferrita: 1500, silicio: 1500, helio3: 800 }, costGrowth: 2, lab: 3,
     requires: { mineria_espacial: 2 },
     effect: "+5 % de extracción de las flotas de minería por nivel, coordinando los turnos de las naves mineras.",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
+
+Object.assign(TECHS, {
+  // Fase 3 (industria).
+  metalurgia: t({
+    id: "metalurgia", name: "Metalurgia", branch: "Industria",
+    baseCost: { ferrita: 3000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 4,
+    requires: { refinado: 2 },
+    effect: "−0,5 % de merma por nivel en la Fundición y la Laminadora (nunca baja del 4 %). Nivel 2: Sobrecarga industrial (+25 % de producción en las plantas gastando hélix y componentes).",
+  }),
+  nano_fabricacion: t({
+    id: "nano_fabricacion", name: "Nano-fabricación", branch: "Estructura y materiales",
+    baseCost: { ferrita: 8000, silicio: 12000, helio3: 4000 }, costGrowth: 2, lab: 8,
+    requires: { metalurgia: 4, electronica: 6, materiales_compuestos: 5 },
+    effect: "Líneas que se saltan una etapa de la cadena pagando el triple de energía y créditos por tanda. Nivel 1: placas directas de titanita. Nivel 2: imanes directos. Nivel 3: componentes directos.",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
