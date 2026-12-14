@@ -6,9 +6,9 @@
  */
 import type { MapRef } from "./objects";
 import {
-  GALAXIES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
-  raidIntel, regionOf, targetCoords, visibleRaids, worldById,
-  type GameState, type StarSystem,
+  GALAXIES, OBJECTIVES, RAID_SIZE_NAMES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, distance, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
+  raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
+  type GameState, type Raid, type StarSystem,
 } from "@nova/engine";
 
 export type Vec3 = [number, number, number];
@@ -152,6 +152,68 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     const kind = side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral";
     push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id } }, e.from.galaxy, e.coords.galaxy);
   }
+  return out;
+}
+
+/* ───────────── Ficha de una incursión según tus Sensores ───────────── */
+
+/** Lo que el mapa dice de una incursión detectada: más nivel de Sensores, más detalle. */
+export interface RaidReadout {
+  level: number;
+  /** Cuándo llega (se sabe siempre). */
+  arriveAt: number;
+  /** Parte del viaje recorrida, 0–100 (Sensores 2+). */
+  percent?: number;
+  /** Distancia que le queda: aproximada con Sensores 2–3, exacta con 4+. */
+  distanceLeft?: number;
+  distanceExact?: boolean;
+  /** Tamaño aproximado (2–3) o número exacto de naves (4+). */
+  size?: string;
+  ships?: number;
+  /** Quién ataca, desde dónde y qué busca (6+). */
+  source?: string;
+  origin?: string;
+  objective?: string;
+  /** Lo que verías con un nivel más. */
+  next: string | null;
+}
+
+const raidOrigin = (game: GameState, r: Raid) =>
+  r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords;
+
+/** Lo que sabes de una incursión ya detectada, tal como lo enseña el mapa. Puro. */
+export function raidReadout(game: GameState, r: Raid): RaidReadout {
+  const level = r.intelLevel ?? 0;
+  const out: RaidReadout = { level, arriveAt: r.arriveAt, next: null };
+  const progress = clamp01((game.now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
+  let target;
+  try {
+    target = getPlanet(game, r.planetId).coords;
+  } catch {
+    target = undefined;
+  }
+  const from = raidOrigin(game, r);
+  const total = from && target ? distance(from, target) : undefined;
+  if (level >= 2) {
+    out.percent = Math.round(progress * 100);
+    if (total !== undefined) {
+      const left = total * (1 - progress);
+      out.distanceExact = level >= 4;
+      out.distanceLeft = level >= 4 ? Math.round(left) : Math.max(500, Math.round(left / 500) * 500);
+    }
+  }
+  if (level >= 2 && level < 4) out.size = RAID_SIZE_NAMES[raidSize(r.ships)];
+  if (level >= 4) out.ships = Object.values(r.ships).reduce((a, n) => a + (n > 0 ? n : 0), 0);
+  if (level >= 6) {
+    out.source = r.source;
+    if (from) out.origin = `[${from.galaxy}:${from.system}:${from.position}]`;
+    if (r.objective) out.objective = OBJECTIVES[r.objective]?.name;
+  }
+  out.next =
+    level < 2 ? "Con Sensores 2 verías su tamaño, cuánto le queda y la distancia aproximada."
+    : level < 4 ? "Con Sensores 4 verías cuántas naves trae, de qué clases y la distancia exacta."
+    : level < 6 ? "Con Sensores 6 sabrías quién ataca, desde dónde y qué busca."
+    : null;
   return out;
 }
 

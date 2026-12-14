@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { createGame, homePlanet, regionOf, regionSystems, sendMission } from "@nova/engine";
 import { CLUSTER_MARGIN, MIN_STAR_GAP, clusterLinks, layoutRegion } from "../src/galaxy/layout";
 import { dangerSystems, regionObjects, sideOf } from "../src/galaxy/objects";
-import { regionFlights } from "../src/galaxy/model";
+import { raidReadout, regionFlights } from "../src/galaxy/model";
 
 const T0 = Date.UTC(2026, 0, 1);
 
@@ -132,5 +132,53 @@ describe("mapa táctico: incursiones detectadas", () => {
     g.raids![0]!.detectedAt = g.now + 10_000;
     expect(regionFlights(g, systems).some((x) => x.kind === "incursion")).toBe(false);
     expect(regionObjects(g, systems).some((x) => x.kind === "incursion")).toBe(false);
+  });
+});
+
+describe("mapa táctico: detalle de una incursión según Sensores", () => {
+  function raidAt(intelLevel: number) {
+    const g = createGame({ seed: 7, nowMs: T0, livingWorld: true });
+    const home = homePlanet(g);
+    const nest = g.nests.find((n) => !n.gone && n.destroyedAt === null) ?? g.nests[0]!;
+    const r = {
+      id: 902, nestId: nest.id, planetId: home.id, ships: { fragata: 12 }, launchAt: g.now - 100_000, arriveAt: g.now + 300_000,
+      detectedAt: g.now - 1000, intelLevel, announced: true, source: nest.name, objective: "saqueo",
+    } as never;
+    g.raids = [r];
+    return { g, r };
+  }
+
+  it("sin Sensores solo se sabe cuándo llega", () => {
+    const { g, r } = raidAt(0);
+    const ro = raidReadout(g, r);
+    expect(ro.arriveAt).toBe(g.now + 300_000);
+    expect(ro.percent).toBeUndefined();
+    expect(ro.distanceLeft).toBeUndefined();
+    expect(ro.ships).toBeUndefined();
+    expect(ro.source).toBeUndefined();
+    expect(ro.next).toMatch(/Sensores 2/);
+  });
+
+  it("Sensores 2: tamaño, % del viaje y distancia aproximada", () => {
+    const { g, r } = raidAt(2);
+    const ro = raidReadout(g, r);
+    expect(ro.percent).toBe(25);
+    expect(ro.size).toBeDefined();
+    expect(ro.distanceExact).toBe(false);
+    expect((ro.distanceLeft ?? 0) % 500).toBe(0);
+    expect(ro.ships).toBeUndefined();
+  });
+
+  it("Sensores 4: naves y distancia exacta; Sensores 6: quién, desde dónde y qué busca", () => {
+    const four = raidReadout(raidAt(4).g, raidAt(4).r);
+    expect(four.ships).toBe(12);
+    expect(four.distanceExact).toBe(true);
+    expect(four.source).toBeUndefined();
+    const six = raidAt(6);
+    const ro = raidReadout(six.g, six.r);
+    expect(ro.source).toBeDefined();
+    expect(ro.origin).toMatch(/^\[\d+:\d+:\d+\]$/);
+    expect(ro.objective).toBe("Saqueo");
+    expect(ro.next).toBeNull();
   });
 });
