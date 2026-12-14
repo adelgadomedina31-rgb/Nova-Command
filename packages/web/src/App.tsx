@@ -550,7 +550,7 @@ function Game(props: {
       <GoToCtx.Provider value={goTo}>
       <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
       <TreeProvider game={g} planet={planet}>
-      <main className="layout">
+      <main className={`layout ${view === "galaxia" ? "galaxy-mode" : ""}`}>
         <m.div className="content" key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
           {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} />}
           {view === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
@@ -572,7 +572,7 @@ function Game(props: {
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
         </m.div>
-        {view !== "movimientos" && (
+        {view !== "movimientos" && view !== "galaxia" && (
           <aside className={`side ${sideShut ? "folded" : ""}`}>
             {!raidsNow && (
               <button className="btn small ghost side-toggle" onClick={toggleSide} aria-label={sideShut ? "Mostrar Movimientos" : "Plegar Movimientos"}>

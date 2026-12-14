@@ -163,6 +163,14 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `GameState.player.id` (`PLAYER_ID`, "j1") y un dueño (`owner`) en cada `Planet`, `Mission` y `Route`. Hoy solo hay un jugador; el campo prepara el multijugador: lo que es de un imperio guarda su dueño y el universo (sistemas, nidos, mercados, sucesos) es compartido.
 - Prueba de reloj: avanzar de golpe y a pasos debe dar el mismo estado (`test/save.test.ts`). Cualquier sistema nuevo que produzca o consuma tiene que respetarla.
 
+## Galaxia 3D táctica (U2, sin cambio de guardado)
+
+- `packages/web/src/galaxy.tsx`: la pestaña. Escenario a pantalla completa, barra flotante (región, buscador, casa, cámara 3D o cenital, calidad, filtros) y el panel de cristal del sistema (en móvil, cajón que sube desde abajo).
+- `galaxy/scene.tsx`: la escena con three + React Three Fiber (drei, postprocessing). Se carga aparte con `React.lazy` y solo al abrir la Galaxia. Plano eclíptico con anillos desde el planeta natal, líneas verticales al plano, Bloom en calidad alta, nebulosa con paralaje y arcos animados de vuelos.
+- `galaxy/model.ts`: cálculos puros (marcas, vuelos visibles, filtros, buscador, calidad). Las incursiones salen de `visibleRaids` (Sensores): lo que no ves no se dibuja. Pruebas en `packages/web/test/galaxia3d.test.ts`.
+- `galaxy/map2d.tsx`: el mapa 2D de antes, de respaldo si el navegador no tiene WebGL o la escena falla.
+- Calidad: automática (ligera en móvil o equipos con ≤ 4 núcleos), se baja sola si los FPS caen y el jugador puede elegirla (se guarda en `nova-command/galaxia-calidad`).
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.

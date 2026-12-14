@@ -1,11 +1,15 @@
 /**
- * Pestaña Galaxia (fase 3): mapa 3D de una región (100 sistemas), navegación
- * por galaxias y regiones, y el panel de un sistema con sus planetas, lunas y
- * asteroides y las acciones Explorar, Colonizar, Puesto avanzado y Terraformar.
- * El mapa es un lienzo 2D con proyección en perspectiva: arrastrar gira,
- * la rueda o el pellizco acercan y un toque elige un sistema.
+ * Pestaña Galaxia. U2: vista táctica 3D a pantalla completa (estilo EVE) con
+ * barra flotante (región, buscador, centrar en casa, cámara 3D o cenital,
+ * filtros y calidad) y un panel de cristal con el sistema elegido (en móvil,
+ * un cajón que sube desde abajo). La escena 3D se carga aparte y solo al
+ * abrir esta pestaña; si el navegador no puede dibujar en 3D se usa el mapa
+ * 2D de siempre (galaxy/map2d.tsx). Todo lo que se ve sale del motor.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Minus, Plus, Search, X,
+} from "lucide-react";
 import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, colonyLimit, constellationName,
   distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
@@ -20,6 +24,10 @@ import type { Act } from "./common";
 import { num } from "./format";
 import { ResIcon } from "./res";
 import { ClusterList } from "./asteroids-ui";
+import { StarMap2D } from "./galaxy/map2d";
+import { FILTERS, hasWebGL, readQuality, saveQuality, searchSystems, type CameraMode, type FilterId, type Quality, type SearchHit } from "./galaxy/model";
+
+const GalaxyScene = lazy(() => import("./galaxy/scene"));
 
 const REGIONS_PER_GALAXY = regionOf(SYSTEMS_PER_GALAXY);
 export const SECURITY_TEXT: Record<Security, string> = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" };
@@ -43,12 +51,29 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
   const start = focus ?? planet.coords;
   const [gal, setGal] = useState(start.galaxy);
   const [reg, setReg] = useState(regionOf(start.system));
-  const [sel, setSel] = useState(start.system);
+  const [sel, setSel] = useState(focus ? focus.system : -1);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [filters, setFilters] = useState<ReadonlySet<FilterId>>(new Set());
+  const [mode, setMode] = useState<CameraMode>("libre");
+  const [quality, setQualityState] = useState<Quality>(readQuality);
+  const [fly, setFly] = useState<{ system: number; n: number } | null>(focus ? { system: focus.system, n: 1 } : null);
+  const [zoom, setZoom] = useState<{ dir: 1 | -1; n: number } | null>(null);
+  const [webgl] = useState(hasWebGL);
+  const [failed3d, setFailed3d] = useState(false);
   const info = region(game.seed, gal, reg, home);
   const systems = useMemo(() => regionSystems(game.seed, gal, reg, home), [game.seed, gal, reg, home]);
   const selected = systems.find((s) => s.system === sel) ?? null;
+  const stage = useStageHeight();
+  const labelLayer = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState(-1);
+  const ownedHere = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === gal).map((p) => p.coords.system)), [game.planets, game.planets.length, gal]);
+  const labeled = systems.filter((s) => s.system === sel || s.system === hover || ownedHere.has(s.system));
 
+  const flyTo = (system: number) => setFly((f) => ({ system, n: (f?.n ?? 0) + 1 }));
+  const setQuality = (q: Quality) => {
+    setQualityState(q);
+    saveQuality(q);
+  };
   const go = (g: number, r: number) => {
     setGal(g);
     setReg(r);
@@ -62,315 +87,216 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
     if (r > REGIONS_PER_GALAXY) { g = gal === GALAXIES ? 1 : gal + 1; r = 1; }
     go(g, r);
   };
+  const jumpTo = (g: number, system: number) => {
+    const r = regionOf(system);
+    if (g !== gal || r !== reg) go(g, r);
+    setSel(system);
+    setPlan(null);
+    // Tras cambiar de región la cámara vuelve a la vista general; el vuelo va después.
+    setTimeout(() => flyTo(system), g !== gal || r !== reg ? 450 : 0);
+  };
+  const goHome = () => jumpTo(home.galaxy, home.system);
+  const toggleFilter = (f: FilterId) => setFilters((cur) => {
+    const next = new Set(cur);
+    if (next.has(f)) next.delete(f);
+    else next.add(f);
+    return next;
+  });
+
+  const use3d = webgl && !failed3d;
 
   return (
     <>
-      <section className="panel galaxy-head">
-        <div className="row nomt">
-          <button className="btn small" onClick={() => step(-1)} aria-label="Región anterior">◀</button>
-          <div className="region-name">
-            <div className="lbl">Galaxia {gal} · región {reg} de {REGIONS_PER_GALAXY}</div>
-            <div className="card-title">
-              {info.name} <span className={`chip sec-${info.security}`}>{SECURITY_TEXT[info.security]}</span>
+      <section className={`galaxy-stage ${use3d ? "is-3d" : "is-2d"}`} ref={stage.ref} style={{ height: stage.height }}>
+        {use3d ? (
+          <SceneBoundary onError={() => setFailed3d(true)}>
+            <Suspense fallback={<div className="g3-loading">Cargando la galaxia…</div>}>
+              <GalaxyScene
+                game={game}
+                systems={systems}
+                selected={sel}
+                onSelect={(s) => { setSel(s); setPlan(null); }}
+                onFly={(s) => { setSel(s); setPlan(null); flyTo(s); }}
+                filters={filters}
+                mode={mode}
+                quality={quality}
+                onSlow={() => setQualityState("ligera")}
+                fly={fly}
+                zoom={zoom}
+                onHover={setHover}
+                labels={labelLayer}
+                drawerOpen={!!selected}
+              />
+            </Suspense>
+          </SceneBoundary>
+        ) : null}
+        {use3d && (
+          <div className="g3-labels" ref={labelLayer} aria-hidden>
+            {labeled.map((s) => (
+              <div key={s.system} data-sys={s.system} className={`g3-label ${s.system === sel ? "sel" : ""} ${s.system === home.system && gal === home.galaxy ? "home" : ownedHere.has(s.system) ? "own" : ""}`}>
+                {s.name} <span className="mono">[{s.system}]</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {!use3d && (
+          <div className="g2-wrap"><StarMap2D game={game} systems={systems} selected={sel} onSelect={(s) => { setSel(s); setPlan(null); }} /></div>
+        )}
+
+        <div className="g3-hud">
+          <div className="g3-bar glass">
+            <button className="icon-btn" onClick={() => step(-1)} aria-label="Región anterior"><ChevronLeft size={18} /></button>
+            <div className="g3-region">
+              <div className="lbl">Galaxia {gal} · región {reg}/{REGIONS_PER_GALAXY} · sistemas {info.firstSystem}–{info.lastSystem}</div>
+              <div className="g3-region-name">{info.name} <span className={`chip sec-${info.security}`}>{SECURITY_TEXT[info.security]}</span></div>
+            </div>
+            <button className="icon-btn" onClick={() => step(1)} aria-label="Región siguiente"><ChevronRight size={18} /></button>
+            <select className="sel" value={gal} onChange={(e) => go(Number(e.target.value), 1)} aria-label="Galaxia">
+              {Array.from({ length: GALAXIES }, (_, i) => (
+                <option key={i} value={i + 1}>Galaxia {i + 1}</option>
+              ))}
+            </select>
+          </div>
+          <div className="g3-bar glass g3-tools">
+            <SystemSearch game={game} galaxy={gal} onPick={(h) => jumpTo(h.galaxy, h.system)} />
+            <button className="btn small ghost" onClick={goHome} title="Centrar en tu planeta natal"><House size={15} className="ico-l" /><span className="hide-sm"> Casa</span></button>
+            {use3d && (
+              <button className={`btn small ghost ${mode === "cenital" ? "on" : ""}`} onClick={() => setMode(mode === "libre" ? "cenital" : "libre")} title="Cámara 3D libre o táctica cenital">
+                {mode === "libre" ? <><Box size={15} className="ico-l" /><span className="hide-sm"> 3D libre</span></> : <><Crosshair size={15} className="ico-l" /><span className="hide-sm"> Cenital</span></>}
+              </button>
+            )}
+            {use3d && (
+              <button className="btn small ghost" onClick={() => setQuality(quality === "alta" ? "ligera" : "alta")} title="Calidad gráfica (ligera ahorra batería en móvil)">
+                <Gauge size={15} className="ico-l" /><span className="hide-sm"> {quality === "alta" ? "Alta" : "Ligera"}</span>
+              </button>
+            )}
+            <div className="g3-filters" role="group" aria-label="Filtros">
+              {FILTERS.map((f) => (
+                <button key={f.id} className={`chip-btn ${filters.has(f.id) ? "on" : ""}`} onClick={() => toggleFilter(f.id)} title={f.hint} aria-pressed={filters.has(f.id)}>{f.label}</button>
+              ))}
             </div>
           </div>
-          <button className="btn small" onClick={() => step(1)} aria-label="Región siguiente">▶</button>
-          <select className="sel" value={gal} onChange={(e) => go(Number(e.target.value), 1)} aria-label="Galaxia">
-            {Array.from({ length: GALAXIES }, (_, i) => (
-              <option key={i} value={i + 1}>Galaxia {i + 1}</option>
-            ))}
-          </select>
-          {(gal !== home.galaxy || reg !== regionOf(home.system)) && (
-            <button className="btn ghost small" onClick={() => { go(home.galaxy, regionOf(home.system)); setSel(home.system); }}>Ir a casa</button>
-          )}
         </div>
-        <div className="small muted">
-          Sistemas {info.firstSystem}–{info.lastSystem} · colonias {colonyCount(game)}/{colonyLimit(game)} · puestos avanzados {outpostCount(game)} ·
-          {" "}{game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
+
+        {use3d && (
+          <div className="g3-zoom">
+            <button className="icon-btn glass" aria-label="Acercar" onClick={() => setZoom((z) => ({ dir: 1, n: (z?.n ?? 0) + 1 }))}><Plus size={18} /></button>
+            <button className="icon-btn glass" aria-label="Alejar" onClick={() => setZoom((z) => ({ dir: -1, n: (z?.n ?? 0) + 1 }))}><Minus size={18} /></button>
+          </div>
+        )}
+
+        <div className="g3-legend glass small">
+          <span><i className="lg home" /> Natal</span>
+          <span><i className="lg own" /> Colonias</span>
+          <span><i className="lg mk nest" /> Nido</span>
+          <span><i className="lg mk signal">?</i> Señal</span>
+          <span><i className="lg mk world" /> Mundo NPC</span>
+          <span><i className="lg mk event" /> Suceso</span>
+          <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: volar" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
         </div>
+
+        <div className="g3-stats small muted glass">
+          Colonias {colonyCount(game)}/{colonyLimit(game)} · puestos {outpostCount(game)} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
+        </div>
+
+        {selected && (
+          <aside className="g3-drawer glass" aria-label={`Sistema ${selected.name}`}>
+            <SystemPanel game={game} planet={planet} sys={selected} onPlan={setPlan} onClose={() => setSel(-1)} onFly={() => flyTo(selected.system)} flat />
+          </aside>
+        )}
       </section>
 
-      <StarMap game={game} systems={systems} selected={sel} onSelect={(s) => { setSel(s); setPlan(null); }} />
-
       {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
-
-      {selected ? (
-        <SystemPanel game={game} planet={planet} sys={selected} onPlan={setPlan} />
-      ) : (
-        <section className="panel small muted">Toca una estrella del mapa para ver su sistema.</section>
-      )}
     </>
   );
 }
 
-/* ───────────── Mapa 3D ───────────── */
+/** Alto del escenario: del borde superior hasta el final de la pantalla (sin scroll vertical). */
+function useStageHeight() {
+  const ref = useRef<HTMLElement>(null);
+  const [height, setHeight] = useState<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = ref.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const bottomPad = window.innerWidth <= 860 ? 10 : 16;
+      setHeight(Math.max(420, Math.round(window.innerHeight - top - bottomPad)));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    const ro = new ResizeObserver(measure);
+    const head = document.querySelector("header.top");
+    if (head) ro.observe(head);
+    return () => {
+      window.removeEventListener("resize", measure);
+      ro.disconnect();
+    };
+  }, []);
+  return { ref, height };
+}
 
-type View = { yaw: number; pitch: number; zoom: number };
-
-function StarMap({ game, systems, selected, onSelect }: { game: GameState; systems: StarSystem[]; selected: number; onSelect: (s: number) => void }) {
-  const wrap = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const view = useRef<View>({ yaw: 0.6, pitch: 0.55, zoom: 1 });
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef({ moved: 0, pinch: 0 });
-  const projected = useRef<{ s: number; x: number; y: number }[]>([]);
-  const [size, setSize] = useState({ w: 600, h: 380 });
-  const [, redraw] = useState(0);
-
-  const center = useMemo(() => {
-    const c = [0, 0, 0];
-    for (const s of systems) for (let i = 0; i < 3; i++) c[i]! += s.xyz[i]! / systems.length;
-    return c as [number, number, number];
-  }, [systems]);
-
-  const owned = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === systems[0]?.galaxy).map((p) => p.coords.system)), [game.planets, game.planets.length, systems]);
-  const homeSys = homePlanet(game).coords;
-  // Universo vivo: nidos que conoces, señales, mundos NPC y sucesos de esta región.
-  const gal = systems[0]?.galaxy ?? homeSys.galaxy;
-  const inRegion = new Set(systems.map((s) => s.system));
-  const marks = new Map<number, { nest?: boolean; signal?: boolean; world?: boolean; event?: boolean }>();
-  const markAt = (sys: number) => (marks.get(sys) ?? marks.set(sys, {}).get(sys))!;
-  for (const n of game.nests) {
-    if (n.coords.galaxy !== gal || !inRegion.has(n.coords.system) || n.destroyedAt !== null || n.gone) continue;
-    if (nestVisible(game, n)) markAt(n.coords.system).nest = true;
-    else if (nestSignal(game, n)) markAt(n.coords.system).signal = true;
+/** Si la escena 3D falla (GPU sin soporte, contexto perdido…), se vuelve al mapa 2D. */
+class SceneBoundary extends Component<{ onError: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
   }
-  for (const w of game.world?.worlds ?? []) if (w.coords.galaxy === gal && inRegion.has(w.coords.system)) markAt(w.coords.system).world = true;
-  const liveEvents = (game.world?.events ?? []).filter((e) => !e.done && e.coords.galaxy === gal);
-  for (const e of liveEvents) if (inRegion.has(e.coords.system) && e.kind !== "senales") markAt(e.coords.system).event = true;
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
-  useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => {
-      const w = el.clientWidth;
-      setSize({ w, h: Math.round(Math.min(460, Math.max(300, w * 0.62))) });
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const v = view.current;
-      v.zoom = Math.min(4, Math.max(0.5, v.zoom * (e.deltaY > 0 ? 0.9 : 1.1)));
-      redraw((n) => n + 1);
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, []);
-
-  // Dibujo
-  useEffect(() => {
-    const el = canvas.current;
-    if (!el) return;
-    const dpr = window.devicePixelRatio || 1;
-    el.width = Math.round(size.w * dpr);
-    el.height = Math.round(size.h * dpr);
-    const ctx = el.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, size.w, size.h);
-    const { yaw, pitch, zoom } = view.current;
-    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const D = 320;
-    const f = (Math.min(size.w, size.h * 1.5) / 230) * D * zoom;
-    const project = (p: [number, number, number]) => {
-      const x0 = p[0] - center[0], y0 = p[1] - center[1], z0 = p[2] - center[2];
-      const x1 = x0 * cy - z0 * sy;
-      const z1 = x0 * sy + z0 * cy;
-      const y2 = y0 * cp - z1 * sp;
-      const z2 = y0 * sp + z1 * cp;
-      const k = f / (z2 + D);
-      return { x: size.w / 2 + x1 * k, y: size.h / 2 - y2 * k, z: z2, k };
-    };
-    const pts = systems.map((s) => ({ s, ...project(s.xyz) }));
-
-    // Constelaciones: une los sistemas de cada grupo de 10 en orden.
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = "rgba(78,161,255,0.13)";
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1]!, b = pts[i]!;
-      if (a.s.constellation !== b.s.constellation) continue;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-    }
-
-    const order = [...pts].sort((a, b) => b.z - a.z);
-    for (const p of order) {
-      const explored = isExplored(game, p.s);
-      const r = Math.max(1.6, Math.min(6, 2.6 * (p.k / (f / D))));
-      const depth = Math.max(0.35, Math.min(1, 1 - p.z / 400));
-      ctx.globalAlpha = explored ? depth : depth * 0.55;
-      ctx.fillStyle = p.s.star.color;
-      ctx.shadowColor = p.s.star.color;
-      ctx.shadowBlur = explored ? 10 : 4;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-      ctx.globalAlpha = 1;
-      const isHome = p.s.galaxy === homeSys.galaxy && p.s.system === homeSys.system;
-      if (owned.has(p.s.system)) {
-        ctx.strokeStyle = isHome ? "#4ea1ff" : "#4fd18b";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      if (p.s.system === selected) {
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r + 8, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      if (p.s.system === selected || owned.has(p.s.system)) {
-        ctx.font = "11px Inter, system-ui, sans-serif";
-        ctx.fillStyle = p.s.system === selected ? "#fff" : "#b9c6e0";
-        ctx.fillText(`${p.s.name} [${p.s.system}]`, p.x + r + 11, p.y - r - 5);
-      }
-    }
-    // Marcas del universo vivo (sobre cada estrella) y tráfico NPC en ruta.
-    const bySys = new Map(pts.map((p) => [p.s.system, p]));
-    const pulse = (Date.now() % 2000) / 2000;
-    for (const e of liveEvents) {
-      if (!e.from || e.departAt == null || e.arriveAt == null || e.departAt > game.now) continue;
-      const a = bySys.get(e.from.system);
-      const b = bySys.get(e.coords.system);
-      if (!a || !b) continue;
-      const side = WORLD_EVENTS[e.kind].side;
-      const col = side === "enemiga" ? "255,107,107" : side === "amiga" ? "79,209,139" : "255,196,87";
-      ctx.strokeStyle = `rgba(${col},0.45)`;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      const k = Math.max(0, Math.min(1, (game.now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)));
-      ctx.fillStyle = `rgb(${col})`;
-      ctx.shadowColor = `rgb(${col})`;
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.arc(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, 3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    }
-    for (const [sys, m] of marks) {
-      const p = bySys.get(sys);
-      if (!p) continue;
-      let dx = 7;
-      const glyph = (color: string, draw: () => void) => {
-        ctx.save();
-        ctx.translate(p.x + dx, p.y + 7);
-        ctx.fillStyle = color;
-        ctx.strokeStyle = color;
-        draw();
-        ctx.restore();
-        dx += 9;
-      };
-      if (m.nest) glyph("#ff6b6b", () => { ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 3); ctx.lineTo(-4, 3); ctx.closePath(); ctx.fill(); });
-      if (m.signal) glyph("#ff9b6b", () => { ctx.font = "bold 10px Inter, system-ui, sans-serif"; ctx.fillText("?", -3, 4); });
-      if (m.world) glyph("#4fd18b", () => { ctx.beginPath(); ctx.moveTo(0, -4); ctx.lineTo(4, 0); ctx.lineTo(0, 4); ctx.lineTo(-4, 0); ctx.closePath(); ctx.fill(); });
-      if (m.event) glyph("#ffc457", () => {
-        ctx.globalAlpha = 1 - pulse;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.arc(0, 0, 2 + pulse * 5, 0, Math.PI * 2); ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, Math.PI * 2); ctx.fill();
-      });
-    }
-    projected.current = pts.map((p) => ({ s: p.s.system, x: p.x, y: p.y }));
-  });
-
-  const local = (e: React.PointerEvent) => {
-    const r = canvas.current!.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+function SystemSearch({ game, galaxy, onPick }: { game: GameState; galaxy: number; onPick: (h: SearchHit) => void }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const hits = useMemo(() => (q.trim().length >= 1 ? searchSystems(game, galaxy, q) : []), [game.seed, galaxy, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (h: SearchHit) => {
+    onPick(h);
+    setQ("");
+    setOpen(false);
   };
-  const pinchDist = () => {
-    const [a, b] = [...pointers.current.values()];
-    return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
-  };
-
+  useEffect(() => setOpen(hits.length > 0), [hits]);
   return (
-    <div className="starmap" ref={wrap}>
-      <canvas
-        ref={canvas}
-        style={{ width: size.w, height: size.h }}
-        onPointerDown={(e) => {
-          canvas.current?.setPointerCapture(e.pointerId);
-          pointers.current.set(e.pointerId, local(e));
-          drag.current = { moved: 0, pinch: pinchDist() };
+    <div className="g3-search">
+      <Search size={15} className="g3-search-ico" aria-hidden />
+      <input
+        className="inp"
+        value={q}
+        placeholder="Sistema o 4:274"
+        aria-label="Buscar sistema por nombre o coordenadas"
+        onChange={(e) => setQ(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && hits[0]) pick(hits[0]);
+          if (e.key === "Escape") { setQ(""); setOpen(false); }
         }}
-        onPointerMove={(e) => {
-          const prev = pointers.current.get(e.pointerId);
-          if (!prev) return;
-          const now = local(e);
-          pointers.current.set(e.pointerId, now);
-          const v = view.current;
-          if (pointers.current.size >= 2) {
-            const d = pinchDist();
-            if (drag.current.pinch > 0) v.zoom = Math.min(4, Math.max(0.5, v.zoom * (d / drag.current.pinch)));
-            drag.current.pinch = d;
-            drag.current.moved += 10;
-          } else {
-            const dx = now.x - prev.x, dy = now.y - prev.y;
-            drag.current.moved += Math.abs(dx) + Math.abs(dy);
-            v.yaw += dx * 0.008;
-            v.pitch = Math.max(-1.45, Math.min(1.45, v.pitch + dy * 0.008));
-          }
-          redraw((n) => n + 1);
-        }}
-        onPointerUp={(e) => {
-          const p = local(e);
-          pointers.current.delete(e.pointerId);
-          if (drag.current.moved > 6 || pointers.current.size > 0) return;
-          let best: { s: number; d: number } | null = null;
-          for (const q of projected.current) {
-            const d = Math.hypot(q.x - p.x, q.y - p.y);
-            if (d < 22 && (!best || d < best.d)) best = { s: q.s, d };
-          }
-          if (best) onSelect(best.s);
-        }}
-        onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
       />
-      <div className="map-legend small muted">
-        <span><i className="lg home" /> Tu planeta natal</span>
-        <span><i className="lg own" /> Colonias y puestos</span>
-        <span><i className="lg dim" /> Sin explorar</span>
-        <span><i className="lg mk nest" /> Nido pirata</span>
-        <span><i className="lg mk signal">?</i> Señal</span>
-        <span><i className="lg mk world" /> Mundo NPC</span>
-        <span><i className="lg mk event" /> Suceso</span>
-        <span>Arrastra para girar · rueda o pellizco para acercar</span>
-      </div>
-      <div className="map-zoom">
-        <button className="btn small" aria-label="Acercar" onClick={() => { view.current.zoom = Math.min(4, view.current.zoom * 1.25); redraw((n) => n + 1); }}>＋</button>
-        <button className="btn small" aria-label="Alejar" onClick={() => { view.current.zoom = Math.max(0.5, view.current.zoom / 1.25); redraw((n) => n + 1); }}>－</button>
-      </div>
+      {open && (
+        <ul className="g3-hits glass" role="listbox">
+          {hits.map((h) => (
+            <li key={`${h.galaxy}:${h.system}`}>
+              <button onClick={() => pick(h)}>{h.label}</button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
 
 /* ───────────── Panel del sistema ───────────── */
 
-function SystemPanel({ game, planet, sys, onPlan }: { game: GameState; planet: Planet; sys: StarSystem; onPlan: (p: Plan) => void }) {
+function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game: GameState; planet: Planet; sys: StarSystem; onPlan: (p: Plan) => void; onClose?: () => void; onFly?: () => void; flat?: boolean }) {
   const explored = isExplored(game, sys);
   const c = { galaxy: sys.galaxy, system: sys.system, position: 1 };
   const dist = distance(planet.coords, c);
   const probing = game.missions.some((m) => m.kind === "exploracion" && m.target.type === "sistema" && m.target.coords.galaxy === sys.galaxy && m.target.coords.system === sys.system);
   const planets = sys.bodies.filter((b) => b.kind !== "luna").sort((a, b) => a.position - b.position);
   return (
-    <section className="panel">
+    <section className={flat ? "g3-sys" : "panel"}>
       <div className="card-head">
         <div>
           <div className="lbl">Sistema [{sys.galaxy}:{sys.system}] · constelación {constellationName(game.seed, sys.galaxy, sys.constellation)}</div>
@@ -378,7 +304,11 @@ function SystemPanel({ game, planet, sys, onPlan }: { game: GameState; planet: P
             <span className="star-dot" style={{ background: sys.star.color, boxShadow: `0 0 10px ${sys.star.color}` }} /> {sys.name}
           </h2>
         </div>
-        <span className="chip">{sys.star.name}</span>
+        <div className="g3-sys-actions">
+          <span className="chip">{sys.star.name}</span>
+          {onFly && <button className="icon-btn" onClick={onFly} aria-label="Volar hasta el sistema" title="Volar hasta el sistema"><Crosshair size={16} /></button>}
+          {onClose && <button className="icon-btn" onClick={onClose} aria-label="Cerrar"><X size={16} /></button>}
+        </div>
       </div>
       <div className="small muted">Distancia desde {planet.name}: {num(dist)}</div>
       <SystemLife game={game} sys={sys} onPlan={onPlan} />
