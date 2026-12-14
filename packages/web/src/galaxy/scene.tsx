@@ -108,8 +108,8 @@ function World({ game, systems, selected, onSelect, onFly, onHover, labels, draw
           s={s}
           p={pos.get(s.system)!}
           explored={isExplored(game, s)}
-          dim={!matchesFilters(s, filters, owned, marks)}
-          highlight={filters.size > 0 && matchesFilters(s, filters, owned, marks)}
+          dim={!matchesFilters(s, filters, owned, marks, isExplored(game, s))}
+          highlight={filters.size > 0 && matchesFilters(s, filters, owned, marks, isExplored(game, s))}
           selected={s.system === selected}
           owned={owned.has(s.system)}
           home={s.system === homeHere}

@@ -25,6 +25,8 @@ import { num } from "./format";
 import { ResIcon } from "./res";
 import { ClusterList } from "./asteroids-ui";
 import { StarMap2D } from "./galaxy/map2d";
+import { SystemOverview } from "./galaxy/overview-ui";
+import { readListOpen, saveListOpen } from "./galaxy/overview";
 import { FILTERS, hasWebGL, readQuality, saveQuality, searchSystems, type CameraMode, type FilterId, type Quality, type SearchHit } from "./galaxy/model";
 
 const GalaxyScene = lazy(() => import("./galaxy/scene"));
@@ -66,6 +68,20 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
   const stage = useStageHeight();
   const labelLayer = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState(-1);
+  const [listOpen, setListOpen] = useState(readListOpen);
+  const hud = useRef<HTMLDivElement>(null);
+  const [hudH, setHudH] = useState(110);
+  useLayoutEffect(() => {
+    const el = hud.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setHudH(Math.round(el.getBoundingClientRect().height)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const toggleList = () => setListOpen((o) => {
+    saveListOpen(!o);
+    return !o;
+  });
   const ownedHere = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === gal).map((p) => p.coords.system)), [game.planets, game.planets.length, gal]);
   const labeled = systems.filter((s) => s.system === sel || s.system === hover || ownedHere.has(s.system));
 
@@ -107,7 +123,7 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
 
   return (
     <>
-      <section className={`galaxy-stage ${use3d ? "is-3d" : "is-2d"}`} ref={stage.ref} style={{ height: stage.height }}>
+      <section className={`galaxy-stage ${use3d ? "is-3d" : "is-2d"} ${listOpen ? "ov-open" : "ov-closed"}`} ref={stage.ref} style={{ height: stage.height, ["--hud-h" as string]: `${hudH}px` }}>
         {use3d ? (
           <SceneBoundary onError={() => setFailed3d(true)}>
             <Suspense fallback={<div className="g3-loading">Cargando la galaxia…</div>}>
@@ -143,7 +159,7 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
           <div className="g2-wrap"><StarMap2D game={game} systems={systems} selected={sel} onSelect={(s) => { setSel(s); setPlan(null); }} /></div>
         )}
 
-        <div className="g3-hud">
+        <div className="g3-hud" ref={hud}>
           <div className="g3-bar glass">
             <button className="icon-btn" onClick={() => step(-1)} aria-label="Región anterior"><ChevronLeft size={18} /></button>
             <div className="g3-region">
@@ -198,6 +214,19 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
         <div className="g3-stats small muted glass">
           Colonias {colonyCount(game)}/{colonyLimit(game)} · puestos {outpostCount(game)} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
         </div>
+
+        <SystemOverview
+          game={game}
+          galaxy={gal}
+          regionSystems={systems}
+          from={planet.coords}
+          selected={sel >= 0 ? { galaxy: gal, system: sel } : null}
+          open={listOpen}
+          onToggle={toggleList}
+          onPick={(g, s) => jumpTo(g, s)}
+          onHover={setHover}
+          onProbe={(g, s) => setPlan({ kind: "exploracion", target: { type: "sistema", coords: { galaxy: g, system: s, position: 1 } } })}
+        />
 
         {selected && (
           <aside className="g3-drawer glass" aria-label={`Sistema ${selected.name}`}>

@@ -181,6 +181,12 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - El terreno sale en el aviso de incursión con Sensores 4+ (`raidTerrain`), en el informe (`BattleResult.terrainId`, `SiegeReport.posture`) y en el visor de batalla.
 - Migración v18 → v19: postura media en todas las defensas.
 
+## Vista general de sistemas (estilo EVE, sin cambio de guardado)
+
+- `packages/web/src/galaxy/overview.ts` (puro, con pruebas en `packages/web/test/vista-general.test.ts`): una fila por sistema con estado (explorado, sonda en camino, sin explorar), distancia, planetas y lunas, planetas libres, mejor habitabilidad libre, mayor bonificación, terreno, cúmulos de asteroides y marcas (nido, señal, mundo NPC, suceso, tuyo). Lo que solo se sabe tras explorar vale `null` sin explorar.
+- `galaxy/overview-ui.tsx`: tabla con pestañas (Todos, Sin explorar, Explorados, Colonizables, Asteroides, Piratas y sucesos, Míos), columnas que se ordenan, alcance región o galaxia entera y botón «Sonda» por fila. Tocar una fila vuela al sistema y abre su panel. En escritorio va a la izquierda; en móvil es una hoja inferior que se pliega. La preferencia abierta/plegada se guarda en `localStorage` (`nova-command/galaxia-lista`).
+- El mapa 3D gana el filtro «Sin explorar».
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.
