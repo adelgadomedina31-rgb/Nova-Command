@@ -13,9 +13,9 @@ import { constellationName, type StarSystem } from "@nova/engine";
 import type { Vec3 } from "./model";
 
 /** Distancia mínima entre dos estrellas del mismo cúmulo (unidades del mapa). */
-export const MIN_STAR_GAP = 11;
+export const MIN_STAR_GAP = 16;
 /** Hueco mínimo entre los bordes de dos cúmulos. */
-export const CLUSTER_MARGIN = 18;
+export const CLUSTER_MARGIN = 36;
 
 export interface ClusterInfo {
   id: number;
@@ -34,7 +34,7 @@ export interface RegionLayout {
   extent: number;
 }
 
-const SPREAD: Vec3 = [1.75, 0.7, 1.75];
+const SPREAD: Vec3 = [2.3, 0.8, 2.3];
 
 /** Separa pares de puntos más cercanos que `gap(i, j)` (en el plano o en 3D). Determinista. */
 function relax(pts: Vec3[], gap: (i: number, j: number) => number, rounds: number, flat: boolean) {
@@ -92,7 +92,7 @@ export function layoutRegion(seed: number, systems: StarSystem[]): RegionLayout 
   // 2) Los cúmulos: desde donde los pone el motor, separados hasta que sus discos no se tocan.
   const centers = ids.map((id) => {
     const c = local.get(id)!.centroid;
-    return [c[0] * 1.9, c[1] * 0.6, c[2] * 1.9] as Vec3;
+    return [c[0] * 2.4, c[1] * 0.6, c[2] * 2.4] as Vec3;
   });
   const radii = ids.map((id) => local.get(id)!.radius);
   relax(centers, (i, j) => radii[i]! + radii[j]! + CLUSTER_MARGIN, 600, true);

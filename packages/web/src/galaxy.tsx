@@ -252,6 +252,8 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
           <span><i className="lg mk signal">?</i> Señal</span>
           <span><i className="lg mk world" /> Mundo NPC</span>
           <span><i className="lg mk event" /> Suceso</span>
+          <span><i className="lg mk debris" /> Escombros</span>
+          <span><i className="lg mk raid" /> Incursión</span>
           <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: volar" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
         </div>
 
