@@ -32,6 +32,7 @@ import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } fro
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import { stampDetection } from "./sensors";
+import { siegeTerrainAt, spaceTerrain } from "./terrain";
 import {
   getPlanet, homePlanet, makeNest, nestBase, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type Mission, type MissionKind, type MissionTarget, type PirateNest, type Planet, type Raid,
@@ -774,7 +775,15 @@ interface FightResult {
 }
 
 /** Combate entre dos bandos con flotas NPC y flotas del jugador mezcladas. Actualiza las misiones. */
-export function fight(state: GameState, t: number, salt: number, a: FightSide, b: FightSide, opts: { siege?: boolean; terrainId?: string } = {}): FightResult {
+/**
+ * Un combate entre bandos del universo vivo (y tus flotas unidas a ellos).
+ * Fase 2: sin terreno fijo, en un asedio a un cuerpo (`bodyId`) sale del
+ * planeta; en el espacio, de la seguridad de la región de `coords`.
+ */
+export function fight(
+  state: GameState, t: number, salt: number, a: FightSide, b: FightSide,
+  opts: { siege?: boolean; terrainId?: string; coords?: { galaxy: number; system: number }; bodyId?: string } = {},
+): FightResult {
   const build = (s: FightSide) => {
     const fleets: FleetInput[] = [];
     const entries: Record<string, number>[] = [];
@@ -797,7 +806,8 @@ export function fight(state: GameState, t: number, salt: number, a: FightSide, b
   const battle = resolveBattle({
     attacker: { name: a.npc[0]?.name ?? "Atacante", fleets: A.fleets, bonus: a.missions.length > 0 ? playerBonus(state.research) : undefined },
     defender: { name: b.npc[0]?.name ?? "Defensor", fleets: B.fleets, bonus: b.missions.length > 0 ? playerBonus(state.research) : undefined },
-    terrainId: opts.terrainId ?? "abierto",
+    terrainId: opts.terrainId
+      ?? (opts.coords ? (opts.siege && opts.bodyId ? siegeTerrainAt(state, opts.coords, opts.bodyId) : spaceTerrain(state, opts.coords, salt)) : "abierto"),
     seed: battleSeed(state, salt * 131 + (t % 7919)),
     approach: opts.siege ? SIEGE.approach : SPACE_APPROACH,
     maxRounds: opts.siege ? SIEGE.maxRounds : undefined,
@@ -923,7 +933,7 @@ function ambushAtWay(state: GameState, e: WorldEvent, t: number): "none" | "won"
   const sec = securityAt(state, e.way!);
   // En zona vigilada, la Vanguardia defiende a los mercantes.
   if (e.kind === "mercante" && sec === "alta") defenders.push({ name: "Patrulla de la Vanguardia", ships: patrolShips(createRng(e.id), count(e.ships!)), pilots: 2, commander: 2, pirate: false });
-  const r = fight(state, t, e.id * 3 + 1, { npc: [], missions: atk, doctrine: "asalto" }, { npc: defenders, missions: [], doctrine: e.kind === "mercante" ? "defensa" : "asalto" });
+  const r = fight(state, t, e.id * 3 + 1, { npc: [], missions: atk, doctrine: "asalto" }, { npc: defenders, missions: [], doctrine: e.kind === "mercante" ? "defensa" : "asalto" }, { coords: e.way! });
   const won = r.battle.winner === "atacante";
   e.ships = r.npcB[0]?.ships ?? {};
   let note = "";
@@ -956,7 +966,7 @@ function threatHits(state: GameState, e: WorldEvent, t: number): boolean {
   const escorts = joined(state, e, ["escolta"]);
   const pos = e.kind === "mineros" ? e.coords : e.way!;
   const owner: NpcSide = { name: e.kind === "mineros" ? "Mineros" : e.kind === "colonos" ? "Colonos" : "Convoy", ships: { ...e.ships! }, pilots: e.pilots ?? 0, commander: e.commander ?? 0, pirate: false };
-  const r = fight(state, t, e.id * 5 + 2, { npc: [e.threat!], missions: [], doctrine: "asalto" }, { npc: [owner], missions: escorts, doctrine: "defensa" });
+  const r = fight(state, t, e.id * 5 + 2, { npc: [e.threat!], missions: [], doctrine: "asalto" }, { npc: [owner], missions: escorts, doctrine: "defensa" }, { coords: pos });
   const held = r.battle.winner !== "atacante" && count(r.npcB[0]?.ships ?? {}) > 0;
   e.ships = r.npcB[0]?.ships ?? {};
   const pirates = r.npcA[0]?.ships ?? {};
@@ -999,7 +1009,7 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
   const npc: NpcSide = { name: e.kind === "bloqueo" ? "Flota del bloqueo" : "Mineros", ships: { ...e.ships! }, pilots: e.pilots ?? 0, commander: e.commander ?? 0, pirate: e.kind === "bloqueo" };
   const defenders = [npc, ...joined(state, e, ["escolta"]).length > 0 ? [] : []];
   const escorts = joined(state, e, ["escolta"]);
-  const r = fight(state, t, e.id * 11 + m.id, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: defenders, missions: escorts, doctrine: "defensa" });
+  const r = fight(state, t, e.id * 11 + m.id, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: defenders, missions: escorts, doctrine: "defensa" }, { coords: e.coords });
   const won = r.battle.winner === "atacante";
   e.ships = r.npcB[0]?.ships ?? {};
   let note = "";
@@ -1201,7 +1211,9 @@ function stepBatalla(state: GameState, e: WorldEvent, t: number) {
   }
   const ma = joined(state, e, ["a"]);
   const mb = joined(state, e, ["b"]);
-  const r = fight(state, t, e.id * 17 + 3, { npc: [sa], missions: ma, doctrine: "asalto" }, { npc: [sb], missions: mb, doctrine: "defensa" }, { siege: !!world });
+  const r = fight(state, t, e.id * 17 + 3, { npc: [sa], missions: ma, doctrine: "asalto" }, { npc: [sb], missions: mb, doctrine: "defensa" }, {
+    siege: !!world, coords: world?.coords ?? e.coords, bodyId: world ? `p${world.coords.position}` : undefined,
+  });
   const aWon = r.battle.winner === "atacante";
   const aAlive = r.npcA[0]?.ships ?? {};
   if (nest) for (const [id, n] of Object.entries(sa.ships)) {
@@ -1292,7 +1304,7 @@ function stepPatrulla(state: GameState, e: WorldEvent, t: number) {
     const nest = state.nests.find((n) => n.id === raid.nestId);
     const tier = PIRATE_TIERS[(nest?.tier ?? 1) - 1]!;
     const pirates: NpcSide = { name: nest ? `Incursión de ${nest.name}` : "Incursión", ships: { ...raid.ships }, pilots: tier.pilots, commander: tier.commander, pirate: true };
-    const r = fight(state, t, e.id * 29 + 7, { npc: [patrol], missions: [], doctrine: "asalto" }, { npc: [pirates], missions: [], doctrine: "asalto" });
+    const r = fight(state, t, e.id * 29 + 7, { npc: [patrol], missions: [], doctrine: "asalto" }, { npc: [pirates], missions: [], doctrine: "asalto" }, { coords: e.coords });
     const left = r.npcB[0]?.ships ?? {};
     const before = count(raid.ships);
     const p = state.planets.find((x) => x.id === raid.planetId);

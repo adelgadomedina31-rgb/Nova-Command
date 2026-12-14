@@ -456,7 +456,7 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   const c = civOfWorld(state, w);
   if (c && !c.war) startWar(state, c, t, "jugador");
   const side = npcSideOfWorld(state, w);
-  const r = fight(state, t, m.id * 17 + 3, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: [side], missions: [], doctrine: "defensa" }, { siege: true });
+  const r = fight(state, t, m.id * 17 + 3, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: [side], missions: [], doctrine: "defensa" }, { siege: true, coords: w.coords, bodyId: `p${w.coords.position}` });
   const alive = splitDefenses(side, r.npcB[0]?.ships ?? {});
   w.ships = alive.ships;
   w.defenses = alive.defenses;
@@ -816,7 +816,7 @@ function stepNpcWar(state: GameState, x: NpcWar, at: number) {
     return;
   }
   // Lejos: se resuelve sola.
-  const r = fight(state, at, mix(x.battles, civIndex(atk)) % 100000, { npc: [side], missions: [], doctrine: "asalto" }, { npc: [defSide], missions: [], doctrine: "defensa" }, { siege: true });
+  const r = fight(state, at, mix(x.battles, civIndex(atk)) % 100000, { npc: [side], missions: [], doctrine: "asalto" }, { npc: [defSide], missions: [], doctrine: "defensa" }, { siege: true, coords: target.coords, bodyId: `p${target.coords.position}` });
   const aWon = r.battle.winner === "atacante";
   target.ships = splitDefenses(defSide, r.npcB[0]?.ships ?? {}).ships;
   if (aWon) {

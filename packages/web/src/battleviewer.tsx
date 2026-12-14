@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ROWS, SHIP_CLASSES, defenseLayer, ORBITAL_LAYER, type BattleReport, type Row, type SideKey, type SideResult } from "@nova/engine";
+import { ROWS, SHIP_CLASSES, TERRAINS, defenseLayer, ORBITAL_LAYER, type BattleReport, type Row, type SideKey, type SideResult } from "@nova/engine";
 import { compact, num } from "./format";
 import { UnitIcon, unitIcon } from "./res";
 import { unitName } from "./army";
@@ -125,6 +125,7 @@ export function BattleViewer({ report }: { report: BattleReport }) {
         <div className="bv-phase">
           <span className="bv-round mono">{step === 0 ? "INICIO" : `RONDA ${r.round}`}</span>
           <span>{step === 0 ? "Las flotas se avistan" : r.phase ?? "Combate"}</span>
+          {b.terrainId && TERRAINS[b.terrainId] && <span className={`chip terrain t-${b.terrainId}`}>{TERRAINS[b.terrainId]!.name}</span>}
         </div>
         <div className="bv-ctrl">
           <button className="btn small" onClick={() => setStep(0)} aria-label="Al inicio">⏮</button>

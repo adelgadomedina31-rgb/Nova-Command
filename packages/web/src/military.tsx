@@ -12,7 +12,7 @@ import {
   eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
-  embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS,
+  embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
 } from "@nova/engine";
 import { CostLine, NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -20,7 +20,7 @@ import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummar
 import { CrewBadge, Stars, unitName } from "./army";
 import { SECURITY_TEXT } from "./galaxy";
 import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./production";
-import { ScanPanel } from "./defense";
+import { ScanPanel, TerrainLine } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
 import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, ammoSlotsOf, picksToLoads, useAmmoSlots, type AmmoPicks } from "./ammo-ui";
@@ -1176,6 +1176,10 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
           <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
           {b.regroupedAfter != null && (
             <div className="small warn-note">⚔ ¡A muerte!: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
+          )}
+          {b.terrainId && <TerrainLine terrainId={b.terrainId} prefix="Terreno" />}
+          {r.siege?.posture && r.siege.posture !== "media" && (
+            <div className="small muted">Postura orbital: {POSTURES[r.siege.posture].name.toLowerCase()} (terreno natural: {TERRAINS[r.siege.naturalTerrain ?? ""]?.name.toLowerCase() ?? "—"}).</div>
           )}
           {r.formations && (r.formations.atacante || r.formations.defensor) && (
             <div className="small muted">

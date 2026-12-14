@@ -6,6 +6,7 @@ import {
   repairBuilding, scanAdvice, setGuard, wreckQuote,
   type BuildingId, type Doctrine, type DockedOrder, type FleetGroup, type GameState, type Planet, type ScanAdvice,
   RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, sensorHint, type Raid,
+  POSTURES, TERRAINS, TERRAIN_EFFECTS, AMBUSH_SENSORS, postureAvailable, raidTerrain, siegeTerrainFor, type OrbitalPosture,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { duration, num } from "./format";
@@ -16,16 +17,61 @@ import { FormationPicker, slotsOf } from "./formations";
 import { FleetGroupEditor, ShipChips } from "./fleetforce";
 
 /** Lo que tus sensores saben de una incursión (según el nivel con que la detectaron). */
-export function RaidIntelBlock({ raid, chips }: { raid: Raid; chips?: boolean }) {
+export function RaidIntelBlock({ raid, chips, game }: { raid: Raid; chips?: boolean; game?: GameState }) {
   const intel = raidIntel(raid);
   const hint = sensorHint(intel.level);
+  const ground = game ? raidTerrain(game, raid) : null;
   return (
     <>
       {intel.size && !intel.ships && <div className="small">Flota <b>{RAID_SIZE_NAMES[intel.size]}</b>.</div>}
+      {ground && <TerrainLine terrainId={ground.terrainId} prefix="Combatiréis en" />}
       {intel.ships && (chips ? <ShipChips ships={intel.ships} /> : <ShipList ships={intel.ships} />)}
       {intel.ships && <ScanPanel advice={scanAdvice(intel.ships)} title="Qué traen y qué te conviene" />}
       {hint && <div className="small muted">{hint}</div>}
     </>
+  );
+}
+
+/** Fase 2: un terreno de batalla con su efecto en una línea. */
+export function TerrainLine({ terrainId, prefix }: { terrainId: string; prefix?: string }) {
+  const t = TERRAINS[terrainId];
+  if (!t) return null;
+  return (
+    <div className="small terrain-line">
+      <span className={`chip terrain t-${t.id}`}>{prefix ? `${prefix}: ` : ""}{t.name}</span> <span className="muted">{TERRAIN_EFFECTS[t.id]}</span>
+    </div>
+  );
+}
+
+/** Fase 2: postura orbital de la defensa y el terreno en que se combatirá un asedio. */
+function PosturePanel({ game, planet, set }: { game: GameState; planet: Planet; set: (patch: Parameters<typeof setGuard>[2]) => void }) {
+  const g = guardOf(planet);
+  const ground = siegeTerrainFor(game, planet);
+  const available = postureAvailable(game, planet);
+  const want: OrbitalPosture = g.orbitalPosture ?? "media";
+  const sensors = game.research.sensores ?? 0;
+  return (
+    <section className="panel">
+      <div className="lbl">Postura orbital y terreno</div>
+      <div className="small muted">
+        Dónde espera la defensa a una incursión. Terreno natural de {planet.name}: <b>{TERRAINS[ground.natural]?.name}</b>.
+      </div>
+      <div className="seg">
+        {(Object.keys(POSTURES) as OrbitalPosture[]).map((k) => (
+          <button key={k} className={want === k ? "on" : ""} disabled={!available && k !== "media"} onClick={() => set({ orbitalPosture: k })} title={POSTURES[k].text}>
+            {POSTURES[k].name}
+          </button>
+        ))}
+      </div>
+      <div className="small">{POSTURES[ground.posture].text}</div>
+      <TerrainLine terrainId={ground.terrainId} prefix="Se combatirá en" />
+      {!available && <div className="small warn">Para elegir la postura necesitas Sensores 1 o un oficial en el planeta.</div>}
+      <div className="small muted">
+        {sensors >= AMBUSH_SENSORS
+          ? "Tus Sensores permiten emboscar: con doctrina Emboscada en asteroides o nebulosa, tu flota golpea primero."
+          : `La doctrina Emboscada solo golpea primero con Sensores ${AMBUSH_SENSORS} o más (tienes ${sensors}).`}
+      </div>
+    </section>
   );
 }
 
@@ -104,7 +150,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
             <div className="small">
               {raidWho(r)}{known.source && nest?.type ? ` · ${NEST_TYPES[nest.type].name}` : ""}. Lo que ven tus sensores:
             </div>
-            <RaidIntelBlock raid={r} />
+            <RaidIntelBlock raid={r} game={game} />
             <div className="row">
               <button className="btn pri" onClick={() => setPlan({ kind: "ataque", target: { type: "incursion", raidId: r.id, planetId: r.planetId } })}>Interceptar en el espacio</button>
               <span className="small muted">Sal a su encuentro con una flota: si gana, la incursión no llega a {planet.name}.</span>
@@ -114,6 +160,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
       })}
 
       {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
+      <PosturePanel game={game} planet={planet} set={set} />
       <section className="panel">
         <div className="lbl">Flota defensora de {planet.name}</div>
         <div className="small muted">

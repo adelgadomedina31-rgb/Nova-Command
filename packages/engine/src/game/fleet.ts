@@ -20,7 +20,8 @@ import {
 } from "../data/production";
 import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, SUPPLY_DEPOT } from "../data/ammo";
 import { AMMO_TYPES, ammoFamilies } from "../data/damage";
-import type { Doctrine } from "../data/terrain";
+import { POSTURES, interceptTerrain, type Doctrine } from "../data/terrain";
+import { postureAvailable, siegeTerrainFor, spaceTerrain } from "./terrain";
 import {
   ammoStored, armyNextEvent, battleXp, classCount, crewOf, diluteCrew, fleetAmmoCapacity, garrisonOfficer, giveCrewXp,
   giveOfficerXp, magazineCapacity, officerBusy, officerNc, processArmyAt, releaseOfficer, usesAmmoType,
@@ -2620,7 +2621,7 @@ function ambushFight(
       fleets: [missionFleet(state, m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
       bonus: playerBonus(state.research),
     },
-    terrainId: "abierto",
+    terrainId: interceptTerrain(security, createRng(battleSeed(state, m.id * 61 + 23)).next()),
     seed: battleSeed(state, m.id * 61 + 19),
     approach: SPACE_APPROACH,
   });
@@ -2913,9 +2914,12 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     name: p.name,
     fleets: [missionFleet(state, m, p, missionFleetName(state, m), missionCommander(state, m), m.doctrine ?? "asalto", t)],
     bonus: playerBonus(state.research),
+    ambushReady: canAmbush(state),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
-  const battle = resolveBattle({ attacker, defender, terrainId: "abierto", seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: m.noQuarter });
+  // Fase 2: el terreno del encuentro depende de la seguridad de la región del planeta defendido.
+  const terrainId = spaceTerrain(state, getPlanet(state, raid.planetId).coords, m.id * 41 + raid.id);
+  const battle = resolveBattle({ attacker, defender, terrainId, seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: m.noQuarter });
   const ammoUsed = burnAmmo(m, battle.atacante);
   burnFuel(state, m, battle.atacante, 0, t);
   const mine = survivors(battle.atacante);
@@ -2976,6 +2980,10 @@ export const DOCKED_LOSS = { min: 0.4, max: 0.8 };
 
 export const guardOf = (p: Planet): PlanetGuard => (p.guard ??= defaultGuard());
 
+/** Sensores con los que tus defensores e interceptores pueden tender una emboscada (doctrina emboscada en terreno que lo permite). */
+export const AMBUSH_SENSORS = 4;
+export const canAmbush = (state: GameState) => (state.research.sensores ?? 0) >= AMBUSH_SENSORS;
+
 /** Cambia la defensa del planeta (flotas defensoras, munición, helio-3, doctrina y órdenes del resto). */
 export function setGuard(state: GameState, planetId: string, patch: Partial<PlanetGuard>): boolean {
   const p = getPlanet(state, planetId);
@@ -2997,6 +3005,11 @@ export function setGuard(state: GameState, planetId: string, patch: Partial<Plan
   if (patch.doctrine) g.doctrine = patch.doctrine;
   if (patch.others) g.others = patch.others;
   if (patch.formation) g.formation = patch.formation;
+  if (patch.orbitalPosture && patch.orbitalPosture in POSTURES) {
+    // La postura se elige con Sensores 1 o un oficial en el planeta.
+    if (patch.orbitalPosture !== "media" && !postureAvailable(state, p)) return false;
+    g.orbitalPosture = patch.orbitalPosture;
+  }
   return true;
 }
 
@@ -3258,6 +3271,9 @@ function raidArrives(state: GameState, raidIdx: number) {
   const officer = garrisonOfficer(state, p.id);
   const nc = officerNc(officer);
   const cmd = { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) };
+  // Fase 2: terreno del asedio según el planeta y la postura orbital.
+  const ground = siegeTerrainFor(state, p);
+  const fleeCost = POSTURES[ground.posture].fleeCost;
   const ammoType = p.defenseAmmo && p.defenseAmmo !== "estandar" && (p.ammo?.[p.defenseAmmo] ?? 0) > 0 ? p.defenseAmmo : undefined;
   const specialHave = ammoType ? Math.floor(p.ammo[ammoType] ?? 0) : 0;
   const hasDefenses = count(p.defenses) > 0;
@@ -3269,13 +3285,13 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (gGroups.length > 0) {
     fleets.push({
       name: officer ? `Flota defensora de ${officer.name}` : `Flota defensora de ${p.name}`, commander: cmd, doctrine: g.doctrine, groups: gGroups,
-      supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0,
+      supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0, fleeCost,
       rows: rowsFor(formationById(state, g.formation ?? "pantalla"), [...Object.keys(split.guard), ...split.guardDamaged.map((d) => d.id)], SHIP_CLASSES),
     });
     roles.push("guard");
   }
   if (rGroups.length > 0) {
-    fleets.push({ name: "Reserva", commander: cmd, doctrine: g.doctrine, groups: rGroups, supply: resSupply, specialCharges: 0, fuel: resFuel, layer: 1 });
+    fleets.push({ name: "Reserva", commander: cmd, doctrine: g.doctrine, groups: rGroups, supply: resSupply, specialCharges: 0, fuel: resFuel, layer: 1, fleeCost });
     roles.push("reserve");
   }
   const defFleets = hasDefenses
@@ -3296,9 +3312,9 @@ function raidArrives(state: GameState, raidIdx: number) {
   let pirateSurvivors = raid.ships;
   const shipsBack: { ships: Record<string, number>; damaged: DamagedShip[] } = { ships: {}, damaged: [] };
   if (fleets.length > 0) {
-    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research) };
+    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research), ambushReady: canAmbush(state) };
     battle = resolveBattle({
-      attacker, defender, terrainId: "abierto", seed: battleSeed(state, raid.id * 11),
+      attacker, defender, terrainId: ground.terrainId, seed: battleSeed(state, raid.id * 11),
       siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,
     });
     const used = battle.defensor.fleetUsed ?? [];
@@ -3445,7 +3461,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (nestAlive) for (const [id, n] of Object.entries(pirateSurvivors)) add(nest.ships, id, n);
 
   const outcome: BattleReport["outcome"] = won ? "victoria" : breached ? "derrota" : "empate";
-  const satellitesLost = satelliteLosses(createRng(battleSeed(state, raid.id * 23)), satellites, outcome);
+  const satellitesLost = Math.min(satellites, Math.round(satelliteLosses(createRng(battleSeed(state, raid.id * 23)), satellites, outcome) * POSTURES[ground.posture].satelliteLoss));
   if (satellites > 0) {
     p.ships.satelite_solar = satellites - satellitesLost;
     if (p.ships.satelite_solar <= 0) delete p.ships.satelite_solar;
@@ -3468,7 +3484,7 @@ function raidArrives(state: GameState, raidIdx: number) {
       objective, layers: SIEGE_LAYERS, breached, guard: guardInfo,
       docked: count(restAll) > 0 ? { order, ships: count(restAll), lost: dockedLost } : undefined,
       bunkered: breached ? bunkered : undefined, buildingsHit, wrecked: Object.keys(wrecked).length > 0 ? wrecked : undefined, destroyed,
-      notes: notes.length > 0 ? notes : undefined,
+      notes: notes.length > 0 ? notes : undefined, posture: ground.posture, naturalTerrain: ground.natural,
     },
     formations: { atacante: pirateFormationName(nest), defensor: gGroups.length > 0 ? formationById(state, g.formation ?? "pantalla")?.name : undefined },
     nestId: raid.civId ? undefined : nest.id,

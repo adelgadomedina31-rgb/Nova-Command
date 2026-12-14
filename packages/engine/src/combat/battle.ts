@@ -257,14 +257,29 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
   return side;
 }
 
-/** Elige las naves que caben en el frente (en orden de la flota; las ya enfrentadas primero). */
-function engaged(side: SideState, frontage: number, layer?: number): Unit[] {
+/** Fase 2: cuántas naves XL pueden disparar en un frente (1 por cada `xlEvery` puntos; sin límite si no lo hay). */
+export function xlCap(frontage: number, xlEvery?: number): number {
+  return xlEvery && Number.isFinite(frontage) ? Math.max(1, Math.floor(frontage / xlEvery)) : Infinity;
+}
+
+/**
+ * Elige las naves que caben en el frente (en orden de la flota; las ya
+ * enfrentadas primero). Con `xlEvery` (asteroides), como mucho una nave XL por
+ * cada tantos puntos de frente: las demás no encuentran hueco para disparar.
+ */
+function engaged(side: SideState, frontage: number, layer?: number, xlEvery?: number): Unit[] {
   const out: Unit[] = [];
   let used = 0;
+  const xlMax = xlCap(frontage, xlEvery);
+  let xl = 0;
   for (const u of side.units) {
     if (!active(u) || !u.cls.combatant) continue;
     if (layer !== undefined && u.layer !== layer) continue;
     if (used + u.cls.sizePoints > frontage + 1e-9) continue;
+    if (xlMax < Infinity && !u.cls.immobile && hullClassOf(u.cls) === "XL") {
+      if (xl >= xlMax) continue;
+      xl++;
+    }
     used += u.cls.sizePoints;
     out.push(u);
   }
@@ -446,11 +461,29 @@ export function armorThrough(w: Weapon, ammo: AmmoType, armor: number): number {
 }
 
 /** Probabilidad de que un proyectil de esta ráfaga acierte a este blanco. */
+/**
+ * Puntería que da o quita el terreno a esta arma (Fase 2): en asteroides las
+ * armas L y los torpedos pierden puntería; en nebulosa misiles y torpedos
+ * recuperan parte de la penalización (se guían solos).
+ */
+export function terrainAccuracy(terrain: Terrain, w: Weapon, fam: WeaponFamily): number {
+  let a = terrain.accuracyMod;
+  if (a < 0 && terrain.guidedRecover && (fam === "misil" || fam === "torpedo")) a *= 1 - terrain.guidedRecover;
+  return a;
+}
+
+/** Multiplicador de acierto del terreno para esta arma: en asteroides, armas L y torpedos aciertan un 15 % menos. */
+export function terrainHitFactor(terrain: Terrain, w: Weapon, fam: WeaponFamily): number {
+  return terrain.heavyAccuracyMod && (sizeOf(w) === "L" || fam === "torpedo") ? 1 + terrain.heavyAccuracyMod : 1;
+}
+
 function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: Unit, terrain: Terrain): number {
+  const tAcc = terrainAccuracy(terrain, w, fam);
+  const tMul = terrainHitFactor(terrain, w, fam);
   if (target.cls.immobile) {
-    return fixedHitChance(COMBAT.accuracyPerLevel * (shooter.ep - target.ep) + ammo.accuracy + (shooter.cls.accuracy ?? 0) + terrain.accuracyMod);
+    return tMul * fixedHitChance(COMBAT.accuracyPerLevel * (shooter.ep - target.ep) + ammo.accuracy + (shooter.cls.accuracy ?? 0) + tAcc);
   }
-  const base = hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), terrain.accuracyMod);
+  const base = tMul * hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), tAcc);
   return base * (1 - evasionOf(target.cls) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, ammo, target.cls);
 }
 
@@ -475,16 +508,18 @@ function ammoForBurst(s: SideState, u: Unit, w: Weapon, fam: WeaponFamily, targe
     return pick;
   }
   const line = supplyOf(fam)!;
+  // Cerca de una estrella las celdas de energía se gastan más (Fase 2).
+  const cost = line === "celda" && terrain?.cellCost ? charges * terrain.cellCost : charges;
   if (!f.supply) {
-    s.supplyUsed[line] += charges;
-    f.used[line] += charges;
+    s.supplyUsed[line] += cost;
+    f.used[line] += cost;
     return std;
   }
   const left = f.supply[line];
-  if (left >= charges) {
-    f.supply[line] -= charges;
-    s.supplyUsed[line] += charges;
-    f.used[line] += charges;
+  if (left >= cost - 1e-9) {
+    f.supply[line] = Math.max(0, left - cost);
+    s.supplyUsed[line] += cost;
+    f.used[line] += cost;
     return std;
   }
   if (left > 0) {
@@ -607,7 +642,7 @@ function repairHulls(s: SideState) {
 function fleeNeed(s: SideState, fi: number): number {
   let f = 0;
   for (const u of s.units) if (u.fleet === fi && active(u) && !u.cls.immobile) f += (u.cls.fuel ?? 0) * COMBAT.fleeKm;
-  return Math.ceil(f);
+  return Math.ceil(f * (s.fleets[fi]!.input.fleeCost ?? 1));
 }
 
 /** ¿Puede huir esta flota? (sin límite de combustible, siempre). Si puede, paga el salto. */
@@ -717,7 +752,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
         const fleetPts = points(s.units.filter((u) => u.fleet === fi));
         let m = (1 + COMBAT.commanderBonusPerLevel * f.nc) * cohesion(fleetPts, f.nc) * (f.input.efficiency ?? 1);
         m *= DOCTRINE_MATRIX[f.input.doctrine][enemyDoctrine];
-        if (round === 1 && f.input.doctrine === "emboscada" && terrain.allowsAmbush) m *= COMBAT.ambushFirstStrike;
+        if (round === 1 && f.input.doctrine === "emboscada" && terrain.allowsAmbush && s.input.ambushReady !== false) m *= COMBAT.ambushFirstStrike;
         if (f.fuel !== undefined && f.fuel <= 0) m *= COMBAT.noFuelEfficiency; // sin helio-3 no se maniobra
         f.multiplier = m;
       });
@@ -729,8 +764,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
     const fixedFront = layered && def.units.some((u) => active(u) && u.cls.combatant && u.layer === frontLayer)
       && def.units.every((u) => !active(u) || !u.cls.combatant || u.layer !== frontLayer || u.cls.immobile);
     const front = {
-      atacante: engaged(att, fixedFront ? Infinity : terrain.frontage),
-      defensor: layered ? engaged(def, terrain.frontage, frontLayer) : engaged(def, terrain.frontage),
+      atacante: engaged(att, fixedFront ? Infinity : terrain.frontage, undefined, terrain.xlPerFrontage),
+      defensor: layered ? engaged(def, terrain.frontage, frontLayer, terrain.xlPerFrontage) : engaged(def, terrain.frontage, undefined, terrain.xlPerFrontage),
     };
     const targetsFor = (s: SideState): Unit[] => {
       const e = enemyOf(s);
@@ -1018,6 +1053,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     defensor: summarize(def, winner === "atacante"),
     debris: debris([att, def], winner),
     names: { atacante: input.attacker.name, defensor: input.defender.name },
+    terrainId: input.terrainId,
   };
 }
 
