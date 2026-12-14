@@ -1,7 +1,7 @@
 /**
  * Guardado de partidas. El motor solo sabe convertir la partida a texto y
  * de vuelta; dónde se guarda lo decide un `StorageAdapter` (memoria en las
- * pruebas, IndexedDB en el navegador, almacenamiento nativo en la app y,
+ * pruebas, localStorage en el navegador, almacenamiento nativo en la app y,
  * más adelante, el servidor). Así el paso de navegador a app no toca el motor.
  */
 import { advance } from "./economy";
@@ -12,7 +12,7 @@ import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapac
 import { emptySupplies, type Supplies } from "../data/weapons";
 import { rollMoonSize } from "./colonies";
 import { createWorld } from "../data/worldgen";
-import { SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
+import { PLAYER_ID, SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 import { PIRATES, PIRATE_NAMES } from "../data/pirates";
 import { createRng } from "../rng";
 import { BATTERY, HELIX } from "../data/goods";
@@ -327,6 +327,25 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       return { ...p, goods };
     });
     return { ...raw, schemaVersion: 16, planets };
+  },
+  // v16 → v17 (cimientos): el planeta natal deja de ser «el primero de la
+  // lista» y se guarda su id; y todo lo que es de un imperio (asentamientos,
+  // misiones, rutas) guarda su dueño, preparando el multijugador.
+  16: (raw) => {
+    const planets = raw.planets as Raw[];
+    const home = planets.find((p) => p.id === "p1") ?? planets.find((p) => p.kind === "planeta") ?? planets[0]!;
+    const player = { ...((raw.player as Raw) ?? {}), id: PLAYER_ID } as Raw;
+    if (typeof player.name !== "string") player.name = "Comandante";
+    const own = (x: Raw) => ({ ...x, owner: PLAYER_ID });
+    return {
+      ...raw,
+      schemaVersion: 17,
+      player,
+      homeId: home.id,
+      planets: planets.map(own),
+      missions: ((raw.missions as Raw[]) ?? []).map(own),
+      routes: ((raw.routes as Raw[]) ?? []).map(own),
+    };
   },
 };
 

@@ -32,7 +32,7 @@ import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } fro
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import {
-  getPlanet, makeNest, nestBase, pushLog,
+  getPlanet, homePlanet, makeNest, nestBase, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type Mission, type MissionKind, type MissionTarget, type PirateNest, type Planet, type Raid,
 } from "./state";
 
@@ -56,7 +56,7 @@ export const sysGap = (a: { galaxy: number; system: number }, b: { galaxy: numbe
   a.galaxy === b.galaxy ? Math.abs(a.system - b.system) : 1000;
 
 export function worldOf(state: GameState): WorldState {
-  if (!state.world) state.world = createWorld(state.seed, state.planets[0]!.coords, state.now, state.speed);
+  if (!state.world) state.world = createWorld(state.seed, homePlanet(state).coords, state.now, state.speed);
   return state.world;
 }
 
@@ -169,7 +169,7 @@ const nearestNest = (state: GameState, c: WCoords, maxGap = Infinity) =>
 
 function points(state: GameState): { name: string; coords: WCoords; worldId?: string; stationId?: string; owner: string }[] {
   const w = worldOf(state);
-  const g = state.planets[0]!.coords.galaxy;
+  const g = homePlanet(state).coords.galaxy;
   const out: { name: string; coords: WCoords; worldId?: string; stationId?: string; owner: string }[] = [];
   for (const x of w.worlds) out.push({ name: x.name, coords: x.coords, worldId: x.id, owner: x.group });
   for (const s of stations(state)) {
@@ -1525,7 +1525,7 @@ export function buyFromMerchant(state: GameState, eventId: number, index: number
   if (n > o.qty) return { ok: false, reason: `Solo le quedan ${o.qty}` };
   const cost = Math.ceil(n * o.price);
   if (state.credits + 1e-9 < cost) return { ok: false, reason: `Faltan ${Math.ceil(cost - state.credits).toLocaleString("es-ES")} créditos` };
-  const p = state.planets.find((x) => x.id === e.planetId) ?? state.planets[0]!;
+  const p = state.planets.find((x) => x.id === e.planetId) ?? homePlanet(state);
   state.credits -= cost;
   o.qty -= n;
   addStock(p, o.item, n);
@@ -1555,7 +1555,7 @@ export function payRansom(state: GameState, officerId: number, nowMs: number): C
   if (state.credits + 1e-9 < c.ransom) return { ok: false, reason: `Faltan ${Math.ceil(c.ransom - state.credits).toLocaleString("es-ES")} créditos` };
   state.credits -= c.ransom;
   w.captives.splice(w.captives.indexOf(c), 1);
-  const home = state.planets.find((p) => p.id === c.officer.planetId) ?? state.planets[0]!;
+  const home = state.planets.find((p) => p.id === c.officer.planetId) ?? homePlanet(state);
   c.officer.planetId = home.id;
   c.officer.missionId = null;
   state.officers.push(c.officer);
@@ -1630,7 +1630,7 @@ function tidy(state: GameState) {
   for (const c of w.captives) {
     const n = state.nests.find((x) => x.id === c.nestId);
     if (n && n.destroyedAt === null && !n.gone) continue;
-    const base = state.planets.find((p) => p.id === c.officer.planetId)?.coords ?? state.planets[0]!.coords;
+    const base = state.planets.find((p) => p.id === c.officer.planetId)?.coords ?? homePlanet(state).coords;
     const other = nearestNest(state, base);
     if (other) c.nestId = other.id;
   }

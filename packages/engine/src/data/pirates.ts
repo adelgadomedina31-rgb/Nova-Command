@@ -124,7 +124,7 @@ export const PIRATES = {
   growthFactor: 1.15,
   /** Tope de crecimiento sobre la flota inicial del nivel. */
   maxGrowth: 2.5,
-  /** Horas hasta que reaparece un nido destruido (un nivel más fuerte, hasta el 3). */
+  /** Horas hasta que reaparece un nido destruido (un nivel más fuerte, hasta el 5). */
   respawnH: 48,
   /** Horas entre incursiones de un nido (más/menos 25 %). */
   raidEveryH: 60,

@@ -378,7 +378,7 @@ function RoutesPanel({ game, planet, act }: { game: GameState; planet: Planet; a
           </label>
           <label className="small row nomt"><input type="checkbox" checked={goods} onChange={(e) => setGoods(e.target.checked)} /> Llevar también raros y refinados</label>
           {Object.keys(ships).length > 0 && (() => {
-            const preview = routeLoad(game, { id: 0, from: planet.id, to, ships, keep, goods, active: true, missionId: null, nextTryAt: null, trips: 0 });
+            const preview = routeLoad(game, { id: 0, owner: planet.owner, from: planet.id, to, ships, keep, goods, active: true, missionId: null, nextTryAt: null, trips: 0 });
             return <div className="small">Primer viaje: <Amts res={preview.cargo} /> <GoodsLine goods={preview.goods} /> · bodega {num(preview.capacity)}</div>;
           })()}
           <button className="btn pri" disabled={Object.keys(ships).length === 0} onClick={() => act((g, now) => createRoute(g, planet.id, to, ships, keep, goods, now))}>

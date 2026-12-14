@@ -26,7 +26,7 @@ import type { NpcWorldKind } from "../data/world";
 import { createRng } from "../rng";
 import { advance, capacities } from "./economy";
 import { addReport, battleSeed, count } from "./fleet";
-import { pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
+import { homePlanet, pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
 import { fight, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
 import { securityAt } from "./fleet";
 
@@ -538,7 +538,7 @@ export function civRaidNest(state: GameState, raid: Raid): PirateNest {
   const w = raid.worldId ? worldById(state, raid.worldId) : undefined;
   return {
     id: `civ:${raid.civId}`, name: c?.name ?? "Civilización", tier: Math.max(1, Math.min(5, w?.level ?? 3)), type: "saqueadores",
-    coords: { ...(w?.coords ?? state.planets[0]!.coords) }, terrainId: "abierto", ships: {}, defenses: {},
+    coords: { ...(w?.coords ?? homePlanet(state).coords) }, terrainId: "abierto", ships: {}, defenses: {},
     loot: { ferrita: 0, silicio: 0, helio3: 0 }, debris: { ferrita: 0, silicio: 0 }, growth: 1, lastGrowthAt: 0,
     destroyedAt: 0, respawnAt: null, nextRaidAt: Infinity, intel: null, seen: true,
   };
@@ -588,7 +588,7 @@ function expand(state: GameState, c: Civ, at: number, rng: ReturnType<typeof cre
   if (w.worlds.length >= DIPLO.maxWorlds) return;
   const mine = civWorlds(state, c).filter((x) => x.level >= 2);
   if (mine.length === 0) return;
-  const home = state.planets[0]!.coords;
+  const home = homePlanet(state).coords;
   const src = c.temper === "expansionista" && rng.chance(0.7)
     ? [...mine].sort((a, b) => sysGap(a.coords, home) - sysGap(b.coords, home))[0]!
     : mine[rng.int(mine.length)]!;
@@ -677,7 +677,7 @@ function think(state: GameState, c: Civ, at: number) {
 
   // Aliados: de vez en cuando te mandan un regalo de lo que les sobra.
   if (c.pact === "alianza" && (!c.giftAt || at - c.giftAt >= gh(state, 48)) && c.surplus) {
-    const home = state.planets[0]!;
+    const home = homePlanet(state);
     const n = Math.round(dealVolumeCap(state, c) * 2);
     const room = Math.max(0, capacities(home)[c.surplus] - home.resources[c.surplus]);
     const got = Math.min(n, room);
@@ -880,7 +880,7 @@ function spawnArrival(state: GameState, at: number, rng: ReturnType<typeof creat
   const pick = NEW_CIVS.filter((c) => !used.has(c.name));
   if (pick.length === 0) return;
   const nc = pick[rng.int(pick.length)]!;
-  const home = state.planets[0]!.coords;
+  const home = homePlanet(state).coords;
   const taken = new Set([...w.worlds.map((x) => x.coords.system), ...state.planets.map((p) => p.coords.system), ...state.nests.map((n) => n.coords.system)]);
   for (let i = 0; i < 10; i++) {
     const s = Math.max(1, Math.min(499, home.system + (rng.next() < 0.5 ? -1 : 1) * (8 + rng.int(30))));

@@ -18,7 +18,7 @@ import { createRng } from "../rng";
 import { advance } from "./economy";
 import { addStock, goodsTotal, stockOf } from "./industry";
 import { cargoCapacity, distance, fuelCost, holdsOf, launchMission, legOf, loadVolumes, missionAllows, type FleetCheck } from "./fleet";
-import { getPlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet, type Route } from "./state";
+import { getPlanet, homePlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet, type Route } from "./state";
 
 const HOUR = 3_600_000;
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
@@ -45,7 +45,7 @@ const stationCache = new Map<string, Station[]>();
 
 /** Todas las estaciones de mercado: una por región y un centro de Vanguardia por galaxia. */
 export function stations(state: GameState): Station[] {
-  const home = state.planets[0]!.coords;
+  const home = homePlanet(state).coords;
   const key = `${state.seed}:${home.galaxy}:${home.system}`;
   const hit = stationCache.get(key);
   if (hit) return hit;
@@ -339,7 +339,7 @@ const roundTo = (n: number, step: number) => Math.max(step, Math.round(n / step)
 export function contractBoard(state: GameState, t = state.now): Contract[] {
   const w = contractWindow(state, t);
   const rng = rngFor(state, "contratos", w);
-  const home = state.planets[0]!.coords;
+  const home = homePlanet(state).coords;
   const near = stations(state).filter((s) => s.galaxy === home.galaxy);
   const H = (h: number) => (h * HOUR) / state.speed;
   const out: Contract[] = [];
@@ -575,7 +575,7 @@ export function createRoute(
   }
   if (state.routes.filter((r) => r.active).length >= 5) return fail("Como mucho 5 rutas activas");
   const r: Route = {
-    id: state.nextId++, from, to, ships: chosen, keep: { ...emptyResources(), ...keep }, goods, active: true, missionId: null, nextTryAt: null, trips: 0,
+    id: state.nextId++, owner: a.owner, from, to, ships: chosen, keep: { ...emptyResources(), ...keep }, goods, active: true, missionId: null, nextTryAt: null, trips: 0,
   };
   state.routes.push(r);
   launchRoute(state, r, state.now);

@@ -57,7 +57,7 @@ Los escombros son el 30 % del coste de lo destruido. Los supervivientes dañados
 - **Límites:** escuadrones de min(12, 5 + hangar) cazas; puestos de combate 2 (+1 hangar 3, +1 astillero 1, +2 hangar 5 y astillero 3); apoyo 1 con astillero 1 y 2 con astillero 3.
 - **Viajes (OGame):** distancia 1000 + 5·Δposición en el mismo sistema y 2700 + 95·Δsistema fuera; tiempo 10 + 3500·√(10·distancia/velocidad) s; combustible por cada 1.000 de distancia.
 - **Nidos:** tres cerca del planeta natal (niveles 1 a 3). No crecen ni atacan durante la protección de novato (7 días a x1; el Nido desde el día 14 y el Fortín desde el 21). Crecen un 15 % cada 72 h hasta ×2,5. Destruido, paga la recompensa y reaparece a las 48 h un nivel más fuerte.
-- **Incursiones:** cada 60 h ±25 % sale la mitad del nido; combaten las naves de combate atracadas y las defensas (con la eficacia de la energía). Si ganan los piratas, se llevan el 25 % de cada recurso hasta llenar sus bodegas. El 70 % de las defensas destruidas se reconstruye sola.
+- **Incursiones:** cada 60 h ±25 % sale la mitad del nido; combaten las naves de combate atracadas y las defensas (con la eficacia de la energía). Si ganan los piratas, se llevan el 40 % de cada recurso no protegido por búnkeres hasta llenar sus bodegas. Tus defensas destruidas pasan a derribadas (`wrecked`) y se reparan en el Centro de defensa; la reconstrucción del 70 % (`DEFENSE_REBUILD`) solo vale para las defensas de los nidos.
 - Todo son sucesos del reloj: `advance` llama a `fleetNextEvent` y `processFleetEventsAt`, así que una incursión ocurre igual si estabas conectado o no.
 
 ## Universo y expansión (fase 3)
@@ -98,7 +98,7 @@ Queda para más adelante: intercepción y defensa por capas (zonas del sistema),
 - **Requisitos completos.** `buildingRequirements`, `techRequirements` y `productionRequirements` devuelven la lista entera (edificios, investigación, casillas, tamaño de luna) con lo que tienes y lo que falta; la interfaz la muestra debajo de cada tarjeta bloqueada.
 - **Tecnologías nuevas.** Escudos reactivos (cazas y ligeras), disipadores (medianas), iónicos (+1 % a todo) y planetarios (defensas). Navegación warp (más velocidad fuera del sistema), salto hiperespacial (acorta la distancia entre galaxias, hasta −60 %) y eficiencia de combustible (hasta −40 %). Minería espacial, láseres de extracción (+10 % de ritmo por nivel) y bodegas mineras (+10 % de bodega).
 - **Minería con naves.** Nave minera (astillero pequeño 2) y barcaza minera (astillero mediano 1). La misión Minería va a cualquier asteroide o cuerpo sin dueño, extrae hasta llenar la bodega (los cargueros de la flota suman bodega) y vuelve. Según la seguridad de la zona pueden aparecer piratas: con la postura *huir* corta la extracción y vuelve con lo extraído; con *combatir* luchan las escoltas (sin escolta, la interfaz avisa en rojo). Si pierde, se pierde la mitad del mineral. Se puede cortar la extracción a mano.
-- **Munición básica.** Cada planeta tiene un depósito (1.500 + 5.000 por nivel de fábrica; en lunas, la mitad) que la fábrica repone sola en su propia cola, cobrando 2 Fe + 1 Si por carga, si está activado el relleno automático. Las flotas cargan munición especial o básica al salir (12 cargas por disparo cinético y ronda); si se quedan cortas combaten con munición escasa (60 % de daño) o agotada (20 %). Lo que sobra vuelve al depósito.
+- **Munición básica.** Cada planeta tiene un depósito por línea (proyectil, misil, celda) con los topes y ritmos de `SUPPLY_DEPOT` (en lunas, la mitad) que la fábrica repone sola, cobrando cada carga, si está activado el relleno automático. Las flotas cargan munición especial o básica al salir (12 cargas por disparo cinético y ronda); si se quedan cortas combaten con munición escasa (60 % de daño) o agotada (20 %). Lo que sobra vuelve al depósito.
 - **Lunas.** Tamaño pequeña, mediana o grande (la luna natal, al menos mediana) que limita los niveles de algunos edificios (`moonMax`). Dique lunar: permite que las flotas atraquen (misión Despliegue o volver a la luna con `returnTo`), carguen munición y combustible allí y se reparen (nivel 2 cazas y ligeras; nivel 4 medianas en lunas medianas o grandes). En las lunas no hay investigación ni producción de naves de guerra.
 - **Transporte.** Lleva recursos entre tus planetas y lunas.
 - **Informes** con papelera (uno, los leídos o todos).
@@ -150,9 +150,22 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `NewGameOptions.livingWorld`: activo por defecto en el juego; en las pruebas (con `speed`) va apagado salvo que se pida.
 - **Web**: `universe.tsx` (Piratas, Sucesos, Mundos vecinos, tráfico NPC en Movimientos); el grupo «Universo» del menú; marcadores y rutas NPC en el mapa de la Galaxia.
 
+## Combate con blindaje, diplomacia y minería por cúmulos (PR #27–#31, save v16)
+
+- **Combate** (`combat/battle.ts`): acierto con firma (`signature`), rastreo del arma (`trackingOf`) y evasión; 4 tipos de daño (cinético, térmico, EM, explosivo) contra escudos por tipo (`SHIELD_TYPES`) y blindaje con penetración (`armorFactor`, `penOf`). Defensa de punto, subsistemas de naves L/XL, moral y persecución.
+- **Diplomacia** (`game/diplomacy.ts`): civilizaciones con carácter, embajada, trueques continuos, guerra y paz, ataques de civilizaciones (`Raid.civId`).
+- **Minería** (`game/asteroids.ts`): cúmulos por sistema, prospección con sonda minera, prioridad de asteroides, menas cobre, titanita y neodimio.
+- **Materiales en costes** (v16): placas de titanio, componentes e imanes en naves M+, munición especial e investigación avanzada.
+
+## Cimientos para el multijugador (save v17)
+
+- `GameState.homeId`: el planeta natal se guarda por id. `homePlanet(estado)` (alias `homeOf`) es la única forma de pedirlo; nada debe usar `planets[0]`.
+- `GameState.player.id` (`PLAYER_ID`, "j1") y un dueño (`owner`) en cada `Planet`, `Mission` y `Route`. Hoy solo hay un jugador; el campo prepara el multijugador: lo que es de un imperio guarda su dueño y el universo (sistemas, nidos, mercados, sucesos) es compartido.
+- Prueba de reloj: avanzar de golpe y a pasos debe dar el mismo estado (`test/save.test.ts`). Cualquier sistema nuevo que produzca o consuma tiene que respetarla.
+
 ## Próximas fases
 
-La interfaz, la galaxia en 3D, astilleros, investigación y el resto de sistemas siguen el plan por fases del documento de diseño.
+El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.
 
 ### Hélix, almacén de bienes y botín detallado (save v15)
 

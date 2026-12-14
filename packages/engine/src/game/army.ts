@@ -20,7 +20,7 @@ import { PRODUCTION_BY_ID, isAmmoLot } from "../data/production";
 import { TECHS, type TechId } from "../data/research";
 import { OFFICER_MAX_LEVEL, PILOT_MAX_LEVEL, PILOT_RANKS, academyCap, addXp, effectiveLevel, officerRank, xpForLevel, type Experience } from "../experience";
 import { createRng } from "../rng";
-import { getPlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
+import { getPlanet, homePlanet, pushLog, type AcademyItem, type GameState, type Officer, type Planet } from "./state";
 import { allocate, nextPrio, reprioritize } from "./orders";
 import { batteriesOf, batteryCapacity } from "./economy";
 import { addStock } from "./industry";
@@ -199,7 +199,7 @@ export function releaseOfficer(state: GameState, officerId: number | null | unde
     pushLog(state, { at, type: "oficial_caido", officerId: o.id, name: o.name, captured });
     // Cautivo: lo guarda el nido activo más cercano a su base (rescate pagando o asaltando el nido).
     if (captured && state.world) {
-      const base = state.planets.find((p) => p.id === o.planetId)?.coords ?? state.planets[0]!.coords;
+      const base = state.planets.find((p) => p.id === o.planetId)?.coords ?? homePlanet(state).coords;
       const nests = state.nests.filter((n) => n.destroyedAt === null && !n.gone);
       const d = (c: { galaxy: number; system: number }) => (c.galaxy === base.galaxy ? Math.abs(c.system - base.system) : 1000 + c.system);
       const holder = nests.sort((x, y) => d(x.coords) - d(y.coords))[0];
