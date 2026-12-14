@@ -568,7 +568,7 @@ function Game(props: {
           {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
           {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} />}
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
-          {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} act={act} rerender={reportsRerender} focus={reportFocus} />}
+          {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} planet={planet} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
         </m.div>

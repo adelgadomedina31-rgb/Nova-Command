@@ -387,7 +387,7 @@ function SelectRing() {
 /* ───────────── Iconos de lo que hay en cada sistema (se pueden tocar) ───────────── */
 
 const G_ICON_HIT = new THREE.CircleGeometry(1.25, 12);
-const ORDER: MapObject["kind"][] = ["incursion", "atracada", "mineria", "orbita", "nido", "senal", "mundo", "suceso"];
+const ORDER: MapObject["kind"][] = ["incursion", "atracada", "mineria", "orbita", "escombros", "nido", "senal", "mundo", "suceso"];
 
 /** Anillo que late (sucesos e incursiones). */
 function Pulse({ color, r = 0.75 }: { color: string; r?: number }) {
@@ -464,6 +464,16 @@ function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, syst
                   <meshBasicMaterial color={color} toneMapped={false} />
                 </mesh>
                 <Pulse color={color} />
+              </>
+            )}
+            {o.kind === "escombros" && (
+              <>
+                {[[-0.45, 0.3, 0.42], [0.4, 0.38, 0.34], [0.05, -0.4, 0.46]].map(([dx, dy, r], j) => (
+                  <mesh key={j} position={[dx!, dy!, 0]} rotation-z={j * 0.9}>
+                    <circleGeometry args={[r!, 5]} />
+                    <meshBasicMaterial color="#b9c4d2" toneMapped={false} />
+                  </mesh>
+                ))}
               </>
             )}
             {o.kind === "incursion" && (

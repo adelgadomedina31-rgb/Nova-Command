@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  INTERCEPT_TERRAIN, TERRAINS, canAmbush, createGame, createRng, deserialize, garrisonOfficer, homePlanet,
+  INTERCEPT_TERRAIN, SCHEMA_VERSION, TERRAINS, canAmbush, createGame, createRng, deserialize, garrisonOfficer, homePlanet,
   interceptTerrain, postureAvailable, raidTerrain, resolveBattle, serialize, setGuard, siegeTerrain, siegeTerrainAt, siegeTerrainFor,
   systemAt, terrainAccuracy, terrainHitFactor, xlCap, advance,
   type BattleInput, type GameState, type Weapon,
@@ -198,7 +198,31 @@ describe("guardado v19", () => {
     raw.schemaVersion = 18;
     for (const p of raw.planets) if (p.guard) delete p.guard.orbitalPosture;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.schemaVersion).toBe(19);
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION);
     for (const p of back.planets) if (p.guard) expect(p.guard.orbitalPosture).toBe("media");
+  });
+});
+
+describe("guardado v20: escombros de una defensa", () => {
+  it("el informe de defensa guarda el planeta atacado (donde quedan los escombros)", () => {
+    const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    const p = homePlanet(g);
+    p.defenses = { centinela: 6 };
+    const first = Math.min(...g.nests.map((n) => n.nextRaidAt));
+    advance(g, first + 1);
+    advance(g, g.raids[0]!.arriveAt + 1);
+    const rep = g.reports.find((x) => x.kind === "defensa" && x.battle);
+    expect(rep?.planetId).toBe(p.id);
+  });
+
+  it("una partida v19 recupera el planeta de sus informes de defensa", () => {
+    const g = game();
+    const p = homePlanet(g);
+    g.reports.push({ id: 999, at: T0, kind: "defensa", title: "x", outcome: "victoria", ammoUsed: { shots: 0, basic: 0, special: 0, planetId: p.id }, read: false });
+    const raw = JSON.parse(serialize(g));
+    raw.schemaVersion = 19;
+    const back = deserialize(JSON.stringify(raw));
+    expect(back.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(back.reports.find((r) => r.id === 999)?.planetId).toBe(p.id);
   });
 });

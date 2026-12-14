@@ -12,9 +12,10 @@ import {
   DIPLO_STATUS, WORLD_EVENTS, diploStatus, getPlanet, nestSignal, nestVisible, raidTitle, targetCoords, visibleRaids,
   type GameState, type StarSystem,
 } from "@nova/engine";
+import { debrisLeft } from "../reports-groups";
 
 export type Side = "propio" | "jugador" | "aliado" | "enemigo" | "pirata" | "neutral";
-export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "nido" | "senal" | "mundo" | "suceso";
+export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "escombros" | "nido" | "senal" | "mundo" | "suceso";
 
 export type MapRef =
   | { type: "planeta"; id: string }
@@ -23,7 +24,8 @@ export type MapRef =
   | { type: "nido"; id: string }
   | { type: "senal"; id: string }
   | { type: "mundo"; id: string }
-  | { type: "suceso"; id: number };
+  | { type: "suceso"; id: number }
+  | { type: "escombros"; site: "planeta" | "nido"; id: string };
 
 export interface MapObject {
   key: string;
@@ -79,6 +81,17 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     }
     if (!here(c)) continue;
     out.push({ key: `r${r.id}`, galaxy: gal, system: c.system, kind: "incursion", side: "enemigo", ref: { type: "incursion", id: r.id }, label: raidTitle(r), ships: (r.intelLevel ?? 0) >= 4 ? count(r.ships) : 0 });
+  }
+  // Escombros de una batalla: en la órbita de un planeta o en un nido que conoces.
+  for (const p of game.planets) {
+    if (!here(p.coords)) continue;
+    const d = debrisLeft(game, { site: "planeta", id: p.id });
+    if (d) out.push({ key: `dp${p.id}`, galaxy: gal, system: p.coords.system, kind: "escombros", side: "neutral", ref: { type: "escombros", site: "planeta", id: p.id }, label: `Escombros en la órbita de ${p.name}`, ships: 0 });
+  }
+  for (const n of game.nests) {
+    if (n.gone || !here(n.coords)) continue;
+    const d = debrisLeft(game, { site: "nido", id: n.id });
+    if (d) out.push({ key: `dn${n.id}`, galaxy: gal, system: n.coords.system, kind: "escombros", side: "neutral", ref: { type: "escombros", site: "nido", id: n.id }, label: `Escombros en ${n.name}`, ships: 0 });
   }
   for (const n of game.nests) {
     if (n.destroyedAt !== null || n.gone || !here(n.coords)) continue;

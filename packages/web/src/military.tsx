@@ -28,6 +28,7 @@ import { ForceCard, FleetGroupsPanel, SlotMeters, SlotsExplainer } from "./fleet
 import { DockedFleet } from "./fleetdock";
 import { EventBrief } from "./universe";
 import { FuelGauge, HoldsOverview } from "./holds-ui";
+import { REPORT_CATS, catCounts, debrisLeft, groupReports, recyclePlan, reportDebrisSite, type ReportCat } from "./reports-groups";
 
 const shipName = unitName;
 const coords = (c: { galaxy: number; system: number; position: number }) => `[${c.galaxy}:${c.system}:${c.position}]`;
@@ -1092,11 +1093,16 @@ function BalanceBox({ r }: { r: BattleReport }) {
   );
 }
 
-export function ReportsView({ game, act, rerender, focus }: { game: GameState; act: Act; rerender: () => void; focus?: number | null }) {
+export function ReportsView({ game, planet, act, rerender, focus }: { game: GameState; planet: Planet; act: Act; rerender: () => void; focus?: number | null }) {
   const reports = [...game.reports].reverse();
+  const [cat, setCat] = useState<ReportCat>("todos");
+  const groups = groupReports(game.reports, cat, game.now);
+  const shown = groups.flatMap((g) => g.items);
+  const counts = catCounts(game.reports);
   const [openId, setOpenId] = useState<number | null>(focus != null && reports.some((r) => r.id === focus) ? focus : reports[0]?.id ?? null);
   const [confirmAll, setConfirmAll] = useState(false);
-  const open = reports.find((r) => r.id === openId) ?? reports[0];
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const open = shown.find((r) => r.id === openId) ?? shown[0];
   useEffect(() => {
     if (open && !open.read) {
       open.read = true;
@@ -1130,7 +1136,19 @@ export function ReportsView({ game, act, rerender, focus }: { game: GameState; a
             </>
           )}
         </div>
-        {reports.map((r) => (
+        <div className="rep-cats" role="tablist" aria-label="Tipo de informe">
+          {REPORT_CATS.map((c) => (
+            <button key={c.id} role="tab" aria-selected={cat === c.id} className={`rep-cat ${cat === c.id ? "on" : ""}`} disabled={c.id !== "todos" && counts[c.id].total === 0} onClick={() => setCat(c.id)}>
+              {c.label} <span className="mono">{counts[c.id].total}</span>
+              {counts[c.id].unread > 0 && <i className="rep-unread">{counts[c.id].unread}</i>}
+            </button>
+          ))}
+        </div>
+        {shown.length === 0 && <div className="muted small">No hay informes de este tipo.</div>}
+        {groups.map((g) => (
+          <div key={g.day} className="rep-day">
+            <div className="lbl rep-dayh">{g.day} · {g.items.length}</div>
+        {g.items.map((r) => (
           <div key={r.id} className={`repitem ${open?.id === r.id ? "on" : ""} ${r.read ? "" : "unread"}`}>
             <button className="repopen" onClick={() => setOpenId(r.id)}>
               <span className={`pill ${r.outcome}`}>{r.outcome === "informe" ? KIND_TEXT[r.kind] : OUTCOME_TEXT[r.outcome]}</span>
@@ -1142,13 +1160,27 @@ export function ReportsView({ game, act, rerender, focus }: { game: GameState; a
             </button>
           </div>
         ))}
+          </div>
+        ))}
       </section>
-      {open && <ReportDetail report={open} onDelete={() => act((g) => deleteReport(g, open.id))} />}
+      {open && <ReportDetail game={game} report={open} onDelete={() => act((g) => deleteReport(g, open.id))} onPlan={setPlan} />}
+      {plan && (
+        <MissionComposer
+          key={JSON.stringify(plan)}
+          game={game}
+          planet={(plan.target.type === "orbita" && game.planets.find((p) => p.id === (plan.target as { planetId: string }).planetId)) || planet}
+          plan={plan}
+          act={act}
+          onClose={() => setPlan(null)}
+        />
+      )}
     </div>
   );
 }
 
-function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete: () => void }) {
+function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; report: BattleReport; onDelete: () => void; onPlan: (p: Plan) => void }) {
+  const site = reportDebrisSite(r);
+  const left = site ? debrisLeft(game, site) : null;
   const b = r.battle;
   // Sin playerSide es una batalla entre NPC (vista de lejos): cada bando con su nombre.
   const npc = !r.playerSide;
@@ -1242,7 +1274,17 @@ function ReportDetail({ report: r, onDelete }: { report: BattleReport; onDelete:
             <Losses title={themT} side={them} />
           </div>
           {(b.debris.ferrita > 0 || b.debris.silicio > 0) && (
-            <div className="small">Escombros: <Amts res={b.debris} /> (recógelos con recicladores).</div>
+            <div className="debris-box">
+              <div className="small">Escombros de la batalla: <Amts res={b.debris} /></div>
+              {site && left ? (
+                <div className="row nomt">
+                  <span className="small">Quedan <Amts res={left} /> {site.site === "planeta" ? "en la órbita" : "en el nido"}.</span>
+                  <button className="btn small pri" onClick={() => onPlan(recyclePlan(site))}>Reciclar</button>
+                </div>
+              ) : (
+                <div className="small muted">{site ? "Ya se recogieron." : "Recógelos con recicladores."}</div>
+              )}
+            </div>
           )}
         </>
       )}

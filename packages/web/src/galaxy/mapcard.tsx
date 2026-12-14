@@ -15,6 +15,7 @@ import { duration, num } from "../format";
 import type { Plan } from "../military";
 import type { MapRef } from "./objects";
 import { raidReadout } from "./model";
+import { debrisLeft, recyclePlan, type DebrisSite } from "../reports-groups";
 
 const shipsLine = (ships: Record<string, number> | undefined) =>
   Object.entries(ships ?? {}).filter(([, n]) => n > 0).map(([id, n]) => `${unitName(id)} × ${num(n)}`).join(" · ");
@@ -79,6 +80,21 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
         {ro.level < 2 && <div className="small muted">Tus Sensores solo dan la hora de llegada; la dirección del arco es aproximada.</div>}
         {ro.next && <div className="small muted">{ro.next}</div>}
         <div className="row nomt"><button className="btn small" onClick={() => onDetail({ type: "raid", id: r.id })}>Detalle e interceptar</button></div>
+      </>
+    );
+  } else if (at.type === "escombros") {
+    const site = { site: at.site, id: at.id } as DebrisSite;
+    const d = debrisLeft(game, site);
+    if (!d) return null;
+    const where = at.site === "planeta" ? game.planets.find((p) => p.id === at.id) : game.nests.find((n) => n.id === at.id);
+    tone = "info";
+    kicker = "Escombros de una batalla";
+    title = at.site === "planeta" ? `Órbita de ${where?.name ?? "tu planeta"}` : where?.name ?? "Nido";
+    body = (
+      <>
+        <div className="small">Ferrita <b>{num(d.ferrita)}</b> · Silicio <b>{num(d.silicio)}</b></div>
+        <div className="small muted">Recógelos con recicladores (Astillero pequeño 4).</div>
+        <div className="row nomt"><button className="btn small pri" onClick={() => onPlan(recyclePlan(site))}>Reciclar</button></div>
       </>
     );
   } else if (at.type === "nido") {

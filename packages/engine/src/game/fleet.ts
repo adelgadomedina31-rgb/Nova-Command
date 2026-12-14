@@ -3478,7 +3478,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   }
   const stolen = loot || stolenGoods ? nonEmpty<Partial<Record<ItemId, number>>>({ ...(loot ?? {}), ...(stolenGoods ?? {}) }) : undefined;
   addReport(state, {
-    at: t, kind: "defensa", title, playerSide: "defensor", battle, outcome, loot, ammoUsed: defenseAmmo, stolen, salvage: recovered, salvageFound: recovered,
+    at: t, kind: "defensa", title, playerSide: "defensor", planetId: p.id, battle, outcome, loot, ammoUsed: defenseAmmo, stolen, salvage: recovered, salvageFound: recovered,
     satellitesLost: satellitesLost > 0 ? satellitesLost : undefined,
     siege: {
       objective, layers: SIEGE_LAYERS, breached, guard: guardInfo,

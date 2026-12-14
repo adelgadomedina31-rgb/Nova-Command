@@ -368,6 +368,15 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const planets = ((raw.planets as Raw[]) ?? []).map((p) => (p.guard ? { ...p, guard: { ...(p.guard as Raw), orbitalPosture: "media" } } : p));
     return { ...raw, schemaVersion: 19, planets };
   },
+  // v19 → v20 (escombros): los informes de defensa guardan el planeta atacado,
+  // para poder reciclar desde el informe. Los viejos lo sacan de su munición.
+  19: (raw) => {
+    const reports = ((raw.reports as Raw[]) ?? []).map((r) => {
+      const pid = (r.ammoUsed as Raw | undefined)?.planetId;
+      return r.kind === "defensa" && !r.planetId && typeof pid === "string" ? { ...r, planetId: pid } : r;
+    });
+    return { ...raw, schemaVersion: 20, reports };
+  },
 };
 
 /** Reserva de materiales que reciben las partidas de antes de la v16. */

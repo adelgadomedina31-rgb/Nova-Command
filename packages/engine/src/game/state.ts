@@ -16,7 +16,7 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 19;
+export const SCHEMA_VERSION = 20;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -505,6 +505,8 @@ export interface BattleReport {
   received?: Goods;
   /** Nido o suceso del informe (historial de cada nido). */
   nestId?: string;
+  /** Defensa: planeta atacado (en su órbita quedan los escombros). */
+  planetId?: string;
   eventId?: number;
   /** Batalla entre NPC que viste de lejos (no luchaste). */
   npc?: boolean;
