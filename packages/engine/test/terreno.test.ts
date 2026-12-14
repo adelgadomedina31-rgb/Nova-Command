@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   INTERCEPT_TERRAIN, TERRAINS, canAmbush, createGame, createRng, deserialize, garrisonOfficer, homePlanet,
   interceptTerrain, postureAvailable, raidTerrain, resolveBattle, serialize, setGuard, siegeTerrain, siegeTerrainAt, siegeTerrainFor,
-  systemAt, terrainAccuracy, xlCap, advance,
+  systemAt, terrainAccuracy, terrainHitFactor, xlCap, advance,
   type BattleInput, type GameState, type Weapon,
 } from "../src/index";
 
@@ -140,9 +140,10 @@ describe("terreno y armas", () => {
 
   it("asteroides: −15 % a armas L y torpedos; las S no pierden", () => {
     const t = TERRAINS.asteroides!;
-    expect(terrainAccuracy(t, L, "riel")).toBeCloseTo(-0.15);
-    expect(terrainAccuracy(t, torpedo, "torpedo")).toBeCloseTo(-0.15);
-    expect(terrainAccuracy(t, S, "proyectil")).toBeCloseTo(0);
+    expect(terrainHitFactor(t, L, "riel")).toBeCloseTo(0.85);
+    expect(terrainHitFactor(t, torpedo, "torpedo")).toBeCloseTo(0.85);
+    expect(terrainHitFactor(t, S, "proyectil")).toBe(1);
+    expect(terrainHitFactor(TERRAINS.abierto!, L, "riel")).toBe(1);
   });
 
   it("asteroides: como mucho 1 nave XL por cada 15 puntos de frente", () => {

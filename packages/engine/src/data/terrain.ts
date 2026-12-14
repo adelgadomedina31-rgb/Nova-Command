@@ -40,7 +40,7 @@ export const DOCTRINE_MATRIX: Record<Doctrine, Record<Doctrine, number>> = {
 /** Qué hace cada terreno, en una línea (avisos, informes y visor de batalla). */
 export const TERRAIN_EFFECTS: Record<string, string> = {
   abierto: "Sin cobertura ni límite de frente. Huir es más fácil.",
-  asteroides: "Frente de 45 puntos y como mucho 3 naves XL disparando. Armas L y torpedos −15 % de puntería. El defensor tiene un 20 % de cobertura.",
+  asteroides: "Frente de 45 puntos y como mucho 3 naves XL disparando. Armas L y torpedos aciertan un 15 % menos. El defensor tiene un 20 % de cobertura.",
   nebulosa: "−10 % de puntería y 10 % de cobertura para todos. Misiles y torpedos recuperan la mitad de la penalización.",
   estrella: "Escudos al 85 %. Las celdas de energía se gastan un 20 % más.",
 };
