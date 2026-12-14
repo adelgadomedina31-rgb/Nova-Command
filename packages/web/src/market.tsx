@@ -48,7 +48,7 @@ export function MarketView({ game, planet, act }: { game: GameState; planet: Pla
             [
               ["mercado", "Precios y puerto"],
               ["comercio", "Convoyes y contratos"],
-              ["industria", "Industria"],
+              ["industria", "Raros y refinería"],
             ] as [Sub, string][]
           ).map(([id, label]) => (
             <button key={id} className={sub === id ? "on" : ""} onClick={() => setSub(id)}>{label}</button>
@@ -390,7 +390,7 @@ function RoutesPanel({ game, planet, act }: { game: GameState; planet: Planet; a
   );
 }
 
-/* ───────────── Industria: raros, refinería, reprocesado y comerciante ───────────── */
+/* ───────────── Raros, Refinería (hélix), reprocesado y comerciante ───────────── */
 
 function IndustryView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const ratio = energyBalance(planet, game.research).ratio;
@@ -414,10 +414,16 @@ function IndustryView({ game, planet, act }: { game: GameState; planet: Planet; 
       <section className="panel">
         <div className="lbl">Refinería · nivel {refLvl}</div>
         {refLvl === 0 ? (
-          <div className="small muted">Construye una Refinería (Planeta → Industria; pide Refinado eficiente 1 y Fábrica de robots 2).</div>
+          <div className="small muted">
+            Construye una Refinería (Planeta → Industria; pide Refinado eficiente 1 y Fábrica de robots 2) para hacer hélix con el helio-3 guardado y
+            reprocesar naves. Las cadenas de producción están en la pantalla Industria.
+          </div>
         ) : (
           <>
-            <div className="small muted">Una receta a la vez; se cambia al momento. Produce mientras haya materia prima en el asentamiento.</div>
+            <div className="small muted">
+              La Refinería ya solo hace hélix con el helio-3 guardado. Las aleaciones, placas, componentes e imanes salen de las plantas de la
+              pantalla <b>Industria</b> (menú del asentamiento).
+            </div>
             <div className="cards">
               <div className={`card recipe ${planet.refinery === null ? "on" : ""}`}>
                 <div className="card-title">Parada</div>

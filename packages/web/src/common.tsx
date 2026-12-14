@@ -148,7 +148,7 @@ export interface QueueEntry {
   shortage?: Shortage | null;
   /** Créditos que faltan para empezar. */
   creditsShort?: number;
-  /** Materiales que faltan (placas, componentes, imanes): no llegan solos, hay que refinarlos o traerlos. */
+  /** Materiales que faltan (placas, componentes, imanes): no llegan solos, hay que fabricarlos en la industria o traerlos. */
   goodsShort?: Goods;
   /** Nota neutra (por ejemplo, "Hay recursos para 3 de 10"). */
   note?: string;
@@ -190,7 +190,7 @@ export function ShortageNote({ s, credits, goods }: { s?: Shortage | null; credi
           {credits ? <span className="amt">{num(credits)} créditos</span> : null}
           {(Object.entries(goods ?? {}) as [GoodId, number][]).map(([g, x]) => <ItemAmt key={g} item={g} n={x} />)}
         </span>
-        {goods && !s && <span className="qwarn-eta">Refínalos en la Refinería o tráelos de otro planeta</span>}
+        {goods && !s && <span className="qwarn-eta">Fabrícalos en la Industria o tráelos de otro planeta</span>}
         {when && <span className="qwarn-eta">{s?.blocked ? when : `Listo en ${when}`}</span>}
       </span>
     </div>

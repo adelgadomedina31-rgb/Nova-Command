@@ -846,7 +846,7 @@ export function defenseAmmoFor(p: Planet, ships: Record<string, number>): { type
 export function ammoLock(p: Planet, lotId: string, research: Record<TechId, number>): string | null {
   const d = PRODUCTION_BY_ID[lotId];
   if (!d || !isAmmoLot(lotId)) return "Munición desconocida";
-  if ((p.buildings.fabrica_municion ?? 0) < d.level) return `Requiere Fábrica de munición ${d.level}`;
+  if ((p.buildings.fabrica_municion ?? 0) < d.level) return `Requiere Arsenal ${d.level}`;
   for (const [t, n] of Object.entries(d.tech) as [TechId, number][]) if ((research[t] ?? 0) < n) return `Requiere ${TECHS[t].name} ${n}`;
   return null;
 }

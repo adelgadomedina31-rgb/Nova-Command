@@ -5,13 +5,13 @@
  * sentido en él: una luna no tiene investigación ni astillero de naves.
  */
 import {
-  Anchor, ArrowLeftRight, Bomb, ChevronLeft, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
+  Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
   Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Zap, type LucideIcon,
 } from "lucide-react";
 import { visibleRaids, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
-  | "planeta" | "energia" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
+  | "planeta" | "energia" | "industria" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
   | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida"
   | "piratas" | "sucesos" | "mundos" | "diplomacia";
 
@@ -20,7 +20,7 @@ type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 const ICONS = {
   planet: Orbit, moon: Moon, flask: FlaskConical, ship: Rocket, shield: ShieldHalf, guard: ShieldCheck, ammo: Bomb, dock: Anchor,
   cap: GraduationCap, fleet: Navigation, galaxy: Sparkles, moves: ArrowLeftRight, report: FileText, gear: Settings, market: Store,
-  bolt: Zap, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
+  bolt: Zap, factory: Factory, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
 } satisfies Record<string, LucideIcon>;
 
 /** Icono del menú y la cabecera (lucide-react, trazo técnico uniforme). */
@@ -34,6 +34,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
   const kind = p.kind ?? "planeta";
   const home: Item = { id: "planeta", label: kind === "luna" ? "Luna" : kind === "puesto" ? "Puesto avanzado" : "Planeta", icon: kind === "luna" ? "moon" : "planet" };
   const energy: Item = { id: "energia", label: "Energía y hélix", icon: "bolt" };
+  const industry: Item = { id: "industria", label: "Industria", icon: "factory" };
   const prod: Item[] =
     kind === "planeta"
       ? [
@@ -53,7 +54,10 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
             { id: "municion", label: "Munición", icon: "ammo" },
           ];
   return [
-    { title: "Asentamiento", items: kind === "planeta" ? [home, energy, { id: "investigacion", label: "Investigación", icon: "flask" }] : [home, energy] },
+    {
+      title: "Asentamiento",
+      items: kind === "planeta" ? [home, energy, industry, { id: "investigacion", label: "Investigación", icon: "flask" }] : kind === "luna" ? [home, energy, industry] : [home, energy],
+    },
     { title: "Producción", items: prod },
     {
       title: "Flotas",

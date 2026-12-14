@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ITEMS, REF_PRICE, SCHEMA_VERSION, TRADE, abandonContract, acceptContract, advance, buildingLock, cancelOrder, contractBoard, createGame,
   createRoute, creditRates, deserialize, emptyBuildings, emptyMilitary, localStation, merchantTrade, placeOrder, portTrade, quote, reprocess,
-  sendMission, serialize, setRecipe, stations, systemAt, stopRoute, taxRate, unpaid, type GameState, type ItemId, type Planet,
+  sendMission, serialize, setLinePct, setRecipe, stations, systemAt, stopRoute, taxRate, unpaid, type GameState, type ItemId, type Planet,
   MUNITION_LINE, type GoodId,
   MATERIALS_GRANT,
 } from "../src/index";
@@ -52,26 +52,32 @@ describe("bienes: extractor de raros y refinería", () => {
     expect(v.goods.xenon).toBeUndefined();
   });
 
-  it("la refinería convierte ferrita y silicio en aleaciones y para si falta materia prima", () => {
+  it("la Fundición y la Laminadora convierten ferrita y silicio en aleaciones y paran si falta materia prima", () => {
     const g = trader();
     const p = g.planets[0]!;
-    p.buildings.refineria = 2;
-    expect(setRecipe(g, "p1", "aleaciones", T0).ok).toBe(true);
+    p.buildings.fundicion = 2;
+    p.buildings.laminadora = 2;
+    expect(setLinePct(g, "p1", "f_aleacion_bruta", 100, T0).ok).toBe(true);
+    expect(setLinePct(g, "p1", "l_aleaciones", 100, T0).ok).toBe(true);
     p.resources = { ferrita: 400, silicio: 1e5, helio3: 0 };
     p.buildings.mina_ferrita = 0;
     advance(g, T0 + 24 * HOUR);
-    // 400 de ferrita (más la pasiva del planeta) dan como mucho ~ (400 + 24·30) / 4 aleaciones.
+    // 400 de ferrita (más la pasiva del planeta) dan como mucho ~ (400 + 24·30) / 4 aleaciones, menos las mermas.
     expect(p.goods.aleaciones!).toBeGreaterThan(100);
     expect(p.goods.aleaciones!).toBeLessThanOrEqual((400 + 24 * 30 * 1.0) / 4 + 1);
     expect(p.resources.ferrita).toBeLessThan(5);
   });
 
-  it("cada receta pide su tecnología", () => {
+  it("cada línea pide su tecnología y la Refinería ya solo hace hélix", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
-    g.planets[0]!.buildings.refineria = 1;
+    const p = g.planets[0]!;
+    p.buildings.refineria = 1;
+    p.buildings.fabrica_componentes = 1;
+    p.buildings.laminadora = 1;
     g.research.refinado = 1;
-    expect(setRecipe(g, "p1", "componentes", T0).ok).toBe(false);
-    expect(setRecipe(g, "p1", "aleaciones", T0).ok).toBe(true);
+    expect(setLinePct(g, "p1", "c_componentes_basico", 100, T0).ok).toBe(false);
+    expect(setLinePct(g, "p1", "l_aleaciones", 100, T0).ok).toBe(true);
+    expect(setRecipe(g, "p1", "helix", T0).ok).toBe(true);
   });
 });
 

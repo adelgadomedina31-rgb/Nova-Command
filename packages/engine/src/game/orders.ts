@@ -78,7 +78,7 @@ function affordable(state: GameState, p: Planet, need: Need) {
 
 /**
  * ¿Se podrá pagar algún día con lo que produce el planeta? (si no, no bloquea a las demás).
- * Si faltan materiales tampoco bloquea: esperan a que lleguen de la refinería o de otro planeta.
+ * Si faltan materiales tampoco bloquea: esperan a que lleguen de la industria o de otro planeta.
  */
 function reachable(state: GameState, p: Planet, need: Need) {
   if (state.credits + 1e-6 < need.credits) return false;

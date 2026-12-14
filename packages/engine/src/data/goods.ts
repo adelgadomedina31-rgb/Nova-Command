@@ -1,7 +1,7 @@
 /**
  * Fase 5, economía profunda: bienes que no son los tres recursos básicos.
- * Los raros se extraen solo en ciertos cuerpos; los refinados salen de la
- * Refinería a partir de recursos y raros. Todos se compran y venden en los
+ * Los raros se extraen solo en ciertos cuerpos; los intermedios y los
+ * refinados salen de las cadenas de producción de la industria (Fase 3). Todos se compran y venden en los
  * mercados (documento: "Recursos", "Mercado y comercio").
  */
 import { RESOURCES, type ResourceId } from "./buildings";
@@ -9,11 +9,18 @@ import type { TechId } from "./research";
 
 export type GoodId =
   | "iridio" | "xenon" | "cristal_plasma" | "cobre" | "titanita" | "neodimio"
+  | "lingote_cobre" | "lingote_titanio" | "polvo_neodimio" | "aleacion_bruta" | "circuito_basico" | "celda_bruta"
   | "aleaciones" | "componentes" | "placas_titanio" | "imanes" | "helix" | "bateria" | "municion" | "misiles" | "celda_energia";
 /** Raros: iridio, xenón y cristal de plasma de los cuerpos; cobre, titanita y neodimio sobre todo de los cúmulos de asteroides (se refinan). */
 export const RARE_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio"];
 /** Menas que hay que refinar antes de usarlas. */
 export const RAW_ORES: readonly GoodId[] = ["cobre", "titanita", "neodimio"];
+/**
+ * Fase 3 (industria): bienes intermedios. Salen de la Fundición y la Planta
+ * electromagnética y son la materia prima de la Laminadora, la Fábrica de
+ * componentes, la Planta de baterías y el Arsenal.
+ */
+export const INTERMEDIATE_GOODS: readonly GoodId[] = ["lingote_cobre", "lingote_titanio", "polvo_neodimio", "aleacion_bruta", "circuito_basico", "celda_bruta"];
 export const REFINED_GOODS: readonly GoodId[] = ["aleaciones", "componentes", "placas_titanio", "imanes", "helix"];
 /**
  * Hélix: el combustible de las naves. Se refina del helio-3 en la Planta de hélix
@@ -30,7 +37,7 @@ export const ENERGY_GOODS: readonly GoodId[] = ["bateria"];
 export const MUNITION_GOODS: readonly GoodId[] = ["municion", "misiles", "celda_energia"];
 /** Línea del depósito de munición en la que vive cada bien de munición. */
 export const MUNITION_LINE: Partial<Record<GoodId, "proyectil" | "misil" | "celda">> = { municion: "proyectil", misiles: "misil", celda_energia: "celda" };
-export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...REFINED_GOODS, ...ENERGY_GOODS, ...MUNITION_GOODS];
+export const GOODS: readonly GoodId[] = [...RARE_GOODS, ...INTERMEDIATE_GOODS, ...REFINED_GOODS, ...ENERGY_GOODS, ...MUNITION_GOODS];
 export type Goods = Partial<Record<GoodId, number>>;
 
 /** Todo lo que se compra y se vende: los tres recursos y los bienes. */
@@ -48,6 +55,12 @@ export const ITEM_NAMES: Record<ItemId, string> = {
   cobre: "Mena de cobre",
   titanita: "Titanita",
   neodimio: "Neodimio",
+  lingote_cobre: "Lingotes de cobre",
+  lingote_titanio: "Lingotes de titanio",
+  polvo_neodimio: "Polvo de neodimio",
+  aleacion_bruta: "Aleación bruta",
+  circuito_basico: "Circuitos básicos",
+  celda_bruta: "Celdas brutas",
   aleaciones: "Aleaciones",
   componentes: "Componentes electrónicos",
   placas_titanio: "Placas de titanio",
@@ -70,6 +83,12 @@ export const REF_PRICE: Record<ItemId, number> = {
   cobre: 6,
   titanita: 9,
   neodimio: 28,
+  lingote_cobre: 14,
+  lingote_titanio: 22,
+  polvo_neodimio: 34,
+  aleacion_bruta: 6.5,
+  circuito_basico: 11,
+  celda_bruta: 6,
   aleaciones: 9,
   componentes: 18,
   placas_titanio: 32,
@@ -105,7 +124,13 @@ export const rareYieldOf = (bodyType: string): Partial<Record<GoodId, number>> =
 /** Extractor de recursos raros: unidades por hora a x1 del nivel 1 (P = factor · N · 1,1^N · peso). */
 export const RARE_FACTOR = 1.5;
 
-export type RecipeId = "aleaciones" | "componentes" | "placas_titanio" | "imanes" | "helix";
+/**
+ * Recetas de la Refinería. Desde la Fase 3 (industria) la Refinería solo hace
+ * química de combustible: hélix con el helio-3 guardado. Las aleaciones, los
+ * componentes, las placas y los imanes salen de las cadenas de producción
+ * (data/chains.ts).
+ */
+export type RecipeId = "helix";
 
 export interface Recipe {
   id: RecipeId;
@@ -118,22 +143,6 @@ export interface Recipe {
 }
 
 export const RECIPES: Record<RecipeId, Recipe> = {
-  aleaciones: {
-    id: "aleaciones", inputs: { ferrita: 4, silicio: 1 }, rate: 20, tech: { refinado: 1 },
-    description: "4 de ferrita y 1 de silicio por aleación. Lo que más vende un imperio minero.",
-  },
-  componentes: {
-    id: "componentes", inputs: { silicio: 3, cobre: 1 }, rate: 12, tech: { refinado: 2, electronica: 3 },
-    description: "3 de silicio y 1 de mena de cobre por componente. Los piden las naves grandes y la investigación avanzada.",
-  },
-  placas_titanio: {
-    id: "placas_titanio", inputs: { titanita: 2, ferrita: 2 }, rate: 8, tech: { refinado: 2, materiales_compuestos: 2 },
-    description: "2 de titanita y 2 de ferrita por placa: el blindaje de destructores, cruceros y naves de línea, y de la munición perforante.",
-  },
-  imanes: {
-    id: "imanes", inputs: { neodimio: 1, cobre: 1 }, rate: 5, tech: { refinado: 3, electronica: 4 },
-    description: "1 de neodimio y 1 de cobre por imán: bobinas de cañones de riel, motores de plasma y escudos de las naves grandes.",
-  },
   helix: {
     id: "helix", inputs: { helio3: 1.5 }, rate: 14, tech: { refinado: 1 },
     description: "1,5 de helio-3 guardado por unidad de hélix. Rinde menos que la Planta de hélix, pero tira de las reservas del tanque y no del extractor.",
@@ -147,19 +156,24 @@ export const HELIX = { factor: 16, ratio: 1.25, minRatio: 1, catalysisRatio: 0.0
 /**
  * Almacén de bienes: raros y refinados (aleaciones, componentes) tienen tope por
  * tipo. Sin almacén caben `base`; cada nivel suma como los almacenes de recursos
- * (una quinta parte). Con el tope lleno, el extractor de raros y la refinería
- * se paran para ese bien. Lo que llega en una flota se guarda aunque se pase.
+ * (una quinta parte). Con el tope lleno, el extractor de raros y las plantas
+ * de la industria se frenan para ese bien. Lo que llega en una flota se guarda aunque se pase.
  */
-export const STORED_GOODS: readonly GoodId[] = ["iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio", "aleaciones", "componentes", "placas_titanio", "imanes"];
+export const STORED_GOODS: readonly GoodId[] = [
+  "iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio",
+  "lingote_cobre", "lingote_titanio", "polvo_neodimio", "aleacion_bruta", "circuito_basico", "celda_bruta",
+  "aleaciones", "componentes", "placas_titanio", "imanes",
+];
 export const GOODS_STORE = { base: 2000, share: 0.2 };
 
 /**
  * Baterías. Cada una guarda `energy` de energía (unidades por hora de juego) y
- * cuesta `silicio` al fabricarla. La Planta de baterías carga como mucho
+ * cuesta `celdas` celdas brutas al fabricarla; sin celdas, la planta las hace
+ * a mano con `silicio` de silicio. La Planta de baterías carga como mucho
  * `plantFactor · N · 1,1^N` por hora a x1, y solo con la energía que sobra.
  * Sin Banco de baterías, un planeta guarda `planetBase`.
  */
-export const BATTERY = { energy: 25, silicio: 4, plantFactor: 4, planetBase: 20, bankFactor: 160, emptyBelow: 1e-6 };
+export const BATTERY = { energy: 25, silicio: 4, celdas: 1, plantFactor: 4, planetBase: 20, bankFactor: 160, emptyBelow: 1e-6 };
 
 /**
  * Bodegas (al estilo de EVE): cada cosa va en su bodega y ocupa un volumen por unidad.
@@ -171,6 +185,7 @@ export const HOLD_IDS: readonly HoldId[] = ["general", "combustible", "municion"
 export const HOLD_NAMES: Record<HoldId, string> = { general: "Bodega de carga", combustible: "Tanques de carga", municion: "Pañol de munición" };
 export const ITEM_VOLUME: Record<ItemId, number> = {
   ferrita: 1, silicio: 1, helio3: 1, iridio: 1, xenon: 1, cristal_plasma: 1, cobre: 1, titanita: 1, neodimio: 1,
+  lingote_cobre: 1, lingote_titanio: 1, polvo_neodimio: 1, aleacion_bruta: 1, circuito_basico: 1, celda_bruta: 1,
   aleaciones: 1, componentes: 1, placas_titanio: 1, imanes: 1,
   helix: 2, bateria: 2, municion: 2, misiles: 6, celda_energia: 2,
 };

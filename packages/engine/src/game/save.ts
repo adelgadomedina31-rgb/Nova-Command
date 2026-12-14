@@ -377,6 +377,34 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 20, reports };
   },
+  // v20 → v21 (industria): la Refinería se queda solo con el hélix. Si tenía
+  // nivel, la Fundición, la Laminadora, la Planta electromagnética y la Fábrica
+  // de componentes heredan ese nivel (decisión 6), y la receta que usaba pasa
+  // a las líneas equivalentes de la cadena: nada deja de producirse. Los
+  // bienes guardados se conservan intactos.
+  20: (raw) => {
+    const planets = ((raw.planets as Raw[]) ?? []).map((p) => {
+      const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+      const lvl = b.refineria ?? 0;
+      const recipe = p.refinery as string | null | undefined;
+      const out: Raw = { ...p, refinery: recipe === "helix" ? "helix" : null };
+      if (lvl <= 0) return out;
+      for (const id of ["fundicion", "laminadora", "planta_electromagnetica", "fabrica_componentes"]) b[id] = Math.max(b[id] ?? 0, lvl);
+      out.buildings = b;
+      const lines = REFINERY_TO_LINES[recipe ?? ""];
+      if (lines) out.industry = { lines: { ...lines } };
+      return out;
+    });
+    return { ...raw, schemaVersion: 21, planets };
+  },
+};
+
+/** Líneas de la cadena que sustituyen a cada receta antigua de la Refinería (migración v20 → v21). */
+export const REFINERY_TO_LINES: Record<string, Record<string, number>> = {
+  aleaciones: { f_aleacion_bruta: 100, l_aleaciones: 100 },
+  componentes: { f_lingote_cobre: 100, e_circuito: 100, c_componentes_basico: 100 },
+  placas_titanio: { f_lingote_titanio: 100, f_aleacion_bruta: 50, l_placas_titanio: 100 },
+  imanes: { f_lingote_cobre: 100, e_polvo_neodimio: 100, e_imanes: 100 },
 };
 
 /** Reserva de materiales que reciben las partidas de antes de la v16. */

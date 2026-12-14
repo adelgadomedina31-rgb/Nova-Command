@@ -98,6 +98,13 @@ const GOOD_STYLE: Record<GoodId, { color: string; shape: React.JSX.Element }> = 
   cobre: { color: "#e07b4a", shape: <path d="M5 16l3-9 5-2 6 4-1 8-7 3z M8 7l5 5 6-3 M13 12l-2 8" /> },
   titanita: { color: "#c8d2e0", shape: <path d="M4 15l4-9 8-1 4 7-4 8-9 0z M8 6l2 7 6-1 M10 13l-2 7 M16 12l4 0" /> },
   neodimio: { color: "#9ef07a", shape: <><path d="M5 15l3-8 7-2 5 5-2 8-8 2z" /><circle cx="12" cy="12" r="2.2" /></> },
+  // Fase 3: bienes intermedios.
+  lingote_cobre: { color: "#e8915e", shape: <path d="M3 16l3-6h12l3 6z M6 10l1.5-3h9L18 10 M3 16h18" /> },
+  lingote_titanio: { color: "#d4dde9", shape: <path d="M3 16l3-6h12l3 6z M6 10l1.5-3h9L18 10 M8 13h8" /> },
+  polvo_neodimio: { color: "#b6f59a", shape: <><path d="M4 19c2-4 5-6 8-6s6 2 8 6z" /><circle cx="9" cy="8" r="1" /><circle cx="13" cy="6" r="1" /><circle cx="15.5" cy="9.5" r="1" /><circle cx="11" cy="10.5" r="0.8" /></> },
+  aleacion_bruta: { color: "#c99a55", shape: <path d="M4 17l2-7 5-3 6 2 3 6-5 4h-8z M6 10l5 3 6-4 M11 13l-2 6" /> },
+  circuito_basico: { color: "#7fd9b0", shape: <><rect x="4" y="5" width="16" height="14" rx="1.5" /><path d="M7 9h4v3h6 M7 15h3v-3 M14 15h3" /><circle cx="17" cy="9" r="1.1" /></> },
+  celda_bruta: { color: "#d9c95a", shape: <><rect x="6" y="6" width="12" height="13" rx="1.5" /><path d="M10 3.5h4V6 M9 10h6 M9 13h6 M9 16h6" /></> },
   placas_titanio: { color: "#b9c8de", shape: <path d="M3 9l9-4 9 4-9 4z M3 13l9 4 9-4 M3 17l9 4 9-4" /> },
   imanes: { color: "#ff7a7a", shape: <path d="M6 4h4v8a2 2 0 0 0 4 0V4h4v8a6 6 0 0 1-12 0z M6 8h4 M14 8h4" /> },
   aleaciones: { color: "#e2b062", shape: <path d="M3 17l3-8h12l3 8z M6 9l2-3h8l2 3" /> },

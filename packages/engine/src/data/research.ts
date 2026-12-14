@@ -49,6 +49,9 @@ export type TechId =
   | "refinado"
   | "reprocesado"
   | "catalisis_helix"
+  // Fase 3 (industria).
+  | "metalurgia"
+  | "nano_fabricacion"
   // Mando de flotas: varias flotas a la vez y puestos por tipo.
   | "estado_mayor"
   | "mando_escuadras"
@@ -112,7 +115,7 @@ export const TECHS = {
   electronica: t({
     id: "electronica", name: "Electrónica", branch: "Sensores y guerra electrónica",
     baseCost: { ferrita: 300, silicio: 600, helio3: 100 }, costGrowth: 2, lab: 2,
-    effect: "Base de sensores, sondas y guerra electrónica.",
+    effect: "Base de sensores, sondas y guerra electrónica. Nivel 2: Planta electromagnética y celdas brutas. Nivel 3: Fábrica de componentes. Nivel 4: imanes. −0,5 % de merma por nivel en la Planta electromagnética y la Fábrica de componentes.",
   }),
   propulsion_combustion: t({
     id: "propulsion_combustion", name: "Propulsión de combustión", branch: "Propulsión",
@@ -170,7 +173,7 @@ Object.assign(TECHS, {
     id: "materiales_compuestos", name: "Materiales compuestos", branch: "Estructura y materiales",
     baseCost: { ferrita: 1200, silicio: 600, helio3: 0 }, costGrowth: 2, lab: 4,
     requires: { ingenieria_estructural: 3, quimica: 2 },
-    effect: "Blindaje de destructores y cruceros. +2 % de casco por nivel en todas las naves y defensas.",
+    effect: "Blindaje de destructores y cruceros. +2 % de casco por nivel en todas las naves y defensas. Nivel 2: placas de titanio en la Laminadora. −0,5 % de merma por nivel en la Laminadora.",
   }),
   aleaciones_avanzadas: t({
     id: "aleaciones_avanzadas", name: "Aleaciones avanzadas", branch: "Estructura y materiales",
@@ -316,7 +319,7 @@ Object.assign(TECHS, {
     id: "refinado", name: "Refinado eficiente", branch: "Comercio y logística",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { quimica: 2 },
-    effect: "Nivel 1: Refinería (aleaciones y hélix del tanque). Nivel 2: componentes electrónicos. +10 % de producción de la refinería por nivel.",
+    effect: "Nivel 1: Refinería (hélix del tanque), Fundición (lingotes y aleación bruta) y Laminadora (aleaciones). Nivel 2: polvo de neodimio, circuitos, placas de titanio (con Materiales compuestos 2) y componentes (con Electrónica 3). Nivel 3: imanes (con Electrónica 4). +10 % de producción de la Refinería y de las plantas de la industria por nivel, y −0,5 % de merma por nivel en la Fundición y la Planta electromagnética.",
   }),
   reprocesado: t({
     id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
@@ -360,6 +363,22 @@ Object.assign(TECHS, {
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
+Object.assign(TECHS, {
+  // Fase 3 (industria).
+  metalurgia: t({
+    id: "metalurgia", name: "Metalurgia", branch: "Industria",
+    baseCost: { ferrita: 3000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 4,
+    requires: { refinado: 2 },
+    effect: "−0,5 % de merma por nivel en la Fundición y la Laminadora (nunca baja del 4 %). Nivel 2: Sobrecarga industrial (+25 % de producción en las plantas gastando hélix y componentes).",
+  }),
+  nano_fabricacion: t({
+    id: "nano_fabricacion", name: "Nano-fabricación", branch: "Estructura y materiales",
+    baseCost: { ferrita: 8000, silicio: 12000, helio3: 4000 }, costGrowth: 2, lab: 8,
+    requires: { metalurgia: 4, electronica: 6, materiales_compuestos: 5 },
+    effect: "Líneas que se saltan una etapa de la cadena pagando el triple de energía y créditos por tanda. Nivel 1: placas directas de titanita. Nivel 2: imanes directos. Nivel 3: componentes directos.",
+  }),
+} satisfies Partial<Record<TechId, TechDef>>);
+
 export const TECH_IDS = Object.keys(TECHS) as TechId[];
 
 /** Bonos de las tecnologías por nivel. */
@@ -392,7 +411,7 @@ export const TECH_BONUS = {
   /** Extracción y bodega de las naves mineras por nivel. */
   miningRatePerLevel: 0.1,
   miningHoldPerLevel: 0.1,
-  /** Producción extra de la refinería por nivel de Refinado eficiente. */
+  /** Producción extra de la Refinería por nivel de Refinado eficiente (las plantas de la industria usan CHAIN.outputPerRefinado, el mismo valor). */
   refineryPerLevel: 0.1,
 };
 

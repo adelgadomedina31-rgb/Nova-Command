@@ -10,6 +10,8 @@ import {
   hoursUntilAffordable, nextLevel, nextResearchLevel, researchCost, techLock, type EconomyContext,
 } from "../game/economy";
 import { getPlanet, type GameState, type Planet } from "../game/state";
+import { CHAIN_LINES, LINE_IDS, type LineId } from "../data/chains";
+import { lineLock, linePct, setLinePct } from "../game/industry";
 
 const HOUR = 3_600_000;
 
@@ -22,6 +24,9 @@ const WEIGHT: Partial<Record<BuildingId, number>> = {
   deposito_helix: 0.4,
   fabrica_robots: 0.6,
   laboratorio: 0.8,
+  // Fase 3: la industria (solo cuando ya se puede construir).
+  fundicion: 0.35,
+  laminadora: 0.3,
 };
 
 /** Tecnologías que investiga el bot, con su peso. */
@@ -33,6 +38,7 @@ const TECH_WEIGHT: Partial<Record<TechId, number>> = {
   ingenieria_estructural: 0.5,
   electronica: 0.4,
   propulsion_combustion: 0.4,
+  refinado: 0.3,
 };
 
 const ENERGY_PLANTS: BuildingId[] = ["central_termica", "parque_eolico", "represa_hidro"];
@@ -93,11 +99,40 @@ export function chooseResearch(state: GameState, planetId: string): TechId | nul
   return options[0] ?? null;
 }
 
+/**
+ * Fase 3: el bot aprende la cadena. Enciende las líneas que puede usar en las
+ * plantas que tiene (no la Nano-fabricación, que cobra créditos). De las tres
+ * recetas de componentes elige la que puede pagar: xenón, iridio o sin raros.
+ */
+export function chooseIndustryLines(state: GameState, planetId: string): LineId[] {
+  const p = getPlanet(state, planetId);
+  const out: LineId[] = [];
+  const comp: LineId = (p.goods?.xenon ?? 0) > 1 ? "c_componentes_xenon" : (p.goods?.iridio ?? 0) > 1 ? "c_componentes_iridio" : "c_componentes_basico";
+  for (const id of LINE_IDS) {
+    const l = CHAIN_LINES[id];
+    if (l.credits || (p.buildings[l.plant] ?? 0) <= 0 || lineLock(state, id)) continue;
+    if (l.plant === "fabrica_componentes" && id !== comp) continue;
+    out.push(id);
+  }
+  return out;
+}
+
+function runIndustry(state: GameState, planetId: string) {
+  const p = getPlanet(state, planetId);
+  const want = new Set(chooseIndustryLines(state, planetId));
+  for (const id of LINE_IDS) {
+    const on = linePct(p, id) > 0;
+    if (want.has(id) && !on) setLinePct(state, planetId, id, 100, state.now);
+    else if (!want.has(id) && on) setLinePct(state, planetId, id, 0, state.now);
+  }
+}
+
 /** Juega la economía de un planeta hasta `untilMs`, construyendo e investigando siempre que pueda. */
 export function runEconomyBot(state: GameState, planetId: string, untilMs: number): GameState {
   for (let guard = 0; guard < 1_000_000 && state.now < untilMs; guard++) {
     const p = getPlanet(state, planetId);
     const ctx = { speed: state.speed, research: state.research };
+    runIndustry(state, planetId);
 
     // Investigación: si el laboratorio está libre y la próxima se paga pronto, se investiga.
     if (state.researchQueue.length === 0 && p.buildings.laboratorio > 0) {
