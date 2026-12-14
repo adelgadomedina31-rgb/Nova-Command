@@ -1,12 +1,13 @@
 /**
- * U2 · Galaxia 3D táctica (estilo EVE): la región en su posición 3D real.
- * Plano eclíptico con anillos desde tu planeta natal, líneas verticales de
- * cada estrella al plano, brillo (Bloom) en calidad alta, nebulosa de fondo
- * con paralaje, constelaciones, y arcos animados para tus flotas, las
- * incursiones que tus Sensores ya ven y el tráfico de los sucesos.
+ * Galaxia 3D táctica (estilo EVE/Stellaris): la región repartida en cúmulos
+ * estelares (galaxy/layout.ts), cada estrella con núcleo de su color y halo
+ * suave, y un anillo táctico que dice su estado (sin explorar, explorada, con
+ * asteroides, tuya, de otro jugador, con peligro). Encima, lo que vive en el
+ * mapa: tus flotas atracadas y trabajando, nidos, señales, mundos NPC y
+ * sucesos (galaxy/objects.ts), y arcos para los vuelos. Todo se puede tocar.
  *
  * Este archivo se carga aparte (React.lazy) y solo al abrir la Galaxia.
- * Toda la lógica sale del motor a través de ./model: aquí solo se dibuja.
+ * La lógica sale del motor a través de ./model, ./layout y ./objects: aquí solo se dibuja.
  */
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,31 +17,41 @@ import { Billboard, CameraControls, CameraControlsImpl, PerformanceMonitor, Quad
 import { Bloom, EffectComposer } from "@react-three/postprocessing";
 import { createRng, homePlanet, isExplored, type GameState, type StarSystem } from "@nova/engine";
 import {
-  matchesFilters, ownedSystems, regionCenter, regionFlights, regionMarks, scenePos,
-  type CameraMode, type FilterId, type Flight, type Quality, type SysMarks, type Vec3,
+  matchesFilters, ownedSystems, regionMarks,
+  type CameraMode, type FilterId, type Flight, type Quality, type Vec3,
 } from "./model";
+import { clusterLinks, type RegionLayout } from "./layout";
+import { dangerSystems, type MapObject, type MapRef, type Side } from "./objects";
 
 const { ACTION } = CameraControlsImpl;
 
 export interface SceneProps {
   game: GameState;
+  /** Sistemas que se dibujan (la región, o solo el cúmulo elegido). */
   systems: StarSystem[];
+  layout: RegionLayout;
+  /** Cúmulo enfocado (null: toda la región). */
+  cluster: number | null;
+  objects: MapObject[];
+  flights: Flight[];
   selected: number;
   onSelect: (system: number) => void;
   /** Doble clic: elegir y volar hasta el sistema. */
   onFly: (system: number) => void;
+  /** Tocar una flota, un nido, un mundo o un suceso. */
+  onPick: (ref: MapRef, system: number) => void;
   filters: ReadonlySet<FilterId>;
   mode: CameraMode;
   quality: Quality;
   /** El equipo va justo: la escena pide bajar a calidad ligera. */
   onSlow: () => void;
-  /** Pide volar a un sistema (system -1: vista general de la región). Cambia `n` para repetir. */
-  fly: { system: number; n: number } | null;
+  /** Pide volar a un sistema (system -1: vista general o el cúmulo `cluster`). Cambia `n` para repetir. */
+  fly: { system: number; n: number; cluster?: number | null } | null;
   /** Botones de zoom de la barra: +1 acerca, -1 aleja. */
   zoom: { dir: 1 | -1; n: number } | null;
   /** Sistema bajo el puntero (-1: ninguno), para las etiquetas. */
   onHover: (system: number) => void;
-  /** Capa HTML con las etiquetas (data-sys): la escena las coloca en cada fotograma. */
+  /** Capa HTML con las etiquetas (data-sys y data-cl): la escena las coloca en cada fotograma. */
   labels: React.RefObject<HTMLDivElement | null>;
   /** El panel del sistema está abierto: la cámara deja el sistema a la vista (a la izquierda o arriba). */
   drawerOpen: boolean;
@@ -49,30 +60,43 @@ export interface SceneProps {
 const ACCENT = "#35d0e6";
 const FLIGHT_COLORS: Record<Flight["kind"], string> = {
   propia: "#35d0e6",
+  jugador: "#b07cff",
   incursion: "#ff4d5e",
   enemiga: "#ff6b6b",
   aliada: "#4fd18b",
   neutral: "#ffc457",
 };
-const OVERVIEW: Vec3 = [0, 105, 165];
+export const SIDE_COLORS: Record<Side, string> = {
+  propio: "#35d0e6",
+  jugador: "#b07cff",
+  aliado: "#4fd18b",
+  enemigo: "#ff5a5a",
+  pirata: "#ff5a5a",
+  neutral: "#ffc457",
+};
+
+/** Vista general según el tamaño de la región. */
+const overviewFor = (extent: number): Vec3 => [0, extent * 1.0, extent * 1.5];
 
 export default function GalaxyScene(props: SceneProps) {
-  const { quality } = props;
+  const { quality, layout } = props;
+  const ov = overviewFor(layout.extent);
   return (
     <Canvas
       className="g3-canvas"
       dpr={quality === "alta" ? [1, 2] : [1, 1.25]}
       gl={{ antialias: quality === "alta", powerPreference: "high-performance" }}
-      camera={{ position: OVERVIEW, fov: 50, near: 0.5, far: 4000 }}
+      camera={{ position: ov, fov: 50, near: 0.5, far: 6000 }}
       frameloop="always"
     >
       <color attach="background" args={["#03060d"]} />
-      <fog attach="fog" args={["#03060d", 380, 1300]} />
+      <fog attach="fog" args={["#03060d", layout.extent * 3, layout.extent * 8]} />
       <PerformanceMonitor onDecline={() => quality === "alta" && props.onSlow()} />
       <World {...props} />
       {quality === "alta" && (
         <EffectComposer multisampling={0}>
-          <Bloom mipmapBlur luminanceThreshold={0.55} luminanceSmoothing={0.2} intensity={1.15} radius={0.72} />
+          {/* Halo atmosférico sutil: solo el núcleo de las estrellas supera el umbral. */}
+          <Bloom mipmapBlur luminanceThreshold={0.92} luminanceSmoothing={0.12} intensity={0.42} radius={0.5} />
         </EffectComposer>
       )}
     </Canvas>
@@ -81,17 +105,29 @@ export default function GalaxyScene(props: SceneProps) {
 
 /* ───────────── Contenido de la escena ───────────── */
 
-function World({ game, systems, selected, onSelect, onFly, onHover, labels, drawerOpen, filters, mode, quality, fly, zoom }: SceneProps) {
-  const center = useMemo(() => regionCenter(systems), [systems]);
-  const pos = useMemo(() => new Map(systems.map((s) => [s.system, scenePos(s, center)] as const)), [systems, center]);
+function World(props: SceneProps) {
+  const { game, systems, layout, cluster, objects, flights, selected, onSelect, onFly, onPick, onHover, labels, drawerOpen, filters, mode, quality, fly, zoom } = props;
+  const pos = layout.pos;
   const gal = systems[0]?.galaxy ?? 0;
   const owned = useMemo(() => ownedSystems(game, gal), [game, game.planets.length, gal]);
   const marks = regionMarks(game, systems);
-  const flights = regionFlights(game, systems);
   const home = homePlanet(game).coords;
-  const homeHere = home.galaxy === gal && pos.has(home.system) ? home.system : -1;
+  const homeHere = home.galaxy === gal && systems.some((s) => s.system === home.system) ? home.system : -1;
   const ringCenter: Vec3 = homeHere > 0 ? pos.get(homeHere)! : [0, 0, 0];
   const [hover, setHover] = useState(-1);
+  const visibleIds = useMemo(() => new Set(systems.map((s) => s.system)), [systems]);
+  const clusters = cluster === null ? layout.clusters : layout.clusters.filter((c) => c.id === cluster);
+  const danger = dangerSystems(objects, flights.filter((f) => f.kind === "incursion").map((f) => f.to));
+  const bySystem = useMemo(() => {
+    const m = new Map<number, MapObject[]>();
+    for (const o of objects) {
+      const l = m.get(o.system);
+      if (l) l.push(o);
+      else m.set(o.system, [o]);
+    }
+    return m;
+  }, [objects]);
+  const otherPlayer = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === gal && p.owner && p.owner !== game.player.id).map((p) => p.coords.system)), [game, game.planets.length, gal]);
 
   useEffect(() => () => void (document.body.style.cursor = ""), []);
   useEffect(() => onHover(hover), [hover]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -99,36 +135,456 @@ function World({ game, systems, selected, onSelect, onFly, onHover, labels, draw
   return (
     <>
       <Backdrop seed={game.seed + gal * 7919} quality={quality} />
-      <Ecliptic center={ringCenter} />
+      <Ecliptic center={ringCenter} extent={layout.extent} />
+      <ClusterDiscs clusters={clusters} />
       <Stems systems={systems} pos={pos} />
-      <Constellations systems={systems} pos={pos} />
-      {systems.map((s) => (
-        <StarNode
-          key={s.system}
-          s={s}
-          p={pos.get(s.system)!}
-          explored={isExplored(game, s)}
-          dim={!matchesFilters(s, filters, owned, marks, isExplored(game, s))}
-          highlight={filters.size > 0 && matchesFilters(s, filters, owned, marks, isExplored(game, s))}
-          selected={s.system === selected}
-          owned={owned.has(s.system)}
-          home={s.system === homeHere}
-          hovered={s.system === hover}
-          marks={marks.get(s.system)}
-          quality={quality}
-          onSelect={onSelect}
-          onFly={onFly}
-          onHover={(on) => {
-            setHover((h) => (on ? s.system : h === s.system ? -1 : h));
-            document.body.style.cursor = on ? "pointer" : "";
-          }}
-        />
-      ))}
+      <Links layout={layout} visible={visibleIds} />
+      {systems.map((s) => {
+        const explored = isExplored(game, s);
+        const match = matchesFilters(s, filters, owned, marks, explored);
+        return (
+          <StarNode
+            key={s.system}
+            s={s}
+            p={pos.get(s.system)!}
+            explored={explored}
+            asteroids={s.bodies.some((b) => b.kind === "asteroide")}
+            dim={!match}
+            highlight={filters.size > 0 && match}
+            selected={s.system === selected}
+            own={s.system === homeHere ? "natal" : owned.has(s.system) && !otherPlayer.has(s.system) ? "colonia" : otherPlayer.has(s.system) ? "jugador" : null}
+            danger={danger.get(s.system) ?? null}
+            hovered={s.system === hover}
+            objects={bySystem.get(s.system)}
+            quality={quality}
+            onSelect={onSelect}
+            onFly={onFly}
+            onPick={onPick}
+            onHover={(on) => {
+              setHover((h) => (on ? s.system : h === s.system ? -1 : h));
+              document.body.style.cursor = on ? "pointer" : "";
+            }}
+          />
+        );
+      })}
       {flights.map((f) => (
-        <FlightArc key={f.key} f={f} a={pos.get(f.from)!} b={pos.get(f.to)!} />
+        <FlightArc key={f.key} f={f} a={pos.get(f.from)!} b={pos.get(f.to)!} onPick={() => onPick(f.ref, f.to)} />
       ))}
-      <Labels pos={pos} layer={labels} />
-      <Rig pos={pos} mode={mode} fly={fly} zoom={zoom} drawerOpen={drawerOpen} regionKey={`${gal}:${systems[0]?.system ?? 0}`} />
+      <Labels pos={pos} layout={layout} layer={labels} extent={layout.extent} />
+      <Rig layout={layout} mode={mode} fly={fly} zoom={zoom} drawerOpen={drawerOpen} regionKey={`${gal}:${layout.clusters[0]?.systems[0] ?? 0}`} />
+    </>
+  );
+}
+
+/* ───────────── Plano eclíptico, discos de cúmulo y líneas ───────────── */
+
+function Ecliptic({ center, extent }: { center: Vec3; extent: number }) {
+  const tex = useMemo(eclipticTexture, []);
+  useEffect(() => () => tex.dispose(), [tex]);
+  const step = extent > 160 ? 50 : 40;
+  const rings = Array.from({ length: Math.ceil((extent * 1.25) / step) }, (_, i) => (i + 1) * step);
+  return (
+    <group position={[center[0], 0, center[2]]}>
+      <mesh rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[extent * 1.3, 96]} />
+        <meshBasicMaterial map={tex} transparent opacity={0.12} depthWrite={false} side={THREE.DoubleSide} />
+      </mesh>
+      {rings.map((r, i) => (
+        <mesh key={r} rotation-x={-Math.PI / 2}>
+          <ringGeometry args={[r - 0.22, r + 0.22, 160]} />
+          <meshBasicMaterial color={ACCENT} transparent opacity={Math.max(0.05, 0.26 - i * 0.035)} depthWrite={false} side={THREE.DoubleSide} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+/** Disco tenue bajo cada cúmulo, para leer el grupo de un vistazo. */
+function ClusterDiscs({ clusters }: { clusters: RegionLayout["clusters"] }) {
+  return (
+    <>
+      {clusters.map((c) => (
+        <group key={c.id} position={[c.center[0], 0.05, c.center[2]]} rotation-x={-Math.PI / 2}>
+          <mesh>
+            <circleGeometry args={[c.radius, 64]} />
+            <meshBasicMaterial color="#4ea1ff" transparent opacity={0.035} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+          <mesh>
+            <ringGeometry args={[c.radius - 0.3, c.radius, 96]} />
+            <meshBasicMaterial color="#4ea1ff" transparent opacity={0.22} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+        </group>
+      ))}
+    </>
+  );
+}
+
+function Stems({ systems, pos }: { systems: StarSystem[]; pos: Map<number, Vec3> }) {
+  const { lines, feet } = useMemo(() => {
+    const l: number[] = [];
+    const f: number[] = [];
+    for (const s of systems) {
+      const p = pos.get(s.system)!;
+      l.push(p[0], p[1], p[2], p[0], 0, p[2]);
+      f.push(p[0], 0, p[2]);
+    }
+    return { lines: new Float32Array(l), feet: new Float32Array(f) };
+  }, [systems, pos]);
+  const key = `${systems[0]?.system}:${systems.length}`;
+  return (
+    <>
+      <lineSegments key={`l${key}`}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[lines, 3]} />
+        </bufferGeometry>
+        <lineBasicMaterial color={ACCENT} transparent opacity={0.14} depthWrite={false} />
+      </lineSegments>
+      <points key={`p${key}`}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[feet, 3]} />
+        </bufferGeometry>
+        <pointsMaterial color={ACCENT} size={1.1} transparent opacity={0.4} depthWrite={false} />
+      </points>
+    </>
+  );
+}
+
+function Links({ layout, visible }: { layout: RegionLayout; visible: Set<number> }) {
+  const arr = useMemo(() => {
+    const out: number[] = [];
+    for (const [a, b] of clusterLinks(layout)) {
+      if (!visible.has(a) || !visible.has(b)) continue;
+      out.push(...layout.pos.get(a)!, ...layout.pos.get(b)!);
+    }
+    return new Float32Array(out);
+  }, [layout, visible]);
+  return (
+    <lineSegments key={`c${arr.length}:${arr[0] ?? 0}`}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[arr, 3]} />
+      </bufferGeometry>
+      <lineBasicMaterial color="#4ea1ff" transparent opacity={0.2} depthWrite={false} />
+    </lineSegments>
+  );
+}
+
+/* ───────────── Estrellas ───────────── */
+
+const G_CORE = new THREE.SphereGeometry(0.85, 18, 14);
+const G_HIT = new THREE.SphereGeometry(3.4, 8, 6);
+const G_EXPLORED = new THREE.RingGeometry(2.2, 2.34, 56);
+const G_ASTEROIDS = new THREE.RingGeometry(2.05, 2.55, 14, 1, 0.35, 0.95);
+const G_OWN_IN = new THREE.RingGeometry(2.75, 3.0, 56);
+const G_OWN_OUT = new THREE.RingGeometry(3.45, 3.58, 56);
+const G_DANGER = Array.from({ length: 6 }, (_, i) => new THREE.RingGeometry(4.15, 4.5, 10, 1, i * (Math.PI / 3) + 0.14, Math.PI / 3 - 0.28));
+const OWN_COLORS = { natal: ACCENT, colonia: "#4fd18b", jugador: "#b07cff" } as const;
+const SP = new THREE.Vector3();
+
+/** Tamaño aparente acotado: lejos, la estrella no desaparece; cerca, no tapa a sus vecinas. */
+const apparent = (d: number) => Math.min(2.6, Math.max(0.8, d / 75));
+
+function StarNode(props: {
+  s: StarSystem; p: Vec3; explored: boolean; asteroids: boolean; dim: boolean; highlight: boolean; selected: boolean;
+  own: keyof typeof OWN_COLORS | null; danger: "rojo" | "ambar" | null; hovered: boolean; objects: MapObject[] | undefined; quality: Quality;
+  onSelect: (s: number) => void; onFly: (s: number) => void; onPick: (ref: MapRef, system: number) => void; onHover: (on: boolean) => void;
+}) {
+  const { s, p, explored, dim, selected, own, danger, hovered, quality } = props;
+  const group = useRef<THREE.Group>(null);
+  const dangerRef = useRef<THREE.Group>(null);
+  const alpha = dim ? 0.14 : explored || own ? 1 : 0.55;
+  const core = useMemo(() => new THREE.Color(s.star.color).multiplyScalar(quality === "alta" && (explored || own) ? 1.4 : 1), [s.star.color, quality, explored, own]);
+  const glow = useMemo(() => new THREE.Color(s.star.color), [s.star.color]);
+  const bump = selected || hovered ? 1.25 : props.highlight ? 1.12 : 1;
+  const small = explored || own ? 1 : 0.75;
+  useFrame(({ camera }, dt) => {
+    const g = group.current;
+    if (!g) return;
+    SP.set(p[0], p[1], p[2]);
+    g.scale.setScalar(apparent(camera.position.distanceTo(SP)) * bump);
+    if (dangerRef.current) dangerRef.current.rotation.z += dt * 0.35;
+  });
+  const click = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    if (e.delta > 6) return; // fue un arrastre de cámara, no un toque
+    props.onSelect(s.system);
+  };
+  const showRings = !dim;
+  return (
+    <group position={p} ref={group}>
+      <mesh geometry={G_CORE} scale={small}>
+        <meshBasicMaterial color={core} toneMapped={false} transparent opacity={alpha} />
+      </mesh>
+      <sprite scale={[explored || own ? 5.6 : 3.6, explored || own ? 5.6 : 3.6, 1]}>
+        <spriteMaterial map={halo()} color={glow} transparent opacity={alpha * (quality === "alta" ? 0.42 : 0.55)} depthWrite={false} blending={THREE.AdditiveBlending} />
+      </sprite>
+      <mesh
+        geometry={G_HIT}
+        onClick={click}
+        onDoubleClick={(e) => { e.stopPropagation(); props.onFly(s.system); }}
+        onPointerOver={(e) => { e.stopPropagation(); props.onHover(true); }}
+        onPointerOut={() => props.onHover(false)}
+      >
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+      </mesh>
+      {showRings && (
+        <Billboard>
+          {explored && !own && (
+            <mesh geometry={G_EXPLORED}>
+              <meshBasicMaterial color="#a9c2e6" transparent opacity={0.45} toneMapped={false} depthWrite={false} />
+            </mesh>
+          )}
+          {explored && props.asteroids && (
+            <mesh geometry={G_ASTEROIDS}>
+              <meshBasicMaterial color="#ffc457" transparent opacity={0.95} toneMapped={false} depthWrite={false} />
+            </mesh>
+          )}
+          {own && (
+            <>
+              <mesh geometry={G_OWN_IN}>
+                <meshBasicMaterial color={OWN_COLORS[own]} toneMapped={false} transparent opacity={0.95} depthWrite={false} />
+              </mesh>
+              <mesh geometry={G_OWN_OUT}>
+                <meshBasicMaterial color={OWN_COLORS[own]} toneMapped={false} transparent opacity={0.6} depthWrite={false} />
+              </mesh>
+            </>
+          )}
+          {danger && (
+            <group ref={dangerRef}>
+              {G_DANGER.map((g, i) => (
+                <mesh key={i} geometry={g}>
+                  <meshBasicMaterial color={danger === "rojo" ? (i % 2 ? "#ffb347" : "#ff5a5a") : "#ffb347"} toneMapped={false} transparent opacity={0.9} depthWrite={false} />
+                </mesh>
+              ))}
+            </group>
+          )}
+          {props.objects && <Icons list={props.objects} onPick={props.onPick} />}
+        </Billboard>
+      )}
+      {selected && <SelectRing />}
+    </group>
+  );
+}
+
+function SelectRing() {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    if (ref.current) ref.current.rotation.z += dt * 0.8;
+  });
+  return (
+    <Billboard>
+      <group ref={ref}>
+        {[0, 1, 2, 3].map((i) => (
+          <mesh key={i}>
+            <ringGeometry args={[5.1, 5.6, 16, 1, i * (Math.PI / 2) + 0.18, Math.PI / 2 - 0.36]} />
+            <meshBasicMaterial color="#ff9a3c" toneMapped={false} />
+          </mesh>
+        ))}
+      </group>
+    </Billboard>
+  );
+}
+
+/* ───────────── Iconos de lo que hay en cada sistema (se pueden tocar) ───────────── */
+
+const G_ICON_HIT = new THREE.CircleGeometry(1.25, 12);
+const ORDER: MapObject["kind"][] = ["atracada", "mineria", "orbita", "nido", "senal", "mundo", "suceso"];
+
+function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, system: number) => void }) {
+  const pulse = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (!pulse.current) return;
+    const k = (clock.elapsedTime % 2) / 2;
+    pulse.current.scale.setScalar(0.6 + k * 1.2);
+    (pulse.current.material as THREE.MeshBasicMaterial).opacity = 1 - k;
+  });
+  const sorted = [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).slice(0, 5);
+  return (
+    <>
+      {sorted.map((o, i) => {
+        const color = SIDE_COLORS[o.side];
+        const x = 4.4 + i * 2.5;
+        const y = -2.2;
+        const hit = (e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          if (e.delta > 6) return;
+          onPick(o.ref, o.system);
+        };
+        return (
+          <group key={o.key} position={[x, y, 0.01]}>
+            {o.kind === "atracada" && (
+              <mesh>
+                <circleGeometry args={[0.95, 3]} />
+                <meshBasicMaterial color={color} toneMapped={false} />
+              </mesh>
+            )}
+            {(o.kind === "mineria" || o.kind === "orbita") && (
+              <>
+                <mesh rotation-z={Math.PI / 4}>
+                  <ringGeometry args={[0.55, 0.95, 4]} />
+                  <meshBasicMaterial color={o.kind === "mineria" ? "#ffc457" : color} toneMapped={false} />
+                </mesh>
+                <mesh>
+                  <circleGeometry args={[0.3, 10]} />
+                  <meshBasicMaterial color={color} toneMapped={false} />
+                </mesh>
+              </>
+            )}
+            {o.kind === "nido" && (
+              <mesh rotation-z={Math.PI}>
+                <circleGeometry args={[1, 3]} />
+                <meshBasicMaterial color="#ff5a5a" toneMapped={false} />
+              </mesh>
+            )}
+            {o.kind === "senal" && (
+              <mesh>
+                <ringGeometry args={[0.5, 0.9, 16]} />
+                <meshBasicMaterial color="#ff9b6b" toneMapped={false} />
+              </mesh>
+            )}
+            {o.kind === "mundo" && (
+              <mesh>
+                <circleGeometry args={[1, 4]} />
+                <meshBasicMaterial color={o.side === "neutral" ? "#8fb3d9" : color} toneMapped={false} />
+              </mesh>
+            )}
+            {o.kind === "suceso" && (
+              <>
+                <mesh>
+                  <circleGeometry args={[0.48, 16]} />
+                  <meshBasicMaterial color={color} toneMapped={false} />
+                </mesh>
+                <mesh ref={pulse}>
+                  <ringGeometry args={[0.75, 0.95, 24]} />
+                  <meshBasicMaterial color={color} transparent toneMapped={false} />
+                </mesh>
+              </>
+            )}
+            <mesh
+              geometry={G_ICON_HIT}
+              onClick={hit}
+              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+              onPointerOut={() => (document.body.style.cursor = "")}
+            >
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          </group>
+        );
+      })}
+    </>
+  );
+}
+
+/* ───────────── Etiquetas (DOM encima del lienzo), con nivel de detalle por zoom ───────────── */
+
+const LV = new THREE.Vector3();
+const TV = new THREE.Vector3();
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+/**
+ * Coloca cada etiqueta de la capa HTML sobre su estrella, sin re-renderizar React.
+ * - data-always="1": siempre visible (natal, colonias, elegido, con flotas o incursiones).
+ * - Las demás aparecen al acercar la cámara, solo cerca del foco, y se desvanecen al alejarla.
+ * - .g3-sub (resumen «5p · 9l»): solo muy cerca.
+ * - data-cl: nombre del cúmulo, en la vista lejana.
+ */
+function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout: RegionLayout; layer: React.RefObject<HTMLDivElement | null>; extent: number }) {
+  const controls = useThree((s) => s.controls) as CameraControlsImpl | null;
+  const near = extent * 0.95; // por debajo de esta distancia de cámara empiezan los nombres automáticos
+  const close = extent * 0.42; // y por debajo de esta, el resumen
+  useFrame(({ camera, size }) => {
+    const root = layer.current;
+    if (!root) return;
+    if (controls) controls.getTarget(TV);
+    else TV.set(0, 0, 0);
+    const camDist = camera.position.distanceTo(TV);
+    for (const el of Array.from(root.children) as HTMLElement[]) {
+      let p: Vec3 | undefined;
+      let opacity = 1;
+      let lift = 4.2;
+      if (el.dataset.cl) {
+        const c = layout.clusters.find((x) => x.id === Number(el.dataset.cl));
+        // Bajo el borde delantero del disco del cúmulo, para no tapar sus estrellas.
+        p = c ? [c.center[0], 0, c.center[2] + c.radius] : undefined;
+        opacity = clamp01((camDist - near * 0.8) / (near * 0.5));
+        lift = 0;
+      } else {
+        p = pos.get(Number(el.dataset.sys));
+        if (p && el.dataset.always !== "1") {
+          const d = Math.hypot(p[0] - TV.x, p[1] - TV.y, p[2] - TV.z);
+          opacity = clamp01((near - camDist) / (near * 0.35)) * clamp01((near * 0.55 - d) / (near * 0.2));
+        }
+        const sub = el.lastElementChild as HTMLElement | null;
+        if (sub && sub.classList.contains("g3-sub")) sub.style.opacity = String(clamp01((close - camDist) / (close * 0.3)));
+      }
+      if (!p || opacity < 0.04) {
+        el.style.visibility = "hidden";
+        continue;
+      }
+      LV.set(p[0], p[1], p[2]);
+      const scale = apparent(camera.position.distanceTo(LV));
+      LV.y += lift * scale;
+      LV.project(camera);
+      if (LV.z > 1 || LV.z < -1) {
+        el.style.visibility = "hidden";
+        continue;
+      }
+      const x = ((LV.x + 1) / 2) * size.width;
+      const y = ((1 - LV.y) / 2) * size.height;
+      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, ${el.dataset.cl ? "4px" : "-100%"})`;
+      el.style.opacity = opacity.toFixed(2);
+      el.style.visibility = "visible";
+    }
+  });
+  return null;
+}
+
+/* ───────────── Arcos de vuelo ───────────── */
+
+function FlightArc({ f, a, b, onPick }: { f: Flight; a: Vec3; b: Vec3; onPick: () => void }) {
+  const line = useRef<{ material: { dashOffset: number } } | null>(null);
+  const dotRef = useRef<THREE.Group>(null);
+  const color = FLIGHT_COLORS[f.kind];
+  const { mid, dot } = useMemo(() => {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    const M = A.clone().lerp(B, 0.5);
+    M.y += 6 + A.distanceTo(B) * 0.28;
+    const curve = new THREE.QuadraticBezierCurve3(A, M, B);
+    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3 };
+  }, [a, b, f.progress]);
+  useFrame(({ camera }, dt) => {
+    if (line.current) line.current.material.dashOffset -= dt * (f.kind === "incursion" ? 6 : 3.5);
+    if (dotRef.current) dotRef.current.scale.setScalar(apparent(camera.position.distanceTo(dotRef.current.position)));
+  });
+  return (
+    <>
+      <QuadraticBezierLine
+        ref={line as never}
+        start={a}
+        end={b}
+        mid={mid}
+        color={color}
+        lineWidth={f.kind === "incursion" ? 2 : 1.4}
+        dashed
+        dashSize={2.2}
+        gapSize={1.6}
+        transparent
+        opacity={0.85}
+        toneMapped={false}
+      />
+      <group position={dot} ref={dotRef}>
+        <mesh>
+          <sphereGeometry args={[0.8, 10, 8]} />
+          <meshBasicMaterial color={new THREE.Color(color).multiplyScalar(1.3)} toneMapped={false} />
+        </mesh>
+        <mesh
+          onClick={(e) => { e.stopPropagation(); if (e.delta <= 6) onPick(); }}
+          onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
+          onPointerOut={() => (document.body.style.cursor = "")}
+        >
+          <sphereGeometry args={[2.6, 8, 6]} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+        </mesh>
+      </group>
     </>
   );
 }
@@ -218,272 +674,17 @@ function Backdrop({ seed, quality }: { seed: number; quality: Quality }) {
   );
 }
 
-/* ───────────── Plano eclíptico, anillos y líneas verticales ───────────── */
-
-const RINGS = [25, 50, 75, 100, 125];
-
-function Ecliptic({ center }: { center: Vec3 }) {
-  const tex = useMemo(eclipticTexture, []);
-  useEffect(() => () => tex.dispose(), [tex]);
-  return (
-    <group position={[center[0], 0, center[2]]}>
-      <mesh rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[150, 72]} />
-        <meshBasicMaterial map={tex} transparent opacity={0.16} depthWrite={false} side={THREE.DoubleSide} />
-      </mesh>
-      {RINGS.map((r, i) => (
-        <mesh key={r} rotation-x={-Math.PI / 2}>
-          <ringGeometry args={[r - 0.18, r + 0.18, 128]} />
-          <meshBasicMaterial color={ACCENT} transparent opacity={0.32 - i * 0.045} depthWrite={false} side={THREE.DoubleSide} />
-        </mesh>
-      ))}
-    </group>
-  );
-}
-
-function Stems({ systems, pos }: { systems: StarSystem[]; pos: Map<number, Vec3> }) {
-  const { lines, feet } = useMemo(() => {
-    const l: number[] = [];
-    const f: number[] = [];
-    for (const s of systems) {
-      const p = pos.get(s.system)!;
-      l.push(p[0], p[1], p[2], p[0], 0, p[2]);
-      f.push(p[0], 0, p[2]);
-    }
-    return { lines: new Float32Array(l), feet: new Float32Array(f) };
-  }, [systems, pos]);
-  return (
-    <>
-      <lineSegments key={`l${systems[0]?.system}`}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[lines, 3]} />
-        </bufferGeometry>
-        <lineBasicMaterial color={ACCENT} transparent opacity={0.17} depthWrite={false} />
-      </lineSegments>
-      <points key={`p${systems[0]?.system}`}>
-        <bufferGeometry>
-          <bufferAttribute attach="attributes-position" args={[feet, 3]} />
-        </bufferGeometry>
-        <pointsMaterial color={ACCENT} size={1.1} transparent opacity={0.45} depthWrite={false} />
-      </points>
-    </>
-  );
-}
-
-function Constellations({ systems, pos }: { systems: StarSystem[]; pos: Map<number, Vec3> }) {
-  const arr = useMemo(() => {
-    const out: number[] = [];
-    for (let i = 1; i < systems.length; i++) {
-      const a = systems[i - 1]!, b = systems[i]!;
-      if (a.constellation !== b.constellation) continue;
-      out.push(...pos.get(a.system)!, ...pos.get(b.system)!);
-    }
-    return new Float32Array(out);
-  }, [systems, pos]);
-  return (
-    <lineSegments key={`c${systems[0]?.system}`}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[arr, 3]} />
-      </bufferGeometry>
-      <lineBasicMaterial color="#4ea1ff" transparent opacity={0.16} depthWrite={false} />
-    </lineSegments>
-  );
-}
-
-/* ───────────── Estrellas ───────────── */
-
-const STAR_GEO = new THREE.SphereGeometry(1.45, 16, 12);
-const HIT_GEO = new THREE.SphereGeometry(4.2, 8, 6);
-
-function StarNode(props: {
-  s: StarSystem; p: Vec3; explored: boolean; dim: boolean; highlight: boolean; selected: boolean; owned: boolean; home: boolean; hovered: boolean;
-  marks: SysMarks | undefined; quality: Quality; onSelect: (s: number) => void; onFly: (s: number) => void; onHover: (on: boolean) => void;
-}) {
-  const { s, p, explored, dim, selected, owned, home, hovered, marks, quality } = props;
-  const alpha = dim ? 0.14 : explored ? 1 : 0.5;
-  const core = useMemo(() => new THREE.Color(s.star.color).multiplyScalar(quality === "alta" && explored ? 2.4 : 1.15), [s.star.color, quality, explored]);
-  const glow = useMemo(() => new THREE.Color(s.star.color), [s.star.color]);
-  const scale = selected || hovered ? 1.35 : props.highlight ? 1.2 : 1;
-  const click = (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation();
-    if (e.delta > 6) return; // fue un arrastre de cámara, no un toque
-    props.onSelect(s.system);
-  };
-  return (
-    <group position={p}>
-      <mesh geometry={STAR_GEO} scale={scale}>
-        <meshBasicMaterial color={core} toneMapped={false} transparent opacity={alpha} />
-      </mesh>
-      <sprite scale={[explored ? 12 : 8, explored ? 12 : 8, 1]}>
-        <spriteMaterial map={halo()} color={glow} transparent opacity={alpha * (quality === "alta" ? 0.45 : 0.7)} depthWrite={false} blending={THREE.AdditiveBlending} />
-      </sprite>
-      <mesh
-        geometry={HIT_GEO}
-        onClick={click}
-        onDoubleClick={(e) => { e.stopPropagation(); props.onFly(s.system); }}
-        onPointerOver={(e) => { e.stopPropagation(); props.onHover(true); }}
-        onPointerOut={() => props.onHover(false)}
-      >
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-      </mesh>
-      {owned && (
-        <Billboard>
-          <mesh>
-            <ringGeometry args={[3.1, 3.5, 40]} />
-            <meshBasicMaterial color={home ? ACCENT : "#4fd18b"} toneMapped={false} transparent opacity={dim ? 0.3 : 0.95} />
-          </mesh>
-        </Billboard>
-      )}
-      {selected && <SelectRing />}
-      {marks && !dim && <Marks m={marks} />}
-    </group>
-  );
-}
-
-function SelectRing() {
-  const ref = useRef<THREE.Group>(null);
-  useFrame((_, dt) => {
-    if (ref.current) ref.current.rotation.z += dt * 0.8;
-  });
-  return (
-    <Billboard>
-      <group ref={ref}>
-        {[0, 1, 2, 3].map((i) => (
-          <mesh key={i}>
-            <ringGeometry args={[5, 5.6, 16, 1, i * (Math.PI / 2) + 0.18, Math.PI / 2 - 0.36]} />
-            <meshBasicMaterial color="#ff9a3c" toneMapped={false} />
-          </mesh>
-        ))}
-      </group>
-    </Billboard>
-  );
-}
-
-/** Nido (triángulo rojo), señal (anillo naranja), mundo NPC (rombo verde) y suceso (anillo ámbar que late). */
-function Marks({ m }: { m: SysMarks }) {
-  const pulse = useRef<THREE.Mesh>(null);
-  useFrame(({ clock }) => {
-    if (!pulse.current) return;
-    const k = (clock.elapsedTime % 2) / 2;
-    pulse.current.scale.setScalar(0.6 + k * 1.4);
-    (pulse.current.material as THREE.MeshBasicMaterial).opacity = 1 - k;
-  });
-  const items: React.JSX.Element[] = [];
-  let x = 4.2;
-  const step = () => (x += 2.6) - 2.6;
-  if (m.nest) items.push(
-    <mesh key="n" position={[step(), -2.4, 0]} rotation-z={Math.PI}>
-      <circleGeometry args={[1, 3]} />
-      <meshBasicMaterial color="#ff5a5a" toneMapped={false} />
-    </mesh>,
-  );
-  if (m.signal) items.push(
-    <mesh key="s" position={[step(), -2.4, 0]}>
-      <ringGeometry args={[0.55, 0.95, 16]} />
-      <meshBasicMaterial color="#ff9b6b" toneMapped={false} />
-    </mesh>,
-  );
-  if (m.world) items.push(
-    <mesh key="w" position={[step(), -2.4, 0]}>
-      <circleGeometry args={[1, 4]} />
-      <meshBasicMaterial color="#4fd18b" toneMapped={false} />
-    </mesh>,
-  );
-  if (m.event) {
-    const px = step();
-    items.push(
-      <group key="e" position={[px, -2.4, 0]}>
-        <mesh>
-          <circleGeometry args={[0.5, 16]} />
-          <meshBasicMaterial color="#ffc457" toneMapped={false} />
-        </mesh>
-        <mesh ref={pulse}>
-          <ringGeometry args={[0.8, 1, 24]} />
-          <meshBasicMaterial color="#ffc457" transparent toneMapped={false} />
-        </mesh>
-      </group>,
-    );
-  }
-  return <Billboard>{items}</Billboard>;
-}
-
-/* ───────────── Etiquetas (DOM encima del lienzo) ───────────── */
-
-const LV = new THREE.Vector3();
-
-/** Coloca cada etiqueta de la capa HTML sobre su estrella, sin re-renderizar React. */
-function Labels({ pos, layer }: { pos: Map<number, Vec3>; layer: React.RefObject<HTMLDivElement | null> }) {
-  useFrame(({ camera, size }) => {
-    const root = layer.current;
-    if (!root) return;
-    for (const el of Array.from(root.children) as HTMLElement[]) {
-      const p = pos.get(Number(el.dataset.sys));
-      if (!p) {
-        el.style.visibility = "hidden";
-        continue;
-      }
-      LV.set(p[0], p[1] + 4.6, p[2]).project(camera);
-      if (LV.z > 1 || LV.z < -1) {
-        el.style.visibility = "hidden";
-        continue;
-      }
-      const x = ((LV.x + 1) / 2) * size.width;
-      const y = ((1 - LV.y) / 2) * size.height;
-      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-      el.style.visibility = "visible";
-    }
-  });
-  return null;
-}
-
-/* ───────────── Arcos de vuelo ───────────── */
-
-function FlightArc({ f, a, b }: { f: Flight; a: Vec3; b: Vec3 }) {
-  const line = useRef<{ material: { dashOffset: number } } | null>(null);
-  const color = FLIGHT_COLORS[f.kind];
-  const { mid, dot } = useMemo(() => {
-    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
-    const M = A.clone().lerp(B, 0.5);
-    M.y += 6 + A.distanceTo(B) * 0.28;
-    const curve = new THREE.QuadraticBezierCurve3(A, M, B);
-    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3 };
-  }, [a, b, f.progress]);
-  useFrame((_, dt) => {
-    if (line.current) line.current.material.dashOffset -= dt * (f.kind === "incursion" ? 6 : 3.5);
-  });
-  return (
-    <>
-      <QuadraticBezierLine
-        ref={line as never}
-        start={a}
-        end={b}
-        mid={mid}
-        color={color}
-        lineWidth={f.kind === "incursion" ? 2 : 1.4}
-        dashed
-        dashSize={2.2}
-        gapSize={1.6}
-        transparent
-        opacity={0.85}
-        toneMapped={false}
-      />
-      <mesh position={dot}>
-        <sphereGeometry args={[0.9, 10, 8]} />
-        <meshBasicMaterial color={new THREE.Color(color).multiplyScalar(2)} toneMapped={false} />
-      </mesh>
-    </>
-  );
-}
-
 /* ───────────── Cámara: orbitar, desplazar, zoom, volar, teclado ───────────── */
 
-function Rig({ pos, mode, fly, zoom, drawerOpen, regionKey }: { pos: Map<number, Vec3>; mode: CameraMode; fly: SceneProps["fly"]; zoom: SceneProps["zoom"]; drawerOpen: boolean; regionKey: string }) {
+function Rig({ layout, mode, fly, zoom, drawerOpen, regionKey }: { layout: RegionLayout; mode: CameraMode; fly: SceneProps["fly"]; zoom: SceneProps["zoom"]; drawerOpen: boolean; regionKey: string }) {
+  const pos = layout.pos;
+  const OVERVIEW = overviewFor(layout.extent);
   const ref = useRef<CameraControlsImpl>(null);
   const keys = useRef(new Set<string>());
   const gl = useThree((s) => s.gl);
   const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
   // En pantallas verticales (móvil) la vista general se aleja para que quepa la región.
-  const ov = (): Vec3 => (aspect < 1 ? [OVERVIEW[0], OVERVIEW[1] * 1.7, OVERVIEW[2] * 1.7] : OVERVIEW);
+  const ov = (): Vec3 => (aspect < 1 ? [OVERVIEW[0], OVERVIEW[1] * 2.3, OVERVIEW[2] * 2.3] : OVERVIEW);
 
   // Ratón: izquierdo orbita, derecho desplaza, rueda acerca. Táctil: un dedo orbita, dos desplazan y acercan.
   useEffect(() => {
@@ -513,7 +714,15 @@ function Rig({ pos, mode, fly, zoom, drawerOpen, regionKey }: { pos: Map<number,
     const c = ref.current;
     if (!c || !fly) return;
     if (fly.system < 0) {
-      void c.setLookAt(...ov(), 0, 0, 0, true);
+      const cl = fly.cluster != null ? layout.clusters.find((x) => x.id === fly.cluster) : undefined;
+      if (!cl) {
+        void c.setLookAt(...ov(), 0, 0, 0, true);
+        return;
+      }
+      // Encuadra el cúmulo entero, desde arriba y un poco de lado.
+      const d = Math.max(70, cl.radius * (aspect < 1 ? 4.6 : 3.1));
+      const [x, , z] = cl.center;
+      void c.setLookAt(x, d * 0.62, z + d * 0.78, x, 0, z, true);
       return;
     }
     const p = pos.get(fly.system);
@@ -522,7 +731,7 @@ function Rig({ pos, mode, fly, zoom, drawerOpen, regionKey }: { pos: Map<number,
     const target = c.getTarget(new THREE.Vector3(), true);
     const dir = camPos.sub(target);
     if (dir.lengthSq() < 1e-6) dir.set(0, 1, 1);
-    dir.normalize().multiplyScalar(Math.min(70, Math.max(35, c.distance)));
+    dir.normalize().multiplyScalar(Math.min(80, Math.max(40, c.distance)));
     void c.setLookAt(p[0] + dir.x, p[1] + dir.y, p[2] + dir.z, p[0], p[1], p[2], true);
   }, [fly?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -591,5 +800,5 @@ function Rig({ pos, mode, fly, zoom, drawerOpen, regionKey }: { pos: Map<number,
     return () => el.removeEventListener("contextmenu", stop);
   }, [gl]);
 
-  return <CameraControls ref={ref} makeDefault minDistance={12} maxDistance={650} smoothTime={0.28} draggingSmoothTime={0.08} dollyToCursor />;
+  return <CameraControls ref={ref} makeDefault minDistance={12} maxDistance={layout.extent * 4.5} smoothTime={0.28} draggingSmoothTime={0.08} dollyToCursor />;
 }
