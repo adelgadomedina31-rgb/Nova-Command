@@ -1820,3 +1820,120 @@ button.did { animation: didPulse 0.85s ease-out; }
 .cr-ast.gone { opacity: 0.5; text-decoration: line-through; }
 .orders > .cmp-sec, .orders > .note-hint, .orders > .danger-note { grid-column: 1 / -1; }
 .prio-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ════════════════════════════════════════════════════════════════════════
+   U1 · Base visual táctica (Hard Sci-Fi, estilo EVE/Stellaris).
+   Ámbar = construir y combatir. Cian = navegar y escanear.
+   Esquinas técnicas, bordes finos y números tabulares (no vibran a x8).
+   ════════════════════════════════════════════════════════════════════════ */
+:root {
+  --bg: #05080f;
+  --bg2: #0a0f1a;
+  --panel: rgba(12, 18, 31, 0.9);
+  --panel-solid: #0c121f;
+  --line: #1c2840;
+  --line2: #2a3a5a;
+  --text: #dfe7f3;
+  --muted: #8593ad;
+  /* Cian: navegación, escaneo, enlaces. */
+  --accent: #35d0e6;
+  --accent2: #1694ad;
+  /* Ámbar: construir, fabricar, atacar. */
+  --act: #ff9a3c;
+  --act2: #d9661a;
+  --warn: #ffb347;
+  --radius: 4px;
+  --corner: 9px;
+}
+
+/* Números que no saltan al actualizarse cada segundo. */
+body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numeric: tabular-nums; }
+
+/* Paneles y tarjetas con esquinas técnicas (escuadras en las cuatro esquinas). */
+.panel, .card {
+  border-radius: var(--radius);
+  background:
+    linear-gradient(var(--accent), var(--accent)) top left / var(--corner) 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) top left / 1px var(--corner) no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / var(--corner) 1px no-repeat,
+    linear-gradient(var(--accent), var(--accent)) bottom right / 1px var(--corner) no-repeat,
+    var(--panel);
+  border-color: var(--line);
+}
+.card:hover { border-color: var(--line2); }
+
+/* Botones: el principal es ámbar (acción); el secundario, cian al pasar. */
+.btn { border-radius: 3px; background: #0f1828; border-color: var(--line2); letter-spacing: 0.01em; }
+.btn:hover:not(:disabled) { border-color: var(--accent); color: #fff; }
+.btn.pri {
+  background: linear-gradient(180deg, var(--act), var(--act2));
+  border-color: var(--act);
+  color: #1a0d02;
+  text-transform: uppercase;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.btn.pri:hover:not(:disabled) { border-color: #ffc27f; color: #000; filter: brightness(1.08); }
+.btn.nav, .btn.scan { border-color: var(--accent2); color: var(--accent); }
+
+.lbl { color: #7f93b8; }
+.chip { border-radius: 3px; }
+.bar { border-radius: 1px; }
+.bar span { background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+
+/* Menú lateral: activo en cian. */
+.nav-item { border-radius: 3px; }
+.nav-item.on { background: linear-gradient(90deg, rgba(53, 208, 230, 0.18), rgba(53, 208, 230, 0.03)); border-color: rgba(53, 208, 230, 0.35); }
+.nav-item.on::before { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.nav-title { letter-spacing: 0.14em; }
+
+/* Barra de recursos: casi lleno en ámbar, déficit de energía en rojo pulsante. */
+.res { border-top-width: 2px; }
+.res.near .val { color: var(--warn); }
+.res.near { border-top-color: var(--warn); }
+.res.en.alert { animation: pulso-rojo 1.6s ease-in-out infinite; border-top-color: var(--bad); }
+@keyframes pulso-rojo { 0%, 100% { background: var(--bg2); } 50% { background: #2a0f14; } }
+@media (prefers-reduced-motion: reduce) { .res.en.alert { animation: none; background: #2a0f14; } }
+
+/* Ventanitas (Radix Tooltip). */
+.tip {
+  z-index: 200;
+  background: #0b1322f2;
+  border: 1px solid var(--line2);
+  border-left: 2px solid var(--accent);
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text);
+  max-width: 280px;
+  box-shadow: 0 8px 24px #0009;
+  font-variant-numeric: tabular-nums;
+}
+.tip .tip-row { display: flex; justify-content: space-between; gap: 14px; }
+.tip .tip-row span:first-child { color: var(--muted); }
+.tip-arrow { fill: var(--line2); }
+
+/* Tarjeta unificada: cabecera ilustrada siempre (arte o silueta generada). */
+.card.has-art { padding-top: 0; }
+.card-art { height: auto; aspect-ratio: 16 / 8; }
+.card.unit-art .card-art { height: auto; aspect-ratio: 16 / 8; }
+.card-art.generated { display: grid; place-items: center; background: radial-gradient(120% 90% at 50% 110%, color-mix(in srgb, var(--tint, var(--accent)) 22%, transparent), transparent 70%), repeating-linear-gradient(0deg, #ffffff06 0 1px, transparent 1px 16px), repeating-linear-gradient(90deg, #ffffff06 0 1px, transparent 1px 16px), #070c16; }
+.card-art.generated svg { width: 46%; height: 70%; color: var(--tint, var(--accent)); filter: drop-shadow(0 0 10px color-mix(in srgb, var(--tint, var(--accent)) 55%, transparent)); opacity: 0.9; }
+.card-art.generated::after { background: linear-gradient(180deg, transparent 55%, var(--panel-solid) 100%); }
+.card-art .art-tag { position: absolute; z-index: 1; left: 8px; top: 6px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.12em; color: color-mix(in srgb, var(--tint, var(--accent)) 80%, white); text-transform: uppercase; opacity: 0.8; }
+
+/* Panel derecho (Movimientos) plegable. */
+.side.folded { flex: 0 0 44px; }
+.side-toggle { display: flex; align-items: center; gap: 6px; align-self: flex-end; }
+.side.folded .side-toggle { writing-mode: vertical-rl; align-self: center; padding: 10px 4px; min-height: 0; }
+@media (max-width: 900px) { .side.folded { flex: 1 1 100%; } .side.folded .side-toggle { writing-mode: horizontal-tb; } }
+
+/* Iconos de lucide en el menú y botones. */
+.ico-l { flex: none; stroke-width: 1.8; }
+
+/* U1: en móvil el menú abierto tapa el botón de la cola (antes quedaba encima). */
+@media (max-width: 860px) {
+  .sidenav, .sidenav.collapsed { z-index: 50; }
+  .nav-scrim { z-index: 45; }
+}

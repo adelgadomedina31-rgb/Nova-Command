@@ -28,7 +28,7 @@ export const FAMILY_COLOR: Partial<Record<WeaponFamily, string>> = {
 };
 const LINE_COLOR: Record<SupplyId, string> = { proyectil: "#f3c14b", misil: "#ff8a6a", celda: "#6fd8ff" };
 
-const SHAPES: Partial<Record<WeaponFamily | SupplyId, JSX.Element>> = {
+const SHAPES: Partial<Record<WeaponFamily | SupplyId, React.JSX.Element>> = {
   proyectil: <path d="M6 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M14 20V10c0-3 1.2-5 2-6 .8 1 2 3 2 6v10z M4.5 20h15 M6 13h4M14 13h4" />,
   riel: <path d="M3 12h13l4-3v6l-4-3 M6 9v6 M9 9v6 M3 9.5h3M3 14.5h3" />,
   laser: <path d="M7 5h10v16H7z M10 2.5h4V5 M9.5 9h5 M12 12v6 M10 15h4" />,
@@ -39,7 +39,7 @@ const SHAPES: Partial<Record<WeaponFamily | SupplyId, JSX.Element>> = {
   celda: <path d="M7 5h10v16H7z M10 2.5h4V5 M13 8l-3 5h4l-3 5" />,
 };
 
-function Glyph({ shape, color, size, label }: { shape: JSX.Element | undefined; color: string; size: number; label: string }) {
+function Glyph({ shape, color, size, label }: { shape: React.JSX.Element | undefined; color: string; size: number; label: string }) {
   return (
     <svg className="am-glyph" viewBox="0 0 24 24" width={size} height={size} role="img" aria-label={label} style={{ color }}>
       <title>{label}</title>

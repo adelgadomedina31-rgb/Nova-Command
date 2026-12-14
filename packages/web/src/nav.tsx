@@ -4,6 +4,10 @@
  * deslizante en el móvil. Cada asentamiento muestra solo lo que tiene
  * sentido en él: una luna no tiene investigación ni astillero de naves.
  */
+import {
+  Anchor, ArrowLeftRight, Bomb, ChevronLeft, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
+  Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Zap, type LucideIcon,
+} from "lucide-react";
 import { visibleRaids, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
@@ -14,34 +18,15 @@ export type Tab =
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 
 const ICONS = {
-  planet: <><circle cx="12" cy="12" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><ellipse cx="12" cy="12" rx="10.5" ry="3.4" fill="none" stroke="currentColor" strokeWidth="1.5" transform="rotate(-20 12 12)" /></>,
-  moon: <path d="M15.5 3.5a8.5 8.5 0 1 0 5 15 7 7 0 0 1-5-15z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
-  flask: <path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3M7.5 15h9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
-  ship: <path d="M12 2l3 7 6 3-6 3-3 7-3-7-6-3 6-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
-  shield: <path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
-  ammo: <><rect x="5" y="9" width="4" height="12" rx="1" fill="none" stroke="currentColor" strokeWidth="1.7" /><rect x="10.5" y="9" width="4" height="12" rx="1" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M5 9l2-5 2 5M10.5 9l2-5 2 5M17 21V11l2-4 2 4v10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /></>,
-  dock: <><path d="M12 3v15M8 7h8M5 13a7 7 0 0 0 14 0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /><circle cx="12" cy="3.5" r="1.5" fill="currentColor" /></>,
-  cap: <path d="M2 9l10-5 10 5-10 5zM6 11v5c3 2.5 9 2.5 12 0v-5M22 9v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />,
-  fleet: <path d="M3 17l6-2 3-8 3 8 6 2-9 3zM12 7V3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />,
-  galaxy: <><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 4c5 0 8 3 8 6M12 20c-5 0-8-3-8-6M20 14c0 3-3 6-7 6M4 10c0-3 3-6 7-6" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></>,
-  moves: <path d="M4 7h13l-3-3M20 17H7l3 3" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />,
-  report: <path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" strokeLinecap="round" />,
-  gear: <><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></>,
-  market: <path d="M4 9l2-5h12l2 5M4 9h16v11H4zM9 20v-6h6v6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
-  bolt: <path d="M13 2L4.5 13.5H11L10 22l8.5-11.5H12z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />,
-  skull: <><path d="M5 11a7 7 0 1 1 14 0v3l-2 1v3H7v-3l-2-1z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" /><circle cx="9.3" cy="11.5" r="1.5" fill="currentColor" /><circle cx="14.7" cy="11.5" r="1.5" fill="currentColor" /></>,
-  radar: <><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M8 8a5.6 5.6 0 0 0 0 8M16 8a5.6 5.6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></>,
-  globe: <><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" fill="none" stroke="currentColor" strokeWidth="1.6" /></>,
-  hands: <><path d="M3 12l4-4 4 3 3-3 4 2 3 4-6 5-3-2-3 2z" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" /><path d="M10 14l2 2M13 13l2 2" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></>,
-  chevron: <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />,
-};
+  planet: Orbit, moon: Moon, flask: FlaskConical, ship: Rocket, shield: ShieldHalf, guard: ShieldCheck, ammo: Bomb, dock: Anchor,
+  cap: GraduationCap, fleet: Navigation, galaxy: Sparkles, moves: ArrowLeftRight, report: FileText, gear: Settings, market: Store,
+  bolt: Zap, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
+} satisfies Record<string, LucideIcon>;
 
+/** Icono del menú y la cabecera (lucide-react, trazo técnico uniforme). */
 export function Icon({ name, size = 20 }: { name: keyof typeof ICONS; size?: number }) {
-  return (
-    <svg className="ico" viewBox="0 0 24 24" width={size} height={size} aria-hidden>
-      {ICONS[name]}
-    </svg>
-  );
+  const C = ICONS[name];
+  return <C className="ico ico-l" size={size} aria-hidden />;
 }
 
 /** Secciones de un asentamiento, agrupadas. */
@@ -68,13 +53,13 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
             { id: "municion", label: "Munición", icon: "ammo" },
           ];
   return [
-    { title: kind === "planeta" ? "Planeta" : kind === "luna" ? "Luna" : "Puesto", items: kind === "planeta" ? [home, energy, { id: "investigacion", label: "Investigación", icon: "flask" }] : [home, energy] },
+    { title: "Asentamiento", items: kind === "planeta" ? [home, energy, { id: "investigacion", label: "Investigación", icon: "flask" }] : [home, energy] },
     { title: "Producción", items: prod },
     {
       title: "Flotas",
       items: [
         { id: "flotas", label: "Flotas", icon: "fleet" },
-        ...(kind === "planeta" ? [{ id: "guardia" as Tab, label: "Defensa planetaria", icon: "shield" as const }] : []),
+        ...(kind === "planeta" ? [{ id: "guardia" as Tab, label: "Defensa planetaria", icon: "guard" as const }] : []),
         { id: "movimientos", label: "Movimientos", icon: "moves" },
       ],
     },

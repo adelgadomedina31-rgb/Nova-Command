@@ -5,7 +5,7 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, goodsCapacity, STORED_GOODS, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
-  homePlanet,
+  homePlanet, visibleRaids,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
@@ -14,7 +14,7 @@ import { ChooseGameScreen, LoginScreen, NewPasswordScreen, OtherTabScreen, useTa
 import { onPasswordRecovery, signOut, signedInEmail } from "./supabase";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
 import { clock, compact, duration, num, signed } from "./format";
-import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, queueLabel, type Act, type GoToKind } from "./common";
+import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, Tip, TipProvider, TipRows, queueLabel, type Act, type GoToKind } from "./common";
 import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "./military";
 import { Movements } from "./movements";
 import { MarketView } from "./market";
@@ -25,7 +25,10 @@ import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
 import { EventsView, NpcTraffic, PiratesView, WorldsView, type UniverseNav } from "./universe";
 import { DiplomacyView } from "./diplomacy";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
-import { buildingArt, BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
+import { BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
+import { BuildingArt } from "./cardart";
+import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { m } from "framer-motion";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
 import { EnergyView } from "./energy";
@@ -489,6 +492,16 @@ function Game(props: {
     localStorage.setItem("nova-command/menu", next ? "plegado" : "abierto");
   };
 
+  // Panel de Movimientos plegable; con incursiones a la vista se abre siempre.
+  const [sideFolded, setSideFolded] = useState(() => localStorage.getItem("nova-command/movimientos") === "plegado");
+  const raidsNow = visibleRaids(g).length > 0;
+  const sideShut = sideFolded && !raidsNow;
+  const toggleSide = () => {
+    const next = !sideFolded;
+    setSideFolded(next);
+    localStorage.setItem("nova-command/movimientos", next ? "plegado" : "abierto");
+  };
+
   return (
     <div className={`app ${navCollapsed ? "nav-collapsed" : ""}`}>
       <SideNav
@@ -538,7 +551,7 @@ function Game(props: {
       <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
       <TreeProvider game={g} planet={planet}>
       <main className="layout">
-        <div className="content">
+        <m.div className="content" key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
           {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} />}
           {view === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
           {view === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
@@ -558,10 +571,17 @@ function Game(props: {
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
-        </div>
-        <aside className="side">
-          {view !== "movimientos" && <Movements game={g} planet={planet} act={act} />}
-        </aside>
+        </m.div>
+        {view !== "movimientos" && (
+          <aside className={`side ${sideShut ? "folded" : ""}`}>
+            {!raidsNow && (
+              <button className="btn small ghost side-toggle" onClick={toggleSide} aria-label={sideShut ? "Mostrar Movimientos" : "Plegar Movimientos"}>
+                {sideShut ? <><PanelRightOpen size={16} className="ico-l" /> Movimientos</> : <><PanelRightClose size={16} className="ico-l" /> Plegar</>}
+              </button>
+            )}
+            {!sideShut && <Movements game={g} planet={planet} act={act} />}
+          </aside>
+        )}
       </main>
       </TreeProvider>
       </InfoProvider>
@@ -602,6 +622,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
   const e = rates.energy;
   const cr = creditRates(game);
   const unpaidNow = unpaid(game);
+  const bunk = bunkerCapacity(planet);
   const items: { k: keyof Resources; label: string; cls: string }[] = [
     { k: "ferrita", label: "Ferrita", cls: "fe" },
     { k: "silicio", label: "Silicio", cls: "si" },
@@ -610,18 +631,29 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
   return (
     <div className="resbar">
       {items.map(({ k, label, cls }) => {
-        const full = planet.resources[k] >= cap[k];
+        const have = planet.resources[k];
+        const full = have >= cap[k];
+        const near = !full && have >= cap[k] * 0.85;
+        const rate = rates.perHour[k];
+        const fillH = !full && rate > 0 ? (cap[k] - have) / rate : null;
         return (
-          <div key={k} className={`res ${cls}`}>
+          <Tip key={k} content={<><b>{label}</b><TipRows rows={[
+            ["Flujo neto", `${signed(rate)}/h`],
+            ["Actual / máximo", `${num(have)} / ${num(cap[k])}`],
+            ["Protegido (búnker)", num(bunk[k])],
+            ["Se llena en", full ? "lleno: no se produce más" : fillH == null ? "no sube" : duration(fillH * 3_600_000)],
+          ]} /></>}>
+          <div className={`res ${cls} ${near ? "near" : ""}`}>
             <ResIcon r={k} size={44} />
             <div className="res-txt">
               <div className="lbl">{label}</div>
-              <div className={`val ${full ? "bad" : ""}`}>{num(planet.resources[k])}</div>
-              <div className="sub" title={`Capacidad ${num(cap[k])}`}>
-                {signed(rates.perHour[k])}/h<span className="cap"> · cap {compact(cap[k])}</span>
+              <div className={`val ${full ? "bad" : ""}`}>{num(have)}</div>
+              <div className="sub">
+                {signed(rate)}/h<span className="cap"> · cap {compact(cap[k])}</span>
               </div>
             </div>
           </div>
+          </Tip>
         );
       })}
       <div className={`res en ${e.ratio < 1 ? "alert" : ""}`}>
@@ -960,16 +992,11 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const check = canBuild(planet, id, game.research, { wait: true });
   const short = shortageOf(game, planet, cost);
   const queued = planet.queue.filter((q) => q.building === id).length;
-  const art = buildingArt(id, planet.kind);
   const info = useInfo();
   return (
-    <div className={`card ${lock ? "locked" : ""} ${art ? "has-art" : ""}`} data-goto={`edificio:${id}`}>
+    <div className={`card ${lock ? "locked" : ""} has-art`} data-goto={`edificio:${id}`}>
       <TreeBtn kind="edificio" id={id} />
-      {art && (
-        <div className="card-art clickable" onClick={() => info({ kind: "edificio", id })}>
-          <img src={art} alt="" loading="lazy" draggable={false} />
-        </div>
-      )}
+      <BuildingArt id={id} kind={planet.kind} onClick={() => info({ kind: "edificio", id })} />
       <div className="card-head">
         <InfoTitle subject={{ kind: "edificio", id }}>
           {BUILDING_RES[id] && <ResIcon r={BUILDING_RES[id]!} size={28} />}
