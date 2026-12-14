@@ -49,8 +49,9 @@ import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
   type BattleReport, type DockedOrder, type FleetGroup, type PlanetGuard, type SiegeReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
-  type PirateNest, type Planet, type ProductionItem, type TradeOrders,
+  type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
 } from "./state";
+import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
 
 const HOUR = 3_600_000;
 const ZERO = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
@@ -1125,6 +1126,7 @@ export function planMission(
     if (kind !== "ataque") return { ok: false, reason: "A una incursión se sale a interceptarla" };
     const raid = state.raids.find((r) => r.id === target.raidId);
     if (!raid) return { ok: false, reason: "Esa incursión ya no está en camino" };
+    if (!isDetected(state, raid)) return { ok: false, reason: "Tus sensores aún no ven esa incursión" };
     if (!state.planets.some((x) => x.id === raid.planetId)) return { ok: false, reason: "Esa incursión no va contra ti" };
   } else if (target.type === "mundo") {
     if (kind !== "ataque" && kind !== "espionaje") return { ok: false, reason: "A un mundo vecino se va a atacar o a espiar" };
@@ -2806,10 +2808,9 @@ function launchRaid(state: GameState, nest: PirateNest) {
   const p = (targets.length > 0 ? targets : state.planets).reduce((a, b) => (distance(nest.coords, b.coords) < distance(nest.coords, a.coords) ? b : a));
   for (const [id, n] of Object.entries(ships)) add(nest.ships, id, -n);
   const travel = travelTimeMs(distance(nest.coords, p.coords), fleetSpeed(ships), state.speed);
-  const raid = { id: state.nextId++, nestId: nest.id, planetId: p.id, ships, launchAt: at, arriveAt: at + travel, objective: raidObjective(nest, rng.next()) };
+  const raid: Raid = { id: state.nextId++, nestId: nest.id, planetId: p.id, ships, launchAt: at, arriveAt: at + travel, objective: raidObjective(nest, rng.next()), detectedAt: at, intelLevel: 0 };
   state.raids.push(raid);
-  nest.seen = true;
-  pushLog(state, { at, type: "incursion_detectada", raidId: raid.id, nestName: nest.name, arriveAt: raid.arriveAt });
+  stampDetection(state, raid, nest.name);
   onRaidLaunched(state, raid);
 }
 
@@ -3531,6 +3532,8 @@ export function fleetNextEvent(state: GameState): number {
     if (at < next) next = at;
   }
   for (const r of state.raids ?? []) if (r.arriveAt < next) next = r.arriveAt;
+  const s = sensorsNextEvent(state);
+  if (s < next) next = s;
   for (const n of state.nests ?? []) {
     if (n.destroyedAt !== null) {
       if (n.respawnAt != null && n.respawnAt < next) next = n.respawnAt;
@@ -3565,6 +3568,7 @@ export function processFleetEventsAt(state: GameState, t: number): boolean {
     }
   }
 
+  if (processSensorsAt(state, t)) changed = true;
   for (let i = state.raids.length - 1; i >= 0; i--) {
     if (state.raids[i]!.arriveAt <= t) {
       raidArrives(state, i);
@@ -3593,8 +3597,9 @@ export function processFleetEventsAt(state: GameState, t: number): boolean {
 }
 
 /** Incursiones que vienen hacia un planeta, la más cercana primero. */
+/** Incursiones que ya ves venir contra ese asentamiento (las no detectadas no salen). */
 export function incomingRaids(state: GameState, planetId: string) {
-  return state.raids.filter((r) => r.planetId === planetId).sort((a, b) => a.arriveAt - b.arriveAt);
+  return visibleRaids(state).filter((r) => r.planetId === planetId).sort((a, b) => a.arriveAt - b.arriveAt);
 }
 
 export { MISSION_NAMES };

@@ -1130,7 +1130,7 @@ function describe(e: GameEvent): string {
     case "flota_regresa":
       return "Una flota volvió al planeta";
     case "incursion_detectada":
-      return `¡${e.civ ? "Ataque" : "Incursión pirata"} de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
+      return e.unknown ? `¡Flota hostil detectada! Llega el ${clock(e.arriveAt)}` : `¡${e.civ ? "Ataque" : "Incursión pirata"} de ${e.nestName}! Llega el ${clock(e.arriveAt)}`;
     case "nido_reaparece":
       return `Reapareció un nido pirata más fuerte: ${e.nestName}`;
     case "nido_nuevo":

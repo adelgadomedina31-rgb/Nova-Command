@@ -16,7 +16,7 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -437,6 +437,16 @@ export interface Raid {
   /** Ataque de una civilización en guerra contigo (no de un nido): su id y el mundo del que sale. */
   civId?: string;
   worldId?: string;
+  /** Sensores: cuándo la ves venir (antes no aparece ni se puede interceptar). */
+  detectedAt: number;
+  /** Nivel de Sensores con que la detectaste: decide lo que sabes de ella. */
+  intelLevel: number;
+  /** Ya salió el aviso en el registro. */
+  announced?: boolean;
+  /** Nombre de quien ataca (nido o civilización); se revela con Sensores 6+. */
+  source?: string;
+  /** Ataque de una civilización (no de piratas). */
+  civ?: boolean;
 }
 
 export interface BattleReport {
@@ -528,7 +538,7 @@ export type GameEvent =
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
   | { at: number; type: "flota_desplegada"; planetId: string; missionId: number }
   | { at: number; type: "transporte_entregado"; planetId: string; cargo: Resources }
-  | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number; civ?: boolean }
+  | { at: number; type: "incursion_detectada"; raidId: number; nestName: string; arriveAt: number; civ?: boolean; unknown?: boolean }
   | { at: number; type: "nido_reaparece"; nestName: string; tier: number }
   | { at: number; type: "nido_nuevo"; nestName: string; tier: number; coords: Coords }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }

@@ -5,7 +5,7 @@ import {
   fleetAllocation, fleetGroupsOf, groupMission, unassignedShips,
   repairBuilding, scanAdvice, setGuard, wreckQuote,
   type BuildingId, type Doctrine, type DockedOrder, type FleetGroup, type GameState, type Planet, type ScanAdvice,
-  raidSourceName,
+  RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, sensorHint, type Raid,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
 import { duration, num } from "./format";
@@ -14,6 +14,20 @@ import { unitName } from "./army";
 import { DOCTRINE_TEXT, MissionComposer, ShipList, type Plan } from "./military";
 import { FormationPicker, slotsOf } from "./formations";
 import { FleetGroupEditor, ShipChips } from "./fleetforce";
+
+/** Lo que tus sensores saben de una incursión (según el nivel con que la detectaron). */
+export function RaidIntelBlock({ raid, chips }: { raid: Raid; chips?: boolean }) {
+  const intel = raidIntel(raid);
+  const hint = sensorHint(intel.level);
+  return (
+    <>
+      {intel.size && !intel.ships && <div className="small">Flota <b>{RAID_SIZE_NAMES[intel.size]}</b>.</div>}
+      {intel.ships && (chips ? <ShipChips ships={intel.ships} /> : <ShipList ships={intel.ships} />)}
+      {intel.ships && <ScanPanel advice={scanAdvice(intel.ships)} title="Qué traen y qué te conviene" />}
+      {hint && <div className="small muted">{hint}</div>}
+    </>
+  );
+}
 
 /** Escaneo: lo que trae el enemigo y qué conviene llevar. */
 export function ScanPanel({ advice, title }: { advice: ScanAdvice; title?: string }) {
@@ -80,18 +94,17 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
     <>
       {raids.map((r) => {
         const nest = game.nests.find((n) => n.id === r.nestId);
-        const adv = scanAdvice(r.ships);
+        const known = raidIntel(r);
         return (
           <section key={r.id} className="panel alert-panel">
             <div className="card-head">
               <div className="lbl">⚠ Incursión en {duration(r.arriveAt - game.now)}</div>
-              <span className="pill derrota">{OBJECTIVES[r.objective ?? "saqueo"].name}</span>
+              {known.objective && <span className="pill derrota">{OBJECTIVES[known.objective].name}</span>}
             </div>
             <div className="small">
-              {raidSourceName(game, r)}{nest?.type ? ` · ${NEST_TYPES[nest.type].name}` : ""}. Tus sensores la han escaneado:
+              {raidWho(r)}{known.source && nest?.type ? ` · ${NEST_TYPES[nest.type].name}` : ""}. Lo que ven tus sensores:
             </div>
-            <ShipList ships={r.ships} />
-            <ScanPanel advice={adv} title="Qué traen y qué te conviene" />
+            <RaidIntelBlock raid={r} />
             <div className="row">
               <button className="btn pri" onClick={() => setPlan({ kind: "ataque", target: { type: "incursion", raidId: r.id, planetId: r.planetId } })}>Interceptar en el espacio</button>
               <span className="small muted">Sal a su encuentro con una flota: si gana, la incursión no llega a {planet.name}.</span>

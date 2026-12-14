@@ -219,6 +219,7 @@ describe("piratas", () => {
     expect(g.raids).toHaveLength(0);
     advance(g, first + 1);
     expect(g.raids).toHaveLength(1);
+    advance(g, g.raids[0]!.detectedAt + 1);
     expect(g.log.some((e) => e.type === "incursion_detectada")).toBe(true);
     advance(g, g.raids[0]!.arriveAt + 1);
     const r = g.reports.find((x) => x.kind === "defensa")!;

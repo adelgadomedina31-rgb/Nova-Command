@@ -31,6 +31,7 @@ import { stations, stationById } from "./market";
 import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
+import { stampDetection } from "./sensors";
 import {
   getPlanet, homePlanet, makeNest, nestBase, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type Mission, type MissionKind, type MissionTarget, type PirateNest, type Planet, type Raid,
@@ -1362,10 +1363,10 @@ function stepGran(state: GameState, e: WorldEvent, t: number) {
         if (l.n.ships[id]! <= 0) delete l.n.ships[id];
       }
       const objective: AttackObjective = l.n.type === "corsarios" ? "destruir_defensas" : l.n.type === "senor_guerra" ? "bombardeo" : "saqueo";
-      const raid: Raid = { id: state.nextId++, nestId: l.n.id, planetId: p.id, ships: l.ships, launchAt: Math.max(t, arriveAt - l.travel), arriveAt, objective, grandId: e.id };
+      const launchAt = Math.max(t, arriveAt - l.travel);
+      const raid: Raid = { id: state.nextId++, nestId: l.n.id, planetId: p.id, ships: l.ships, launchAt, arriveAt, objective, grandId: e.id, detectedAt: launchAt, intelLevel: 0 };
       state.raids.push(raid);
-      l.n.seen = true;
-      pushLog(state, { at: t, type: "incursion_detectada", raidId: raid.id, nestName: l.n.name, arriveAt });
+      stampDetection(state, raid, l.n.name);
     }
     e.arriveAt = arriveAt;
     e.nestIds = legs.map((l) => l.n.id);

@@ -30,7 +30,7 @@ for (const e of log) {
     console.log(`${d(e.at)}  ${BUILDINGS[e.building].name} ${e.level}`);
   if (e.type === "investigacion_terminada") console.log(`${d(e.at)}  investigación ${e.tech} ${e.level}`);
   if (e.type === "produccion_terminada") console.log(`${d(e.at)}  ${e.count} × ${e.unitId}${e.repair ? " reparadas" : ""}`);
-  if (e.type === "incursion_detectada") console.log(`${d(e.at)}  ¡incursión de ${e.nestName}!`);
+  if (e.type === "incursion_detectada") console.log(`${d(e.at)}  ¡incursión de ${e.unknown ? "origen desconocido" : e.nestName}!`);
   if (e.type === "nido_reaparece") console.log(`${d(e.at)}  reaparece ${e.nestName}`);
   if (e.type === "colonia_fundada") console.log(`${d(e.at)}  ★ ${e.kind === "planeta" ? "colonia fundada" : e.kind === "puesto" ? "puesto avanzado fundado" : "luna ocupada"}: ${e.name}`);
   if (e.type === "yacimiento_agotado") console.log(`${d(e.at)}  yacimiento agotado en ${e.planetId}`);

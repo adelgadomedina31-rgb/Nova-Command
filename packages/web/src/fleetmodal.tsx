@@ -9,13 +9,13 @@ import {
   AMMO_TYPES, MISSION_NAMES, missionName, OBJECTIVES, SUPPLY, SUPPLY_IDS, WORLD_EVENTS, eventById, formationById, minedSoFar, missionFleetName, missionLoads,
   recallMission, scanAdvice, sendMission, targetName,
   type GameState, type MissionTarget, type Planet,
-  raidSourceName,
+  raidIntel, raidTitle, visibleRaids,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { clock, duration, num } from "./format";
 import { Amts, GoodsLine, ItemAmt } from "./res";
 import { ForceCard, ShipChips } from "./fleetforce";
-import { ScanPanel } from "./defense";
+import { RaidIntelBlock, ScanPanel } from "./defense";
 import { DOCTRINE_TEXT } from "./military";
 import { AmmoIcon } from "./ammo-ui";
 
@@ -138,20 +138,18 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
   }
 
   if (at.type === "raid") {
-    const r = game.raids.find((x) => x.id === at.id);
+    const r = visibleRaids(game).find((x) => x.id === at.id);
     if (!r) return <Modal title="Ya no está en vuelo" sub="Incursión" onClose={onClose}><div className="small muted">La incursión ya llegó o se deshizo.</div></Modal>;
     const nest = game.nests.find((n) => n.id === r.nestId);
     return (
-      <Modal title={`${r.civId ? "Ataque" : "Incursión"} de ${raidSourceName(game, r)}`} sub={`Hostil · hacia ${name(r.planetId)}`} onClose={onClose}>
+      <Modal title={raidTitle(r)} sub={`Hostil · hacia ${name(r.planetId)}`} onClose={onClose}>
         <div className="fm-facts">
           <Fact k="Llega" v={`en ${duration(r.arriveAt - game.now)} (${clock(r.arriveAt)})`} />
-          <Fact k="Buscan" v={OBJECTIVES[r.objective ?? "saqueo"].name} />
-          <Fact k="Salió" v={clock(r.launchAt)} />
+          {raidIntel(r).objective && <Fact k="Buscan" v={OBJECTIVES[raidIntel(r).objective!].name} />}
+          <Fact k="Detectada" v={clock(r.detectedAt ?? r.launchAt)} />
         </div>
-        <div className="small muted">Tus sensores ven su composición desde que la detectan.</div>
-        <ShipChips ships={r.ships} />
-        <ScanPanel advice={scanAdvice(r.ships)} title="Qué traen y qué te conviene" />
-        {nest && !nest.intel && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={`su nido (${nest.name})`} />}
+        <RaidIntelBlock raid={r} chips />
+        {nest && raidIntel(r).source && !nest.intel && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={`su nido (${nest.name})`} />}
       </Modal>
     );
   }

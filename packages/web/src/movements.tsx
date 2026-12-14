@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 import {
   MISSION_NAMES, SHIP_CLASSES, incomingRaids, minedSoFar, missionFleetName, recallMission, targetName,
   type BattleReport, type GameState, type Mission, type MissionKind, type Planet,
-  raidSourceName,
+  RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho,
 } from "@nova/engine";
 import type { Act } from "./common";
 import { duration, num } from "./format";
@@ -149,14 +149,18 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
         return (
           <div key={`r${r.id}`} className="move raid clickable" {...openable(() => setOpen({ type: "raid", id: r.id }))}>
             <div className="qline">
-              <span>⚠ {r.civId ? "Ataque" : "Incursión"} de {raidSourceName(game, r)}{all ? ` → ${name(r.planetId)}` : ""}</span>
+              <span>⚠ {raidTitle(r)}{all ? ` → ${name(r.planetId)}` : ""}</span>
               <span className="mono">{duration(r.arriveAt - game.now)}</span>
             </div>
             <Track
-              from={raidSourceName(game, r)} to={name(r.planetId)} toIcon={ICON.planet} pos={pos} kind="war" enemy ship={ICON.pirate}
+              from={raidWho(r)} to={name(r.planetId)} toIcon={ICON.planet} pos={pos} kind="war" enemy ship={ICON.pirate}
               event={soon ? "llegando" : null}
             />
-            <div className="small muted">{Object.entries(r.ships).map(([id, n]) => `${n} ${SHIP_CLASSES[id]?.name.toLowerCase() ?? id}`).join(", ")}</div>
+            <div className="small muted">{(() => {
+              const k = raidIntel(r);
+              if (k.ships) return Object.entries(k.ships).map(([id, n]) => `${n} ${SHIP_CLASSES[id]?.name.toLowerCase() ?? id}`).join(", ");
+              return k.size ? `Flota ${RAID_SIZE_NAMES[k.size]}` : "Composición desconocida";
+            })()}</div>
           </div>
         );
       })}

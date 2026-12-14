@@ -26,6 +26,7 @@ import type { NpcWorldKind } from "../data/world";
 import { createRng } from "../rng";
 import { advance, capacities } from "./economy";
 import { addReport, battleSeed, count } from "./fleet";
+import { stampDetection } from "./sensors";
 import { homePlanet, pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
 import { fight, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
 import { securityAt } from "./fleet";
@@ -575,10 +576,10 @@ function launchAttack(state: GameState, c: Civ, at: number, rng: ReturnType<type
   if (count(ships) === 0) return;
   const objective = rng.chance(0.65) ? "saqueo" : rng.chance(0.5) ? "bombardeo" : "destruir_defensas";
   const travel = npcTravelMs(state, ships, from.coords as WCoords, p.coords, 1.2);
-  const raid: Raid = { id: state.nextId++, nestId: "", civId: c.id, worldId: from.id, objective, planetId: p.id, ships, launchAt: at, arriveAt: at + travel };
+  const raid: Raid = { id: state.nextId++, nestId: "", civId: c.id, worldId: from.id, objective, planetId: p.id, ships, launchAt: at, arriveAt: at + travel, detectedAt: at, intelLevel: 0 };
   state.raids.push(raid);
   c.war!.attacks++;
-  pushLog(state, { at, type: "incursion_detectada", raidId: raid.id, nestName: c.name, arriveAt: raid.arriveAt, civ: true });
+  stampDetection(state, raid, c.name, true);
 }
 
 // ───────────────────────────── Turno de cada civilización ─────────────────────────────

@@ -10,7 +10,7 @@ import {
   isWarship, legOf, nestSignal, nestVisible, officerExp, officerTitle, payRansom, scanAdvice, securityAt, sensorRange, sysGap, unitCost,
   type BattleReport, type Coords, type GameState, type MissionKind, type MissionTarget, type NestTypeId, type NpcWorld, type PirateNest,
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
-  raidSourceName, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus,
+  RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus,
 } from "@nova/engine";
 import { NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
@@ -224,9 +224,9 @@ export function PiratesView({ game, planet, act, nav }: { game: GameState; plane
               <div key={r.id} className="uv-raid">
                 <span className="uv-raid-ico">{EV_ICON.botin_pirata}</span>
                 <div className="uv-raid-main">
-                  <div><b>{raidSourceName(game, r)}</b> → {p?.name}{r.grandId != null && <span className="chip uv-chip bad">Gran incursión</span>}</div>
+                  <div><b>{raidWho(r)}</b> → {p?.name}{r.grandId != null && <span className="chip uv-chip bad">Gran incursión</span>}</div>
                   <div className="uv-bar bad"><span style={{ width: `${pos * 100}%` }} /></div>
-                  <div className="small muted">{num(Object.values(r.ships).reduce((a, x) => a + x, 0))} naves · llega el {clock(r.arriveAt)}</div>
+                  <div className="small muted">{(() => { const k = raidIntel(r); return k.ships ? `${num(Object.values(k.ships).reduce((a, x) => a + x, 0))} naves` : k.size ? `Flota ${RAID_SIZE_NAMES[k.size]}` : "Composición desconocida"; })()} · llega el {clock(r.arriveAt)}</div>
                 </div>
                 <div className="uv-raid-side">
                   <Countdown to={r.arriveAt} now={game.now} />
