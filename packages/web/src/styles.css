@@ -1937,3 +1937,83 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .sidenav, .sidenav.collapsed { z-index: 50; }
   .nav-scrim { z-index: 45; }
 }
+
+/* ───────────── U2 · Galaxia 3D táctica ───────────── */
+.layout.galaxy-mode { max-width: none; padding-bottom: 12px; }
+.galaxy-mode .content { flex-basis: 100%; }
+.glass { background: rgba(8, 14, 28, 0.72); border: 1px solid rgba(53, 208, 230, 0.22); backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2); box-shadow: 0 10px 30px #0008; }
+.galaxy-stage { position: relative; isolation: isolate; min-height: 420px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: #03060d; }
+.galaxy-stage .g3-canvas { position: absolute !important; inset: 0; touch-action: none; }
+.galaxy-stage.is-2d .g2-wrap { position: absolute; inset: 0; display: flex; align-items: center; padding: 120px 10px 60px; }
+.galaxy-stage.is-2d .starmap { width: 100%; border: 0; }
+.galaxy-stage.is-2d .map-legend { display: none; }
+.g3-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); letter-spacing: 0.12em; text-transform: uppercase; font-size: 12px; }
+
+.g3-hud { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 10; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; pointer-events: none; }
+.g3-hud > * { pointer-events: auto; }
+.g3-bar { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--radius); flex-wrap: wrap; max-width: 100%; }
+.g3-bar .icon-btn { width: 32px; height: 32px; }
+.g3-region { min-width: 0; }
+.g3-region .lbl { font-size: 10px; }
+.g3-region-name { font-weight: 700; font-size: 15px; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.g3-tools .btn.on { border-color: var(--accent); color: var(--accent); }
+.g3-search { position: relative; display: flex; align-items: center; }
+.g3-search .inp { width: 190px; min-height: 32px; padding: 5px 8px 5px 28px; background: #070c18; border: 1px solid var(--line2); border-radius: var(--radius); color: var(--text); }
+.g3-search .inp:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px #35d0e633; }
+.g3-search-ico { position: absolute; left: 8px; color: var(--muted); pointer-events: none; }
+.g3-hits { position: absolute; top: calc(100% + 4px); left: 0; min-width: 240px; list-style: none; margin: 0; padding: 4px; border-radius: var(--radius); z-index: 20; }
+.g3-hits button { display: block; width: 100%; text-align: left; padding: 6px 8px; background: none; border: 0; color: var(--text); cursor: pointer; border-radius: 3px; font: inherit; }
+.g3-hits button:hover, .g3-hits button:focus { background: #35d0e622; outline: none; }
+.g3-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip-btn { padding: 4px 10px; min-height: 28px; border-radius: 999px; border: 1px solid var(--line2); background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+.chip-btn.on { border-color: var(--act); color: var(--act); background: #ff9a3c1a; }
+
+.g3-zoom { position: absolute; right: 10px; bottom: 54px; z-index: 10; display: flex; flex-direction: column; gap: 6px; }
+.g3-zoom .icon-btn { width: 36px; height: 36px; }
+.g3-legend { position: absolute; left: 84px; bottom: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 10px; border-radius: var(--radius); max-width: calc(100% - 150px); }
+.g3-help { color: var(--muted); }
+.g3-stats { position: absolute; right: 10px; top: 10px; z-index: 10; padding: 6px 10px; border-radius: var(--radius); }
+
+.g3-labels { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+.g3-label { position: absolute; left: 0; top: 0; visibility: hidden; font-size: 11px; white-space: nowrap; color: #b9c6e0; text-shadow: 0 1px 3px #000; will-change: transform; }
+.g3-label.own { color: #9be8b9; }
+.g3-label.home { color: var(--accent); font-weight: 700; }
+.g3-label.sel { color: #fff; font-weight: 700; padding: 1px 6px; border: 1px solid #ff9a3c99; background: #0b1222cc; border-radius: 3px; }
+.g3-label .mono { color: var(--muted); }
+
+.g3-drawer { position: absolute; z-index: 12; top: 10px; right: 10px; bottom: 10px; width: min(400px, 42%); overflow: auto; border-radius: var(--radius); padding: 12px; animation: g3-in 0.22s ease-out; }
+.g3-sys { display: flex; flex-direction: column; gap: 10px; }
+.g3-sys-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.g3-sys-actions .icon-btn { width: 30px; height: 30px; }
+@keyframes g3-in { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+
+/* Con el panel abierto, la barra y el zoom dejan sitio. */
+.galaxy-stage:has(.g3-drawer) .g3-zoom { right: calc(min(400px, 42%) + 20px); }
+.galaxy-stage:has(.g3-drawer) .g3-stats { display: none; }
+.g3-zoom { bottom: 10px; }
+.main:has(.g3-drawer) .qfab { display: none; }
+
+@media (max-width: 860px) {
+  .galaxy-stage { border-radius: 0; margin: 0 -10px; }
+  .g3-hud { top: 6px; left: 6px; right: 6px; gap: 6px; }
+  .g3-bar { gap: 6px; padding: 5px 6px; }
+  .g3-region-name { font-size: 13px; }
+  .g3-region .lbl { display: none; }
+  .g3-bar { flex-wrap: nowrap; width: 100%; }
+  .g3-region { flex: 1 1 auto; overflow: hidden; }
+  .g3-bar .sel { min-height: 30px; padding: 3px 4px; font-size: 13px; }
+  .g3-tools { flex-wrap: wrap; }
+  .g3-search { flex: 1 1 120px; }
+  .g3-search .inp { width: 100%; }
+  .g3-filters { flex-wrap: nowrap; overflow-x: auto; width: 100%; scrollbar-width: none; }
+  .chip-btn { flex: none; }
+  .g3-stats { display: none; }
+  .g3-legend { bottom: 6px; left: 76px; font-size: 11px; gap: 2px 8px; max-width: calc(100% - 130px); }
+  .g3-zoom { right: 6px; bottom: 6px; }
+  /* En móvil el panel del sistema es un cajón que sube desde abajo. */
+  .g3-drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-radius: 12px 12px 0 0; padding-top: 18px; animation-name: g3-up; }
+  .g3-drawer::before { content: ""; position: absolute; top: 7px; left: 50%; width: 40px; height: 4px; margin-left: -20px; border-radius: 4px; background: var(--line2); }
+  .galaxy-stage:has(.g3-drawer) .g3-zoom { right: 6px; bottom: calc(52% + 10px); }
+  .galaxy-stage:has(.g3-drawer) .g3-legend { display: none; }
+  @keyframes g3-up { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
+}
