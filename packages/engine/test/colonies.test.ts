@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SCHEMA_VERSION,
-  COLONIES, GALAXIES, SYSTEMS_PER_GALAXY, advance, colonyCheck, colonyLimit, createGame, deserialize, fieldsFor, generateSystem,
+  COLONIES, GALAXIES, SYSTEMS_PER_GALAXY, advance, colonyCheck, createGame, deserialize, fieldsFor, generateSystem,
   getPlanet, habitability, isExplored, outpostCheck, placementLock, planMission, productionRates, regionSystems, runCampaignBot,
   sendMission, systemAt, terraformCheck, type GameState,
 } from "../src/index";
@@ -122,7 +122,7 @@ describe("exploración y colonización", () => {
     expect(colonyCheck(g, target.coords, s.id).ok).toBe(false);
   });
 
-  it("no se colonizan planetas inhabitables ni más allá del límite", () => {
+  it("no se colonizan planetas inhabitables; desde la Fase 5 no hay límite duro de colonias", () => {
     const g = ready();
     const sys = homeSystem(g);
     const hostile = sys.bodies.find((b) => b.kind === "planeta" && habitability(g, home(g), b) < 60);
@@ -131,15 +131,9 @@ describe("exploración y colonización", () => {
       expect(c.ok).toBe(false);
       expect(outpostCheck(g, home(g), hostile.id).ok).toBe(true);
     }
-    expect(colonyLimit(g)).toBe(10);
-    g.research.administracion_imperial = 4;
-    expect(colonyLimit(g)).toBe(12);
-    // Llena el límite con colonias de mentira.
+    // Muchas colonias de mentira: se puede seguir colonizando (la capacidad de mando es blanda).
     for (let i = 0; i < 12; i++) g.planets.push({ ...g.planets[0]!, id: `x${i}`, body: `zz${i}` });
-    const s = sister(g);
-    const c = colonyCheck(g, home(g), s.id);
-    expect(c.ok).toBe(false);
-    if (!c.ok) expect(c.reason).toMatch(/12 colonias/);
+    expect(colonyCheck(g, home(g), sister(g).id).ok).toBe(true);
   });
 
   it("un puesto avanzado en un asteroide tiene pocas casillas, solo extracción y un yacimiento que se agota", () => {

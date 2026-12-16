@@ -22,3 +22,5 @@ export function duration(ms: number): string {
 export function clock(ms: number): string {
   return new Date(ms).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
+/** 0,5 · 12 · 3,5 (un decimal como mucho). */
+export const dec = (x: number) => x.toLocaleString("es-ES", { maximumFractionDigits: 1 });

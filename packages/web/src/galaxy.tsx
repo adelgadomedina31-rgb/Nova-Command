@@ -11,7 +11,7 @@ import {
   Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Minus, Plus, Search, X,
 } from "lucide-react";
 import {
-  GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, colonyLimit, constellationName,
+  GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, constellationName, BIOMES, COMMAND, commandCapacity, commandUsed,
   distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
   NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
@@ -21,7 +21,7 @@ import {
 import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
-import { num } from "./format";
+import { dec, num } from "./format";
 import { ResIcon } from "./res";
 import { ClusterList } from "./asteroids-ui";
 import { StarMap2D } from "./galaxy/map2d";
@@ -258,7 +258,7 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
         </div>
 
         <div className="g3-stats small muted glass">
-          Colonias {colonyCount(game)}/{colonyLimit(game)} · puestos {outpostCount(game)} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
+          Colonias {colonyCount(game)} · puestos {outpostCount(game)} · mando {dec(commandUsed(game))}/{dec(commandCapacity(game))} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
         </div>
 
         <SystemOverview
@@ -496,6 +496,7 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
   const owner = ownerOf(game, coords, body.id);
   const hab = body.kind === "planeta" ? habitability(game, coords, body) : null;
   const terraformed = hab !== null && hab !== body.habitability;
+  const biome = body.kind === "planeta" ? (owner?.biome ?? body.biome) : undefined;
   const plan = (kind: MissionKind) => onPlan({ kind, target: { type: "cuerpo", coords, body: body.id } });
   const actions: { kind: MissionKind; label: string; pri?: boolean }[] = [];
   let why = "";
@@ -523,7 +524,8 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
         <div className="body-text">
           <div>
             <b>{moon ? "" : `${body.position}. `}{owner?.name ?? body.name}</b>
-            {owner && <span className="chip own-chip">{owner.id === game.homeId ? "Planeta natal" : SETTLEMENT_NAMES[owner.kind]}</span>}
+            {owner && <span className="chip own-chip">{owner.id === game.homeId ? "Capital" : SETTLEMENT_NAMES[owner.kind]}</span>}
+            {biome && <span className={`chip biome-chip b-${biome}`} title={BIOMES[biome].description}>{BIOMES[biome].name}</span>}
           </div>
           <div className="small muted">
             {bodyTypeName(body.type)}{body.kind === "luna" ? ` ${MOON_SIZE_NAMES[owner?.size ?? moonSize(game.seed, sys.galaxy, sys.system, body.id)]}` : ` · ${body.fields} ${body.fields === 1 ? "casilla" : "casillas"}`}
@@ -536,6 +538,9 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
           {mining && <div className="small effect">Flota minera trabajando aquí</div>}
           {enRoute && <div className="small effect">Colonizadora de camino</div>}
           {!owner && actions.length === 0 && why && body.kind === "planeta" && <div className="small muted">{why}</div>}
+          {!owner && !enRoute && actions.some((a) => a.kind === "colonizacion") && commandUsed(game) + COMMAND.cost.planeta > commandCapacity(game) && (
+            <div className="small warn">Como colonia te pasarías de tu capacidad de mando: sube el Alto Mando de la capital para no perder producción.</div>
+          )}
         </div>
       </div>
       {actions.length > 0 && !enRoute && (

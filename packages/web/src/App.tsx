@@ -5,15 +5,16 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
-  homePlanet, visibleRaids,
+  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates,
 } from "@nova/engine";
+import { CommandPanel } from "./capital-ui";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import type { CloudDoc } from "./cloud";
 import { ChooseGameScreen, LoginScreen, NewPasswordScreen, OtherTabScreen, useTabLock } from "./account";
 import { onPasswordRecovery, signOut, signedInEmail } from "./supabase";
 import { clearHash, codeFromHash, packGame, transferLink, unpackGame } from "./transfer";
-import { clock, compact, duration, num, signed } from "./format";
+import { clock, compact, dec, duration, num, signed } from "./format";
 import { CostLine, GoToCtx, PctSlider, ReqList, ShortageNote, Tip, TipProvider, TipRows, queueLabel, type Act, type GoToKind } from "./common";
 import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "./military";
 import { Movements } from "./movements";
@@ -723,16 +724,15 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 /* ───────────── Planeta ───────────── */
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros"] },
+  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros", "extractor_menas"] },
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias", "cargador_celdas"] },
   {
     id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
-    soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
+    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "astillero_capital", "fabrica_municion", "base_lunar", "dique_lunar"],
   },
   { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_menas", "almacen_intermedios", "almacen_refinados", "puerto_comercial"] },
   {
-    id: "ciencia", label: "Ciencia y diplomacia", buildings: ["laboratorio", "academia", "embajada"],
+    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada"],
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
@@ -752,7 +752,7 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
   }, [jump?.n]);
   const used = usedFields(planet);
   // Solo las categorías con algo que se pueda construir en este tipo de asentamiento.
-  const cats = CATEGORIES.map((c) => ({ ...c, buildings: c.buildings.filter((b) => !placementLock(planet, b)) })).filter(
+  const cats = CATEGORIES.map((c) => ({ ...c, buildings: c.buildings.filter((b) => !placementLock(planet, b, game)) })).filter(
     (c) => c.buildings.length > 0,
   );
   const category = cats.find((c) => c.id === cat) ?? cats[0]!;
@@ -760,7 +760,8 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
   const body = findBody(systemAt(game, planet.coords), planet.body);
   const hab = body && planet.kind === "planeta" ? habitability(game, planet.coords, body) : null;
   const sec = region(game.seed, planet.coords.galaxy, regionOf(planet.coords.system), home.coords).security;
-  const kindText = planet.id === home.id ? "Planeta natal" : SETTLEMENT_NAMES[planet.kind];
+  const kindText = planet.id === home.id ? "Capital (planeta natal)" : SETTLEMENT_NAMES[planet.kind];
+  const penalty = commandPenaltyFraction(game);
   const deposit = planet.kind === "puesto" && body ? COLONIES.outpostDeposit[body.kind] : 0;
   return (
     <>
@@ -797,10 +798,22 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
             {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
             {planet.kind === "luna" && <span className="chip">Luna {MOON_SIZE_NAMES[moonSizeOf(planet)]}</span>}
             {planet.kind === "planeta" && <span className="chip">Población {num(population(planet))}</span>}
+            {planet.biome && (
+              <span className={`chip biome-chip b-${planet.biome}`} title={BIOMES[planet.biome].description}>
+                Bioma {BIOMES[planet.biome].name.toLowerCase()}
+              </span>
+            )}
+            {planet.id !== home.id && penalty > 0 && <span className="chip warn">Mando excedido: −{Math.round(penalty * 100)} % de producción</span>}
           </div>
+          {planet.biome && (
+            <div className="small muted mt">
+              Afines (+25 % de velocidad, −20 % de energía): {BIOMES[planet.biome].affinity.map((b) => BUILDINGS[b].name).join(", ")}.
+            </div>
+          )}
         </div>
       </section>
 
+      {planet.id === home.id && <CommandPanel game={game} />}
       {planet.kind === "luna" && (
         <section className="panel intro">
           <div className="small">
@@ -877,6 +890,14 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
     return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
   }
+  if (id === "extractor_menas") {
+    const a = oreRates(game, planet, 1);
+    const b = oreRates(game, next, 1);
+    const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
+    return `${parts.join(" · ") || "Nada que extraer en este bioma"} · ${en()} energía`;
+  }
+  if (id === "alto_mando") return `Capacidad de mando ${dec(commandCapacity(game, lvl))} → ${dec(commandCapacity(game, lvl + 1))} (usas ${dec(commandUsed(game))}) · ${en()} energía`;
+  if (id === "astillero_capital") return lvl === 0 ? `Abre las naves capitales (XL) en el Astillero orbital · ${en()} energía` : `Naves capitales más rápidas · ${en()} energía`;
   if (id === "deposito_helix") return `Hélix ${num(helixCapacity(planet))} → ${num(helixCapacity(next))}`;
   if (id === "almacen_menas" || id === "almacen_intermedios" || id === "almacen_refinados") {
     const cat = STORE_CAT_OF_BUILDING[id];
@@ -959,6 +980,13 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       const parts = (Object.keys(r) as GoodId[]).map((g) => `${num(r[g] ?? 0)} ${ITEM_NAMES[g].toLowerCase()}/h`);
       return `${parts.join(" · ") || "Nada que extraer aquí"}${energyUse}`;
     }
+    case "extractor_menas": {
+      const r = oreRates(game, p, 1);
+      const parts = (Object.keys(r) as GoodId[]).map((g) => `${dec(r[g] ?? 0)} ${ITEM_NAMES[g].toLowerCase()}/h`);
+      return `${parts.join(" · ") || "Nada que extraer en este bioma"}${energyUse}`;
+    }
+    case "alto_mando": return `Capacidad de mando ${dec(commandCapacity(game, level))}${energyUse}`;
+    case "astillero_capital": return `Naves capitales ×${1 + level + (planet.buildings.astillero_orbital ?? 0)} (con el orbital)${energyUse}`;
     case "deposito_helix": return `Caben ${num(helixCapacity(p))} de hélix`;
     case "almacen_menas":
     case "almacen_intermedios":
@@ -993,10 +1021,10 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
   const d = BUILDINGS[id];
   const lvl = planet.buildings[id];
   const target = nextLevel(planet, id);
-  const lock = buildingLock(planet, id, game.research);
+  const lock = buildingLock(planet, id, game.research, game);
   const cost = buildCost(id, target);
   const time = buildTimeMs(id, target, planet.buildings.fabrica_robots, game.speed, game.research.automatizacion);
-  const check = canBuild(planet, id, game.research, { wait: true });
+  const check = canBuild(planet, id, game.research, { wait: true }, game);
   const short = shortageOf(game, planet, cost);
   const queued = planet.queue.filter((q) => q.building === id).length;
   const info = useInfo();
@@ -1048,7 +1076,7 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
         />
       )}
       {lock ? (
-        <ReqList reqs={buildingRequirements(planet, id, game.research)} />
+        <ReqList reqs={buildingRequirements(planet, id, game.research, game)} />
       ) : (
         <>
           <div className="small effect">Nivel {target}: {effectLine(game, planet, id)}</div>
