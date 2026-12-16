@@ -386,15 +386,15 @@ Object.assign(BUILDINGS, {
   // Fase 5: el planeta natal como capital.
   alto_mando: def({
     id: "alto_mando", name: "Complejo de Alto Mando", kind: "ciencia",
-    baseCost: { ferrita: 4000, silicio: 6000, helio3: 2000 }, costGrowth: 1.8, energyUse: 12,
-    requires: { laboratorio: 2, fabrica_robots: 2 }, onlyCapital: true,
-    description: "El cuartel general del imperio, solo en la capital. Fija tu capacidad de mando: 10 puntos y 4 más por nivel. Cada colonia gasta 3, cada luna 1 y cada puesto avanzado 0,5. Si te pasas, todos los asentamientos menos la capital producen un 4 % menos por punto de más (hasta −60 %). Con nivel 6 deja fabricar naves capitales en colonias con Astillero orbital 8, a coste ×4.",
+    baseCost: { ferrita: 300, silicio: 200, helio3: 0 }, costGrowth: 1.8, energyUse: 12,
+    onlyCapital: true,
+    description: "El corazón del imperio, solo en la capital: cada nivel es una nueva era. Lo primero que se construye; sin él no hay laboratorio ni astilleros. Cada era pide hitos (minas, colonias, lunas, tecnologías), cuesta mucho y tarda horas reales (los robots no lo aceleran). Marca el tope de nivel de edificios (5 + 3 por era) y de tecnologías (2 + 2 por era), qué naves puedes fabricar, tu rango y tu capacidad de mando: 10 puntos y 4 más por nivel (colonia 3, luna 1, puesto avanzado 0,5). Con nivel 8 deja fabricar naves capitales en colonias con Astillero orbital 8, a coste ×4.",
   }),
   astillero_capital: def({
     id: "astillero_capital", name: "Astillero Capital", kind: "industria",
     baseCost: { ferrita: 60000, silicio: 40000, helio3: 20000 }, costGrowth: 2, energyUse: 45,
     requires: { astillero_orbital: 4 }, requiresTech: { aleaciones_avanzadas: 5 }, onlyCapital: true,
-    description: "Gradas gigantes en órbita de la capital: imprescindible para las naves XL (dreadnought, portanaves, titán, nodrizas y carguero colosal), que salen de la cola del Astillero orbital. Cada nivel acelera esas naves. Sin él, solo una colonia con Astillero orbital 8 y la capital con Alto Mando 6 las fabrica, a coste ×4.",
+    description: "Gradas gigantes en órbita de la capital: imprescindible para las naves XL (dreadnought, portanaves, titán, nodrizas y carguero colosal), que salen de la cola del Astillero orbital. Cada nivel acelera esas naves. Sin él, solo una colonia con Astillero orbital 8 y la capital con Alto Mando 8 las fabrica, a coste ×4.",
   }),
   extractor_menas: def({
     id: "extractor_menas", name: "Extractor de menas", kind: "mina",

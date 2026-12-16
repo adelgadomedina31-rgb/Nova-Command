@@ -6,7 +6,7 @@ import {
   PIRATES, PIRATE_TIERS, advance, canProduce, cancelLastProduction, createGame, deserialize, distance, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
-  rearmFleet, FUEL_RATE,
+  rearmFleet, FUEL_RATE, NPC_POWER, nestPower, rewardFactor,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -166,6 +166,10 @@ describe("piratas", () => {
       // Las naves de guerra no llevan carga: el botín vuelve en los cargueros.
       p.ships = { caza_ligero: 12, carguero_ligero: 1 };
       rearmFleet(g, "p1", 100);
+      // Fase 5b: la recompensa se escala por el poder del nido frente al tuyo.
+      const k = rewardFactor(g, nestPower(g.nests[0]!));
+      expect(k).toBeGreaterThanOrEqual(NPC_POWER.rewardMin);
+      expect(k).toBeLessThanOrEqual(NPC_POWER.rewardMax);
       const m = sendMission(g, "p1", "ataque", { type: "nido", nestId: "n1" }, { caza_ligero: 12, carguero_ligero: 1 }, T0);
       expect(m.ok).toBe(true);
       advance(g, T0 + 3 * HOUR);
@@ -176,7 +180,9 @@ describe("piratas", () => {
       const n1 = g.nests[0]!;
       expect(n1.destroyedAt).not.toBeNull();
       // Recompensa del nido más los impuestos del planeta (fase 5) en esas 3 horas.
-      expect(g.credits).toBeCloseTo(1000 + PIRATE_TIERS[0]!.bounty + creditRates(g).net * 3, 3);
+      // (el poder del jugador puede moverse un poco durante el vuelo: ±5 %)
+      const bounty = g.credits - 1000 - creditRates(g).net * 3;
+      expect(Math.abs(bounty - PIRATE_TIERS[0]!.bounty * k)).toBeLessThanOrEqual(PIRATE_TIERS[0]!.bounty * k * 0.05);
       expect(r.loot!.ferrita).toBeGreaterThan(0);
       expect(r.loot!.ferrita + r.loot!.silicio + r.loot!.helio3).toBeLessThanOrEqual(5000);
       // Escombros, salvo que los piratas huyeran antes de caer (en un asedio su flota puede escapar).
@@ -263,14 +269,31 @@ describe("piratas", () => {
     expect(p.resources.ferrita).toBeLessThan(8000);
   });
 
-  it("los nidos crecen con el tiempo, con tope", () => {
-    const g = createGame({ seed: 2, nowMs: T0, speed: 1 });
-    g.nests = g.nests.slice(2); // solo el Fortín, que tarda en lanzar incursiones
-    const n = g.nests[0]!;
-    n.nextRaidAt = Infinity;
-    advance(g, T0 + 60 * DAY);
-    expect(n.growth).toBeCloseTo(PIRATES.maxGrowth);
-    expect(n.ships.caza_ligero).toBe(Math.ceil(18 * PIRATES.maxGrowth));
+  it("los nidos crecen contigo: tope normal si vas parejo, quietos si ya te superan, y alcanzan al que se escapa", () => {
+    const fortin = (peak: number) => {
+      const g = createGame({ seed: 2, nowMs: T0, speed: 1 });
+      g.nests = g.nests.slice(2); // solo el Fortín, que tarda en lanzar incursiones
+      const n = g.nests[0]!;
+      n.nextRaidAt = Infinity;
+      g.power = { peak, at: T0 };
+      // El poder recordado baja un 3 % al día: se renueva para fijarlo.
+      for (let d = 1; d <= 60; d++) {
+        g.power = { peak, at: g.now };
+        advance(g, T0 + d * DAY);
+      }
+      return n;
+    };
+    // Parejo: crece hasta su tope normal.
+    const even = fortin(nestPower({ tier: 3, ships: {}, defenses: {} }) * 3);
+    expect(even.growth).toBeGreaterThan(1);
+    expect(even.growth).toBeLessThanOrEqual(PIRATES.maxGrowth * 4);
+    // Débil (poder inicial): el Fortín ya te supera de largo y no crece.
+    expect(fortin(100).growth).toBe(1);
+    // Muy fuerte: sigue creciendo por encima del tope normal para alcanzarte.
+    const far = fortin(1e5);
+    expect(far.growth).toBeGreaterThan(PIRATES.maxGrowth);
+    expect(far.growth).toBeLessThanOrEqual(PIRATES.maxGrowth * 4);
+    expect(far.ships.caza_ligero).toBe(Math.ceil(18 * far.growth));
   });
 });
 

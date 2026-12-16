@@ -2,8 +2,11 @@
  * Fase 5 · Reglas de la capital: capacidad de mando, Astillero Capital y
  * biomas (los datos están en data/capital.ts).
  */
-import { BIOME, BIOMES, CAPITAL_YARD, COMMAND, biomeAffine, type BiomeId } from "../data/capital";
-import type { BuildingId } from "../data/buildings";
+import { BIOME, BIOMES, BUILDING_ERA, CAPITAL_YARD, COMMAND, ERAS, ERA_CAPS, UNIT_ERA, biomeAffine, type BiomeId } from "../data/capital";
+import { BUILDINGS, type BuildingId } from "../data/buildings";
+import { TECHS, type TechId } from "../data/research";
+import { ITEM_NAMES, type GoodId } from "../data/goods";
+import type { Requirement } from "./economy";
 import { PRODUCTION_BY_ID } from "../data/production";
 import { SHIP_CLASSES, hullClassOf } from "../data/ships";
 import { homePlanet, type GameState, type Planet } from "./state";
@@ -101,3 +104,122 @@ export const biomeEnergy = (p: Planet, b: BuildingId) => (biomeAffine(p.biome, b
 
 /** ¿Tiene el bioma de ese planeta mena que extraer? */
 export const biomeHasOre = (p: Planet) => !!p.biome && Object.keys(BIOMES[p.biome].ore).length > 0 && (p.kind ?? "planeta") === "planeta";
+
+// ───────────────────────────── Fase 5b: eras del Alto Mando ─────────────────────────────
+
+/** Las eras bloquean edificios, naves y niveles (las partidas de prueba que fijan la velocidad las apagan). */
+export const erasOn = (state: GameState | undefined) => !!state && !state.noEras;
+
+/** Nivel del Alto Mando de la capital. */
+export const altoMandoLevel = (state: GameState) => homePlanet(state).buildings.alto_mando ?? 0;
+
+const own = (state: GameState) => state.planets.filter((p) => !p.owner || p.owner === state.player.id);
+
+/** Lo que cuentan los hitos de las eras. */
+export function eraProgress(state: GameState) {
+  const ps = own(state);
+  const colonies = ps.filter((p) => p.kind === "planeta" && p.id !== state.homeId);
+  return {
+    colonies: colonies.length,
+    moonBases: ps.filter((p) => p.kind === "luna" && (p.buildings.base_lunar ?? 0) >= 1).length,
+    techLevels: Object.values(state.research).reduce((a, n) => a + (n ?? 0), 0),
+    biomes: new Set(colonies.map((p) => p.biome).filter(Boolean)).size,
+    building: (b: BuildingId) => ps.reduce((a, p) => Math.max(a, p.buildings[b] ?? 0), 0),
+  };
+}
+
+/** Hitos que pide el próximo nivel del Alto Mando (cumplidos o no). */
+export function eraMilestones(state: GameState, level: number): Requirement[] {
+  const e = ERAS[level - 1];
+  if (!e) return [{ kind: "lugar", label: "El Alto Mando ya está al máximo", ok: false }];
+  const g = eraProgress(state);
+  const m = e.milestones;
+  const out: Requirement[] = [];
+  const count = (label: string, have: number, need?: number) => {
+    if (need) out.push({ kind: "lugar", label: `${label}: ${Math.min(have, need)}/${need}`, ok: have >= need, have, need });
+  };
+  count("Colonias", g.colonies, m.colonies);
+  count("Lunas con Base lunar", g.moonBases, m.moonBases);
+  count("Niveles de tecnología en total", g.techLevels, m.techLevels);
+  count("Colonias de biomas distintos", g.biomes, m.biomes);
+  for (const [b, lvl] of Object.entries(m.buildings ?? {}) as [BuildingId, number][]) {
+    const have = g.building(b);
+    out.push({ kind: "edificio", id: b, label: `${BUILDINGS[b].name} ${lvl} (en el imperio)`, ok: have >= lvl, have, need: lvl });
+  }
+  for (const [t, lvl] of Object.entries(m.tech ?? {}) as [TechId, number][]) {
+    const have = state.research[t] ?? 0;
+    out.push({ kind: "tecnologia", id: t, label: `${TECHS[t].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
+  }
+  return out;
+}
+
+/** Nivel máximo de un edificio con el Alto Mando actual (Infinity sin eras). */
+export function eraBuildingCap(state: GameState | undefined, b: BuildingId): number {
+  if (!erasOn(state) || b === "alto_mando") return Infinity;
+  const am = altoMandoLevel(state!);
+  if (b === "fabrica_robots") return am + ERA_CAPS.robotsOver;
+  return ERA_CAPS.buildingBase + ERA_CAPS.buildingPerLevel * am;
+}
+
+/** Nivel máximo de una tecnología con el Alto Mando actual. */
+export function eraTechCap(state: GameState): number {
+  if (!erasOn(state)) return Infinity;
+  return ERA_CAPS.techBase + ERA_CAPS.techPerLevel * altoMandoLevel(state);
+}
+
+const amReq = (state: GameState, need: number): Requirement => {
+  const have = altoMandoLevel(state);
+  return { kind: "edificio", id: "alto_mando", label: `Alto Mando ${need} (era ${ERAS[need - 1]?.era ?? ""})`, ok: have >= need, have, need };
+};
+
+/** Requisitos de era de un edificio: el Alto Mando que lo abre y el tope de nivel. */
+export function buildingEraRequirements(state: GameState | undefined, p: Planet, b: BuildingId, nextLevel: number): Requirement[] {
+  if (b === "alto_mando") return state ? eraMilestones(state, nextLevel) : [];
+  if (!erasOn(state)) return [];
+  const out: Requirement[] = [];
+  const need = BUILDING_ERA[b];
+  if (need) out.push(amReq(state!, need));
+  const cap = eraBuildingCap(state, b);
+  if (nextLevel > cap) {
+    const am = altoMandoLevel(state!);
+    out.push({ kind: "lugar", label: `Tope de tu era: nivel ${cap}${b === "fabrica_robots" ? " (Alto Mando + 2)" : ""}. Sube el Alto Mando (ahora ${am})`, ok: false, have: nextLevel - 1, need: cap });
+  }
+  return out;
+}
+
+/** Requisito de era de una tecnología (tope por el Alto Mando). */
+export function techEraRequirements(state: GameState, tech: TechId, nextLevel: number): Requirement[] {
+  const cap = eraTechCap(state);
+  if (nextLevel <= cap) return [];
+  return [{ kind: "lugar", label: `Tope de tu era: nivel ${cap}. Sube el Alto Mando (ahora ${altoMandoLevel(state)})`, ok: false, have: nextLevel - 1, need: cap }];
+}
+
+/** Alto Mando que pide una nave o defensa. */
+export function unitEra(unitId: string): number {
+  if (UNIT_ERA[unitId]) return UNIT_ERA[unitId]!;
+  const c = SHIP_CLASSES[unitId];
+  if (!c) return 0;
+  if (c.variantOf && UNIT_ERA[c.variantOf]) return UNIT_ERA[c.variantOf]!;
+  const hull = hullClassOf(c);
+  if (c.immobile) return hull === "XL" ? 8 : 0;
+  // Naves de guerra: medianas en la era 3, grandes en la 6, capitales en la 7.
+  if (c.combatant && !c.tags.includes("apoyo")) return hull === "M" ? 3 : hull === "L" ? 6 : hull === "XL" ? 7 : 0;
+  // Civiles y mineras: grandes en la era 3, colosales en la 7.
+  return hull === "XL" ? 7 : hull === "L" ? 3 : 0;
+}
+
+export function unitEraRequirements(state: GameState | undefined, unitId: string): Requirement[] {
+  if (!erasOn(state)) return [];
+  const need = unitEra(unitId);
+  return need > 0 ? [amReq(state!, need)] : [];
+}
+
+/** Coste, materiales, créditos y horas reales de un nivel del Alto Mando. */
+export function eraCost(level: number) {
+  const e = ERAS[level - 1] ?? ERAS[ERAS.length - 1]!;
+  return { cost: { ...e.cost }, goods: { ...(e.goods ?? {}) }, credits: e.credits ?? 0, hours: e.hours };
+}
+
+/** Texto de los materiales de una era ("2.000 lingotes de titanio"). */
+export const eraGoodsText = (level: number) =>
+  (Object.entries(ERAS[level - 1]?.goods ?? {}) as [GoodId, number][]).map(([g, n]) => `${n.toLocaleString("es-ES")} ${ITEM_NAMES[g].toLowerCase()}`).join(", ");

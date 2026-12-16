@@ -239,7 +239,7 @@ describe("Fase 4: guardado v22", () => {
     raw.planets[0]!.buildingDamage = { almacen_bienes: 0.5 };
     raw.schemaVersion = 21;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(23);
+    expect(m.schemaVersion).toBe(24);
     const q = m.planets[0]!;
     expect((q.buildings as Record<string, number>).almacen_bienes).toBeUndefined();
     for (const id of ["almacen_menas", "almacen_intermedios", "almacen_refinados"] as const) expect(q.buildings[id]).toBe(5);
@@ -249,7 +249,9 @@ describe("Fase 4: guardado v22", () => {
     expect(q.queue[0]!.building).toBe("almacen_refinados");
     expect(q.buildingDamage?.almacen_menas).toBe(0.5);
     expect(q.goods).toEqual({ cobre: 9000, titanita: 8000, aleaciones: 30000, helix: 777 });
-    expect(usedFields(q)).toBe(fieldsBefore);
+    // La Fase 5b pone el Alto Mando a la era de lo construido (almacenes de bienes: era 4), y ocupa su casilla.
+    expect(q.buildings.alto_mando).toBe(4);
+    expect(usedFields(q)).toBe(fieldsBefore + 1);
     // Se conserva aunque supere el tope nuevo; solo deja de crecer.
     advance(m, T0 + 10 * HOUR);
     expect(q.goods.aleaciones).toBe(30000);

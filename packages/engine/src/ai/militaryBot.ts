@@ -6,11 +6,14 @@
  * y es la base de las facciones de la IA.
  */
 import { TECHS, type TechId } from "../data/research";
+import { SHIP_CLASSES } from "../data/ships";
 import { advance, canBuild, canResearch, enqueueBuild, enqueueResearch } from "../game/economy";
 import { rearmFleet } from "../game/army";
 import { canProduce, enqueueProduction, enqueueRepair, fleetLimits, maxAffordable, planMission, sendMission } from "../game/fleet";
 import { colonyCheck, isExplored, outpostCheck, systemAt } from "../game/colonies";
 import { getPlanet, type GameState } from "../game/state";
+import { altoMandoLevel, eraMilestones, erasOn } from "../game/capital";
+import type { BuildingId } from "../data/buildings";
 import { chooseBuilding, runEconomyBot } from "./economyBot";
 
 const HOUR = 3_600_000;
@@ -54,7 +57,7 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   }
 
   // 2. Hangar.
-  if (p.buildings.hangar === 0 && p.queue.length === 0 && canBuild(p, "hangar", state.research).ok) {
+  if (p.buildings.hangar === 0 && p.queue.length === 0 && canBuild(p, "hangar", state.research, {}, state).ok) {
     enqueueBuild(state, planetId, "hangar", state.now);
   }
   if (p.buildings.hangar === 0) return;
@@ -78,7 +81,7 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
 
   // 4. Defensas ligeras una vez hay cazas para atacar.
   if (have + inFlight >= want) {
-    if (p.buildings.centro_defensa === 0 && p.queue.length === 0 && canBuild(p, "centro_defensa", state.research).ok)
+    if (p.buildings.centro_defensa === 0 && p.queue.length === 0 && canBuild(p, "centro_defensa", state.research, {}, state).ok)
       enqueueBuild(state, planetId, "centro_defensa", state.now);
     if (p.buildings.centro_defensa > 0 && p.production.centro_defensa.length === 0) {
       for (const [id, target] of DEFENSE_GOAL) {
@@ -133,18 +136,25 @@ export function expansionStep(state: GameState, planetId: string) {
   const flying = (k: string) => state.missions.filter((m) => m.kind === k).length;
   const wantColony = colonies + flying("colonizacion") === 0;
   const wantOutpost = outposts + flying("puesto") === 0;
-  if (!wantColony && !wantOutpost) return;
+  if (!wantColony && !wantOutpost) {
+    if (p.helixPct === 0) delete p.helixPct;
+    return;
+  }
 
   // Astillero pequeño 4 (pide hangar 2).
   if (p.queue.length === 0) {
     const need = p.buildings.hangar < 2 ? "hangar" : p.buildings.astillero_pequeno < 4 ? "astillero_pequeno" : null;
-    if (need && canBuild(p, need, state.research).ok) enqueueBuild(state, planetId, need, state.now);
+    if (need && canBuild(p, need, state.research, {}, state).ok) enqueueBuild(state, planetId, need, state.now);
   }
 
   // Colonizadoras.
   const ships = (p.ships.colonizadora ?? 0) + p.production.astillero_pequeno.reduce((a, q) => a + (q.unitId === "colonizadora" ? q.count - q.done : 0), 0);
   const want = (wantColony ? 1 : 0) + (wantOutpost ? 1 : 0);
   if (ships < want && canProduce(state, planetId, "colonizadora", 1).ok) enqueueProduction(state, planetId, "colonizadora", 1, state.now);
+  // La Planta de hélix se come el helio-3: se para mientras falte para la colonizadora.
+  const helioShort = ships < want && p.resources.helio3 < SHIP_CLASSES.colonizadora!.cost.helio3;
+  if (helioShort) p.helixPct = 0;
+  else if (p.helixPct === 0) delete p.helixPct;
 
   // Destinos en el sistema natal (ya explorado).
   if (!(p.ships.colonizadora ?? 0) || !isExplored(state, p.coords)) return;
@@ -178,15 +188,33 @@ function settlementsStep(state: GameState, homeId: string) {
   for (const q of state.planets) {
     if (q.id === homeId || q.kind === "luna" || q.queue.length > 0) continue;
     const b = chooseBuilding(q, ctx);
-    if (canBuild(q, b, state.research).ok) enqueueBuild(state, q.id, b, state.now);
+    if (canBuild(q, b, state.research, {}, state).ok) enqueueBuild(state, q.id, b, state.now);
   }
 }
 
 /** Juega la partida hasta `untilMs` tomando decisiones militares cada `stepH` horas (por defecto, 1 hora de partida). */
+/**
+ * Fase 5b: persigue los hitos de la siguiente era del Alto Mando que dependen
+ * de la capital (tecnologías y edificios); las colonias llegan por la expansión.
+ */
+export function eraStep(state: GameState, planetId: string) {
+  if (!erasOn(state)) return;
+  const p = getPlanet(state, planetId);
+  for (const r of eraMilestones(state, altoMandoLevel(state) + 1)) {
+    if (r.ok) continue;
+    if (r.kind === "tecnologia" && state.researchQueue.length === 0 && canResearch(state, planetId, r.id as TechId).ok) {
+      enqueueResearch(state, planetId, r.id as TechId, state.now);
+    } else if (r.kind === "edificio" && p.queue.length === 0 && canBuild(p, r.id as BuildingId, state.research, {}, state).ok) {
+      enqueueBuild(state, planetId, r.id as BuildingId, state.now);
+    }
+  }
+}
+
 export function runCampaignBot(state: GameState, planetId: string, untilMs: number, opts: CampaignOptions = {}, stepH = 1 / state.speed): GameState {
   while (state.now < untilMs) {
     militaryStep(state, planetId, opts);
     expansionStep(state, planetId);
+    eraStep(state, planetId);
     settlementsStep(state, planetId);
     const until = Math.min(untilMs, state.now + stepH * HOUR);
     runEconomyBot(state, planetId, until);

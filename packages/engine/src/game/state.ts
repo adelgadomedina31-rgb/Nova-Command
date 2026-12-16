@@ -18,7 +18,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 23;
+export const SCHEMA_VERSION = 24;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -55,6 +55,9 @@ export interface QueueItem {
   prio?: number;
   /** En pausa: fracción ya hecha (0..1), para seguir donde iba. */
   progress?: number;
+  /** Fase 5b (Alto Mando): materiales y créditos pagados al empezar. */
+  paidGoods?: Goods;
+  paidCredits?: number;
 }
 
 export interface ResearchItem {
@@ -715,6 +718,16 @@ export interface GameState {
    * partida entre dispositivos: gana la copia con la orden más reciente.
    */
   actedAt?: number;
+  /**
+   * Fase 5b: sin eras (las partidas de prueba que fijan la velocidad). En la
+   * partida real no existe: las eras del Alto Mando bloquean edificios,
+   * tecnologías y naves.
+   */
+  noEras?: true;
+  /** Fase 5b: memoria del nivel de poder (sube al momento y baja despacio). */
+  power?: { peak: number; at: number };
+  /** Fase 5b: Gloria de combate entre jugadores (empieza en 1.000). */
+  glory?: number;
 }
 
 export const MAX_REPORTS = 40;
@@ -744,6 +757,8 @@ export interface NewGameOptions {
   livingWorld?: boolean;
   playerName?: string;
   planetName?: string;
+  /** Fase 5b: eras del Alto Mando. Por defecto encendidas en la partida real y apagadas en las de prueba (las que fijan `speed`). */
+  eras?: boolean;
 }
 
 export const emptyBuildings = () => Object.fromEntries(BUILDING_IDS.map((b) => [b, 0])) as Record<BuildingId, number>;
@@ -805,6 +820,8 @@ export function createGame(opts: NewGameOptions): GameState {
     contracts: [],
     routes: [],
     world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
+    ...((opts.eras ?? opts.speed === undefined) ? {} : { noEras: true as const }),
+    glory: 1000,
   };
 }
 

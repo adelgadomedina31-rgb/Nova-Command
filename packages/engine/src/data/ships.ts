@@ -754,3 +754,21 @@ Object.assign(SHIP_CLASSES, {
     repair: { hull: 1800, shield: 1800 },
   }),
 } satisfies Record<string, ShipClass>);
+
+// ───────────── Fase 5b: coste de las naves grandes ─────────────
+
+/**
+ * Las flotas poderosas salían baratas frente a OGame (un titán costaba menos
+ * de la cuarta parte que una Estrella de la Muerte). Las naves de combate y
+ * las defensas encarecen según su casco: S igual, M ×1,5, L ×2,5 y XL ×4 (las
+ * defensas, algo menos: L ×1,5 y XL ×2,5). El tiempo de fabricación crece con
+ * el coste. Las naves civiles y de apoyo no cambian.
+ */
+export const HULL_COST_FACTOR: Record<HullClass, number> = { S: 1, M: 1.5, L: 2.5, XL: 4 };
+export const DEFENSE_COST_FACTOR: Record<HullClass, number> = { S: 1, M: 1, L: 1.5, XL: 2.5 };
+
+for (const c of Object.values(SHIP_CLASSES)) {
+  const k = c.immobile ? (c.tags.includes("defensa") ? DEFENSE_COST_FACTOR[hullClassOf(c)] : 1) : c.combatant && !c.tags.includes("apoyo") ? HULL_COST_FACTOR[hullClassOf(c)] : 1;
+  if (k === 1) continue;
+  c.cost = { ferrita: Math.round(c.cost.ferrita * k), silicio: Math.round(c.cost.silicio * k), helio3: Math.round(c.cost.helio3 * k) };
+}

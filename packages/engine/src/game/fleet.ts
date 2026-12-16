@@ -54,7 +54,8 @@ import {
   type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
-import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, unitCostFactor } from "./capital";
+import { NPC_POWER, capFleet, nestPower, playerPower, rewardFactor } from "./power";
+import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, unitCostFactor, unitEraRequirements } from "./capital";
 
 const HOUR = 3_600_000;
 const ZERO = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
@@ -95,6 +96,8 @@ export function productionRequirements(p: Planet, unitId: string, research: Reco
   if (!d) return [{ kind: "lugar", label: `Unidad desconocida: ${unitId}`, ok: false }];
   const lvl = p.buildings[d.facility] ?? 0;
   const out: Requirement[] = [{ kind: "edificio", id: d.facility, label: `${FACILITY_NAMES[d.facility]} ${d.level}`, ok: lvl >= d.level, have: lvl, need: d.level }];
+  // Fase 5b: el Alto Mando que abre la nave (su era).
+  out.push(...unitEraRequirements(state, unitId));
   // Fase 5: las naves XL piden el Astillero Capital (o una colonia muy desarrollada, a coste ×4).
   if (needsCapitalYard(unitId)) {
     const yard = capitalYardCheck(state, p, unitId);
@@ -2010,12 +2013,14 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   let goodsFound: Goods | undefined;
   const notes: string[] = [];
   const cap = team.reduce((a, x) => a + cargoCapacity(x.ships, x.damaged), 0);
+  // Fase 5b: vencer a un nido más fuerte que tú paga más (y a uno mucho más débil, menos).
+  const reward = rewardFactor(state, nestPower({ tier: nest.tier, ships: { ...nest.ships }, defenses: { ...nest.defenses } }));
   if (won) {
     nest.ships = {};
     nest.intel = null;
     if (objective === "destruccion_total") {
       loot = takeLoot(nest.loot, 1, cap);
-      bounty = tierOf(nest).bounty;
+      bounty = Math.round(tierOf(nest).bounty * reward);
       state.credits += bounty;
       nest.defenses = {};
       nest.loot = ZERO();
@@ -2031,7 +2036,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
       notes.push("El nido sigue en pie: reunirá otra flota y volverá a llenar sus almacenes.");
     } else if (objective === "destruir_defensas") {
       nest.defenses = {};
-      bounty = Math.round(tierOf(nest).bounty * 0.25);
+      bounty = Math.round(tierOf(nest).bounty * 0.25 * reward);
       state.credits += bounty;
       notes.push("Sus defensas quedan arrasadas y no se reconstruyen hasta que el nido vuelva a crecer.");
     } else {
@@ -2782,7 +2787,13 @@ function grow(state: GameState, nest: PirateNest) {
   const at = growthAt(state, nest);
   nest.lastGrowthAt = at;
   const base = nestBase(nest.tier, nest.type);
-  nest.growth = Math.min(PIRATES.maxGrowth, nest.growth * PIRATES.growthFactor);
+  // Fase 5b: los nidos crecen contigo. Si ya te superan de largo se quedan quietos
+  // (salvo la élite, los de nivel máximo); si se quedan atrás, siguen creciendo.
+  const me = playerPower(state);
+  const np = nestPower(nest);
+  if (nest.tier < PIRATE_TIERS.length && np > NPC_POWER.stopAbove * me) return;
+  const cap = np < NPC_POWER.catchUp * me ? PIRATES.maxGrowth * 4 : PIRATES.maxGrowth;
+  nest.growth = Math.max(nest.growth, Math.min(cap, nest.growth * PIRATES.growthFactor));
   for (const [id, n] of Object.entries(base.ships)) nest.ships[id] = Math.max(nest.ships[id] ?? 0, Math.ceil(n * nest.growth));
   for (const [id, n] of Object.entries(base.defenses)) nest.defenses[id] = Math.max(nest.defenses[id] ?? 0, n);
   for (const r of RESOURCES) nest.loot[r] = Math.max(nest.loot[r], Math.round(base.loot[r] * nest.growth));
@@ -2836,6 +2847,11 @@ function launchRaid(state: GameState, nest: PirateNest) {
     const k = Math.floor(n * PIRATES.raidFraction);
     if (k > 0) ships[id] = k;
   }
+  if (count(ships) === 0) return;
+  // Fase 5b: un nido mucho más fuerte que tú no manda todo, sino una patrulla a tu medida.
+  const capped = capFleet(ships, NPC_POWER.raidCap * playerPower(state));
+  for (const id of Object.keys(ships)) if (!capped[id]) delete ships[id];
+  Object.assign(ships, capped);
   if (count(ships) === 0) return;
   // Atacan el planeta (no lunas ni puestos) más cercano.
   const targets = state.planets.filter((x) => x.kind === "planeta");
