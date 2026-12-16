@@ -9,7 +9,7 @@
  * su propio color, aunque hoy en la partida para uno no exista.
  */
 import {
-  DIPLO_STATUS, WORLD_EVENTS, diploStatus, getPlanet, nestSignal, nestVisible, raidTitle, targetCoords, visibleRaids,
+  DIPLO_STATUS, WORLD_EVENTS, diploStatus, eventReachable, getPlanet, nestSignal, nestVisible, raidTitle, targetCoords, visibleRaids,
   type GameState, type StarSystem,
 } from "@nova/engine";
 import { debrisLeft } from "../reports-groups";
@@ -106,7 +106,8 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     out.push({ key: `w${w.id}`, galaxy: gal, system: w.coords.system, kind: "mundo", side: tone === "good" ? "aliado" : tone === "bad" ? "enemigo" : "neutral", ref: { type: "mundo", id: w.id }, label: w.name, ships: count(w.ships) });
   }
   for (const e of game.world?.events ?? []) {
-    if (e.done || e.kind === "senales" || !here(e.coords)) continue;
+    // Un suceso al que ya no llegas a tiempo sale del mapa.
+    if (e.done || e.kind === "senales" || !here(e.coords) || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
     out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "enemigo" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(e.ships) });
   }

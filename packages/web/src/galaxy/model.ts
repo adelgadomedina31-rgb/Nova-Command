@@ -7,7 +7,7 @@
 import type { MapRef } from "./objects";
 import {
   GALAXIES, OBJECTIVES, RAID_SIZE_NAMES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, distance, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
-  raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
+  eventReachable, raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
   type GameState, type Raid, type StarSystem,
 } from "@nova/engine";
 
@@ -82,7 +82,7 @@ export function regionMarks(game: GameState, systems: StarSystem[]): Map<number,
   }
   for (const w of game.world?.worlds ?? []) if (w.coords.galaxy === gal && inRegion.has(w.coords.system)) at(w.coords.system).world = true;
   for (const e of game.world?.events ?? []) {
-    if (e.done || e.coords.galaxy !== gal || !inRegion.has(e.coords.system) || e.kind === "senales") continue;
+    if (e.done || e.coords.galaxy !== gal || !inRegion.has(e.coords.system) || e.kind === "senales" || !eventReachable(game, e)) continue;
     at(e.coords.system).event = true;
   }
   return marks;
@@ -147,7 +147,7 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
   }
 
   for (const e of game.world?.events ?? []) {
-    if (e.done || !e.from || e.departAt == null || e.arriveAt == null || e.departAt > now) continue;
+    if (e.done || !e.from || e.departAt == null || e.arriveAt == null || e.departAt > now || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
     const kind = side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral";
     push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id } }, e.from.galaxy, e.coords.galaxy);

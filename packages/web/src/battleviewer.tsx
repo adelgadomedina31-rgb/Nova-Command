@@ -9,7 +9,8 @@ type Counts = Record<string, number>;
 /** Unidades de cada clase al empezar cada ronda (y al final). */
 function timeline(side: SideResult, rounds: NonNullable<BattleReport["battle"]>["rounds"], key: SideKey): Counts[] {
   const start: Counts = {};
-  for (const [id, c] of Object.entries(side.byClass)) start[id] = c.destroyed + c.disabled + c.lostInRetreat + c.survived;
+  // La reserva que nunca entró en combate se muestra aparte.
+  for (const [id, c] of Object.entries(side.byClass)) start[id] = c.destroyed + c.disabled + c.lostInRetreat + c.survived - (side.idle?.[id] ?? 0);
   const out: Counts[] = [{ ...start }];
   let cur = { ...start };
   for (const r of rounds.slice(1)) {
@@ -22,7 +23,8 @@ function timeline(side: SideResult, rounds: NonNullable<BattleReport["battle"]>[
 
 /** Grupos de una columna: filas de la formación para las naves; órbita y superficie para las defensas. */
 function groupsOf(side: SideResult): { title: string; ids: string[]; cls: string }[] {
-  const ids = Object.keys(side.byClass);
+  const all = (id: string) => { const c = side.byClass[id]!; return c.destroyed + c.disabled + c.lostInRetreat + c.survived; };
+  const ids = Object.keys(side.byClass).filter((id) => all(id) > (side.idle?.[id] ?? 0));
   const mobile = ids.filter((id) => !SHIP_CLASSES[id]?.immobile);
   const fixed = ids.filter((id) => SHIP_CLASSES[id]?.immobile);
   const rowOf = (id: string): Row => side.rows?.[id] ?? (SHIP_CLASSES[id]?.combatant ? "linea" : "retaguardia");
@@ -77,6 +79,19 @@ function Column({ title, side, counts, lost, hp, mine }: { title: string; side: 
           </div>
         </div>
       ))}
+      {side.idle && (
+        <div className="bv-row row-reserve">
+          <span className="bv-rowname">Reserva · no entró en combate</span>
+          <div className="bv-units">
+            {Object.entries(side.idle).map(([id, n]) => (
+              <div key={id} className="bv-unit idle" title={`${unitName(id)}: esperó atracada; la flota defensora aguantó`}>
+                {unitIcon(id) ? <UnitIcon id={id} size={30} /> : <span className="bv-glyph">{abbr(unitName(id))}</span>}
+                <span className="bv-n mono">{num(n)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

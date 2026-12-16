@@ -129,6 +129,10 @@ interface Unit {
   escaped: boolean;
   /** Capa de la defensa (0 si no hay capas). */
   layer: number;
+  /** Llegó a entrar en combate (la reserva que espera atracada no). */
+  engaged: boolean;
+  /** Esta ronda espera atracada (reserva de una capa de más atrás): ni dispara, ni repara, ni proyecta escudo. */
+  waiting: boolean;
   /** Ya disparó sus armas de un solo uso (minas). */
   spentOnce: boolean;
   /** Fila de la formación. */
@@ -166,6 +170,8 @@ interface SideState {
   fleets: FleetState[];
   units: Unit[];
   morale: number;
+  /** Moral al empezar (la reserva entra con ella). */
+  initialMorale: number;
   retreated: boolean;
   startPoints: number;
   kineticShots: number;
@@ -197,6 +203,8 @@ export function shieldBonusFor(bonus: SideInput["bonus"] | undefined, cls: ShipC
 
 const level = (s: { level: number; stars: number }) => s.level + s.stars / 6;
 const active = (u: Unit) => !u.dead && !u.disabled && !u.lostInRetreat && !u.escaped;
+/** En pie y en la batalla esta ronda (no en la reserva que espera). */
+const fighting = (u: Unit) => active(u) && !u.waiting;
 const points = (units: Unit[]) => units.reduce((a, u) => a + (active(u) && u.cls.combatant ? u.cls.sizePoints : 0), 0);
 
 export function commandLimit(nc: number): number {
@@ -234,7 +242,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
         units.push({
           id: nextId.v++, side: key, fleet: fi, cls, ep: level(g.pilots), ammo,
           hull: maxHull * (g.hullFraction ?? 1), maxHull, shield: cls.shield,
-          dead: false, disabled: false, lostInRetreat: false, escaped: false, layer: f.layer ?? 0, spentOnce: false,
+          dead: false, disabled: false, lostInRetreat: false, escaped: false, layer: f.layer ?? 0, engaged: false, waiting: false, spentOnce: false,
           row: f.rows?.[g.classId] ?? (cls.combatant || cls.immobile ? "linea" : "retaguardia"), sub: {}, projected: 0, armor,
         });
       }
@@ -250,6 +258,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
   const side: SideState = {
     key, input, fleets, units,
     morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
+    initialMorale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
     retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
     pd: 0, intercepted: 0, missilesFaced: 0, heldFire: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
   };
@@ -574,14 +583,14 @@ function applyShot(
 
 /** ¿Quedan naves de combate fuera de la retaguardia? */
 function hasFront(s: SideState): boolean {
-  return s.units.some((u) => active(u) && u.cls.combatant && u.row !== "retaguardia");
+  return s.units.some((u) => fighting(u) && u.cls.combatant && u.row !== "retaguardia");
 }
 
 /** Misiles que la defensa de punto del bando puede intentar derribar esta ronda. */
 function pointDefense(s: SideState): number {
   let pd = 0;
   for (const u of s.units) {
-    if (!active(u) || u.sub.armas) continue;
+    if (!fighting(u) || u.sub.armas) continue;
     for (const w of u.cls.weapons) {
       if (isPointDefense(w)) pd += w.shots * burstOf(w) * COMBAT.pdPerProjectile;
     }
@@ -606,10 +615,10 @@ function hitSubsystem(rng: Rng, side: SideState, u: Unit, hullDamage: number) {
 /** Proyectores de escudo: reparten escudo extra entre las naves de delante (las más grandes primero). */
 function projectShields(s: SideState) {
   let pool = 0;
-  for (const u of s.units) if (active(u) && u.cls.repair?.shield) pool += u.cls.repair.shield;
+  for (const u of s.units) if (fighting(u) && u.cls.repair?.shield) pool += u.cls.repair.shield;
   if (pool <= 0) return;
   const order = s.units
-    .filter((u) => active(u) && u.cls.combatant && !u.cls.immobile && u.cls.shield > 0)
+    .filter((u) => fighting(u) && u.cls.combatant && !u.cls.immobile && u.cls.shield > 0)
     .sort((a, b) => (a.row === b.row ? b.cls.shield - a.cls.shield : a.row === "vanguardia" ? -1 : b.row === "vanguardia" ? 1 : a.row === "linea" ? -1 : 1));
   for (const u of order) {
     if (pool <= 0) break;
@@ -625,9 +634,9 @@ function projectShields(s: SideState) {
 /** Naves taller: reparan casco de las naves dañadas que siguen en combate (las más dañadas primero). */
 function repairHulls(s: SideState) {
   let pool = 0;
-  for (const u of s.units) if (active(u) && u.cls.repair?.hull) pool += u.cls.repair.hull;
+  for (const u of s.units) if (fighting(u) && u.cls.repair?.hull) pool += u.cls.repair.hull;
   if (pool <= 0) return;
-  const hurt = s.units.filter((u) => active(u) && !u.cls.immobile && u.hull < u.maxHull).sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull);
+  const hurt = s.units.filter((u) => fighting(u) && !u.cls.immobile && u.hull < u.maxHull).sort((a, b) => a.hull / a.maxHull - b.hull / b.maxHull);
   for (const u of hurt) {
     if (pool <= 0) break;
     const add = Math.min(pool, u.maxHull - u.hull);
@@ -695,9 +704,10 @@ export function resolveBattle(input: BattleInput): BattleResult {
   let fought = 0;
 
   const snapshot = (round: number) => {
+    // Solo lo que está en la batalla (la reserva que espera atracada no cuenta).
     const snap = (s: SideState) => ({
-      points: round2(points(s.units)),
-      ships: s.units.filter((u) => active(u) && u.cls.combatant).length,
+      points: round2(points(s.units.filter((u) => !u.waiting))),
+      ships: s.units.filter((u) => fighting(u) && u.cls.combatant).length,
       morale: round2(s.morale),
     });
     rounds.push({ round, atacante: snap(att), defensor: snap(def) });
@@ -707,9 +717,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
     s.roundFire = { shots: 0, hits: 0, damage: 0 };
     return { shots: f.shots, hits: f.hits, damage: round2(f.damage) };
   };
-  snapshot(0);
-
   const layered = att.units.some((u) => u.layer > 0) || def.units.some((u) => u.layer > 0) || !!input.siege;
+  if (layered) {
+    const l0 = frontLayerOf(def);
+    for (const u of def.units) u.waiting = !u.cls.immobile && u.layer > l0;
+  }
+  snapshot(0);
   const approach = Math.max(0, input.approach ?? 0);
   /** En asedio, cuando la flota defensora huye, la moral del defensor deja de contar (las defensas no huyen). */
   let defenderMoraleOff = false;
@@ -724,6 +737,19 @@ export function resolveBattle(input: BattleInput): BattleResult {
     fought = round;
     const step: WeaponRange[] | null = round <= approach ? APPROACH_STEPS[Math.min(round - 1, APPROACH_STEPS.length - 1)]! : null;
     const frontLayer = layered ? frontLayerOf(def) : 0;
+    /**
+     * Unidades que están en la batalla esta ronda. Con capas, la reserva del
+     * defensor (naves móviles de capas de más atrás) espera atracada: no
+     * cuenta para la iniciativa ni para la moral hasta que le toca.
+     */
+    const inFight = (s: SideState, u: Unit) => !layered || s !== def || u.layer <= frontLayer || u.cls.immobile;
+    const fightPoints = (s: SideState) => points(s.units.filter((u) => inFight(s, u)));
+    const fightStart = (s: SideState) => s.units.reduce((x, u) => x + (u.cls.combatant && inFight(s, u) ? u.cls.sizePoints : 0), 0);
+    for (const s of sides)
+      for (const u of s.units) {
+        u.waiting = !inFight(s, u);
+        if (active(u) && !u.waiting) u.engaged = true;
+      }
     // 1. Escudos: llenos en la primera ronda (y al reagruparse); después recargan
     // una parte (a la mitad de tope con el generador dañado), más lo que proyecten
     // las naves de reparación.
@@ -771,7 +797,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const e = enemyOf(s);
       const line = front[e.key];
       const support = e.units.filter((u) => active(u) && !u.cls.combatant && (!layered || e !== def || u.layer <= frontLayer));
-      const lineBroken = points(e.units) < e.startPoints / 2;
+      const lineBroken = fightPoints(e) < fightStart(e) / 2;
       return lineBroken ? [...line, ...support] : line;
     };
     /**
@@ -789,7 +815,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
       return [...front.defensor, ...extra];
     };
 
-    const startPts = { atacante: points(att.units), defensor: points(def.units) };
+    const startPts = { atacante: fightPoints(att), defensor: fightPoints(def) };
 
     // 4. Disparos. Simultáneos (las bajas se retiran al final de la ronda), salvo
     // con superioridad clara: el bando muy superior dispara antes y lo que destruye ya no dispara.
@@ -945,7 +971,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     for (const s of sides) repairHulls(s);
 
     // 6. Moral.
-    const lost = { atacante: startPts.atacante - points(att.units), defensor: startPts.defensor - points(def.units) };
+    const lost = { atacante: startPts.atacante - fightPoints(att), defensor: startPts.defensor - fightPoints(def) };
     for (const s of sides) {
       const e = enemyOf(s);
       const myLost = lost[s.key];
@@ -972,18 +998,25 @@ export function resolveBattle(input: BattleInput): BattleResult {
 
     // 6b. Asedio: si la flota defensora se desmoraliza, huye (si tiene helio-3);
     // las defensas fijas siguen peleando sin moral.
+    // Solo huyen las flotas que están combatiendo; si detrás espera la reserva,
+    // entra con la moral entera en la ronda siguiente.
     if (input.siege && !defenderMoraleOff && def.morale < COMBAT.retreatMorale && points(def.units) > 0) {
       const hasFixed = def.units.some((u) => active(u) && u.cls.combatant && u.cls.immobile);
-      if (hasFixed) {
+      const reserveWaits = def.units.some((u) => active(u) && u.cls.combatant && !u.cls.immobile && u.layer > frontLayer);
+      if (hasFixed || reserveWaits) {
+        let anyFled = false;
         def.fleets.forEach((f, fi) => {
-          const mobile = def.units.filter((u) => u.fleet === fi && active(u) && !u.cls.immobile);
+          const mobile = def.units.filter((u) => u.fleet === fi && active(u) && !u.cls.immobile && u.layer <= frontLayer);
           if (mobile.length === 0 || f.fled || f.stranded) return;
           if (!tryFlee(def, fi)) return;
           f.fled = true;
+          anyFled = true;
           pursue(rng, def, att, (u) => u.fleet === fi);
           for (const u of mobile) if (!u.lostInRetreat) u.escaped = true;
         });
-        defenderMoraleOff = true;
+        const frontLeft = def.units.some((u) => active(u) && u.cls.combatant && !u.cls.immobile && u.layer <= frontLayer);
+        if (reserveWaits && (anyFled || !frontLeft)) def.morale = def.initialMorale;
+        else if (!reserveWaits) defenderMoraleOff = true;
       }
     }
 
@@ -1068,7 +1101,7 @@ function outOfAmmo(s: SideState): boolean {
 }
 
 function avgPilot(s: SideState): number {
-  const alive = s.units.filter((u) => active(u) && u.cls.combatant);
+  const alive = s.units.filter((u) => fighting(u) && u.cls.combatant);
   if (alive.length === 0) return 0;
   return alive.reduce((a, u) => a + u.ep, 0) / alive.length;
 }
@@ -1154,10 +1187,19 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     heldFire: s.heldFire,
     subsystems: Object.keys(s.subsystems).length > 0 ? s.subsystems : undefined,
     repaired: s.repaired.hull + s.repaired.shield > 0 ? { hull: Math.round(s.repaired.hull), shield: Math.round(s.repaired.shield) } : undefined,
-    rows: Object.fromEntries(s.units.filter((u) => !u.cls.immobile).map((u) => [u.cls.id, u.row])),
+    // Fila de cada clase en la batalla: la de las que combatieron (la reserva no tiene formación).
+    rows: Object.fromEntries([...s.units.filter((u) => !u.cls.immobile && !u.engaged), ...s.units.filter((u) => !u.cls.immobile && u.engaged)].map((u) => [u.cls.id, u.row])),
     stranded: s.fleets.map((f, i) => (f.stranded ? i : -1)).filter((i) => i >= 0),
     perFleet,
+    idle: idleOf(s.units),
   };
+}
+
+/** Unidades que nunca entraron en combate (la reserva que esperó atracada), por clase. */
+function idleOf(units: Unit[]): Record<string, number> | undefined {
+  const out: Record<string, number> = {};
+  for (const u of units) if (!u.engaged) out[u.cls.id] = (out[u.cls.id] ?? 0) + 1;
+  return Object.keys(out).length > 0 ? out : undefined;
 }
 
 function debris(sides: readonly SideState[], winner: BattleResult["winner"]) {

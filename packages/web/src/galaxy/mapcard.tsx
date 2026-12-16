@@ -6,8 +6,8 @@
 import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import {
-  DIPLO_STATUS, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, diploStatus, eventRoles, eventTarget, missionName, raidTitle, targetName,
-  type GameState,
+  DIPLO_STATUS, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, diploStatus, eventRoles, eventShipsKnown, eventTarget, missionName, raidTitle, seenFleet, seenNest,
+  seenRaid, seenWorld, targetName, type GameState,
 } from "@nova/engine";
 import { unitName } from "../army";
 import type { FleetRef } from "../fleetmodal";
@@ -16,6 +16,7 @@ import type { Plan } from "../military";
 import type { MapRef } from "./objects";
 import { raidReadout } from "./model";
 import { debrisLeft, recyclePlan, type DebrisSite } from "../reports-groups";
+import { PowerTag } from "./power-tag";
 
 const shipsLine = (ships: Record<string, number> | undefined) =>
   Object.entries(ships ?? {}).filter(([, n]) => n > 0).map(([id, n]) => `${unitName(id)} × ${num(n)}`).join(" · ");
@@ -36,7 +37,12 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
     tone = mine ? "own" : "player";
     kicker = mine ? "Tu flota atracada" : "Flota de otro jugador";
     title = `${p.name} [${p.coords.galaxy}:${p.coords.system}:${p.coords.position}]`;
-    body = <div className="small">{shipsLine(p.ships) || "Sin naves"}</div>;
+    body = (
+      <>
+        <div className="small">{shipsLine(p.ships) || "Sin naves"}</div>
+        {mine && <PowerTag p={seenFleet(game, p.ships)} own />}
+      </>
+    );
   } else if (at.type === "mision") {
     const m = game.missions.find((x) => x.id === at.id);
     if (!m) return null;
@@ -53,6 +59,7 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
           {m.phase === "orbita" && (m.kind === "mineria" && m.mining ? <>Minando · bodega llena en {left(m.mining.fullAt)}</> : <>En órbita trabajando</>)}
         </div>
         <div className="small">{shipsLine(m.ships)}</div>
+        {mine && <PowerTag p={seenFleet(game, m.ships)} own />}
         <div className="row nomt"><button className="btn small" onClick={() => onDetail({ type: "mision", id: m.id })}>Detalle</button></div>
       </>
     );
@@ -77,6 +84,7 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
         )}
         {ro.size && <div className="small">Flota <b>{ro.size}</b></div>}
         {ro.ships !== undefined && <div className="small"><b>{num(ro.ships)} naves</b>: {shipsLine(r.ships)}</div>}
+        <PowerTag p={seenRaid(game, r)} unknown="con Sensores 2 verías una estimación" />
         {ro.level < 2 && <div className="small muted">Tus Sensores solo dan la hora de llegada; la dirección del arco es aproximada.</div>}
         {ro.next && <div className="small muted">{ro.next}</div>}
         <div className="row nomt"><button className="btn small" onClick={() => onDetail({ type: "raid", id: r.id })}>Detalle e interceptar</button></div>
@@ -104,10 +112,13 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
     kicker = `Nido pirata · ${PIRATE_TIERS[n.tier - 1]?.name ?? `nivel ${n.tier}`}`;
     title = `${n.name} · posición ${n.coords.position}`;
     body = (
-      <div className="row nomt">
-        <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "nido", nestId: n.id } })}>Espiar</button>
-        <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target: { type: "nido", nestId: n.id } })}>Atacar</button>
-      </div>
+      <>
+        <PowerTag p={seenNest(game, n)} unknown="espíalo con una sonda para medirlo" />
+        <div className="row nomt">
+          <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "nido", nestId: n.id } })}>Espiar</button>
+          <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target: { type: "nido", nestId: n.id } })}>Atacar</button>
+        </div>
+      </>
     );
   } else if (at.type === "senal") {
     const n = game.nests.find((x) => x.id === at.id);
@@ -132,11 +143,14 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
     kicker = `${NPC_WORLD_KINDS[w.kind].name} de ${w.group} · nivel ${w.level}`;
     title = `${w.name} · posición ${w.coords.position}`;
     body = (
+      <>
+      <PowerTag p={seenWorld(game, w)} />
       <div className="row nomt">
         {st && <span className={`chip dp-st t-${st.tone}`}>{st.name}</span>}
         <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "mundo", worldId: w.id } })}>Espiar</button>
         <button className="btn small danger" onClick={() => onPlan({ kind: "ataque", target: { type: "mundo", worldId: w.id } })}>Atacar</button>
       </div>
+      </>
     );
   } else if (at.type === "suceso") {
     const e = (game.world?.events ?? []).find((x) => x.id === at.id);
@@ -149,7 +163,14 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
       <>
         <div className="small">{e.text}</div>
         <div className="small muted">{def.hint}{e.endAt > game.now ? ` Termina en ${left(e.endAt)}.` : ""}</div>
-        {e.ships && <div className="small">{shipsLine(e.ships)}</div>}
+        {(() => {
+          const known = eventShipsKnown(e);
+          if (known) return <><div className="small">{shipsLine(known)}</div><PowerTag p={seenFleet(game, known)} /></>;
+          return e.ships ? <PowerTag p={null} unknown="manda una sonda para ver qué lleva" /> : null;
+        })()}
+        {e.sides?.map((sd) => (
+          <div key={sd.name} className="row nomt small"><b>{sd.name}</b><PowerTag p={seenFleet(game, { ...sd.ships, ...(sd.defenses ?? {}) })} /></div>
+        ))}
         <div className="row nomt">
           {eventRoles(e).map((r) => (
             <button key={r.role} className="btn small" disabled={game.now > r.by} onClick={() => onPlan({ kind: r.kind, target: eventTarget(e, r.role) })}>{r.label}</button>

@@ -174,12 +174,69 @@ export const NPC_POWER = {
   raidCap: 1.5,
   /** Un nido por debajo de esta parte de tu poder sigue creciendo aunque haya pasado su tope normal. */
   catchUp: 0.8,
-  /** Un nido por encima de esta parte de tu poder deja de crecer (salvo los de nivel máximo, la élite). */
-  stopAbove: 1.5,
+  /** Un nido o mundo NPC por encima de esta parte de tu poder deja de crecer (salvo los nidos de nivel máximo, la élite). */
+  stopAbove: 1.2,
+  /** Flotas piratas de los sucesos (patrullas, piratas de ruta, bloqueos): su fuerza, entre estas partes de la tuya. */
+  fleetMin: 0.6,
+  fleetMax: 1.1,
+  /** Jefes de élite: por encima de ti. */
+  eliteMin: 1.0,
+  eliteMax: 1.4,
+  /** Lo más que se encoge o crece una flota de suceso respecto a la de serie (los novatos ven las de siempre). */
+  shrinkMin: 0.5,
+  growMax: 100,
+  /** Mundo NPC por debajo de esta parte de tu poder: refuerza su guarnición un poco en cada subida. */
+  worldReinforce: 1.15,
   /** Recompensa por vencer a un rival: × su poder / el tuyo, entre estos límites. */
   rewardMin: 0.5,
   rewardMax: 2,
 };
+
+/** Fuerza (sin la base) del jugador, con la memoria: la que se compara con flotas sueltas. */
+export function playerForce(state: GameState): number {
+  const now = powerNow(state);
+  return Math.max(0, rememberedPower(state) - now.base);
+}
+
+/** Fuerza de unas naves sueltas. */
+export const shipsForce = (ships: Record<string, number>) => forcePoints(forceValue(ships));
+
+/**
+ * Escala unas naves (mismas proporciones) para que su fuerza sea `targetForce`,
+ * sin encogerlas por debajo de `shrinkMin` ni crecer más de `growMax`.
+ */
+export function fitFleet(ships: Record<string, number>, targetForce: number): Record<string, number> {
+  const v = forceValue(ships);
+  if (v <= 0) return ships;
+  const want = POWER.forcePivot * (2 ** (Math.max(0, targetForce) / POWER.forceScale) - 1);
+  const k = Math.min(NPC_POWER.growMax, Math.max(NPC_POWER.shrinkMin, want / v));
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(ships)) {
+    const m = Math.max(SHIP_CLASSES[id]?.combatant ? 0 : n, Math.round(n * k));
+    if (m > 0) out[id] = m;
+  }
+  return Object.keys(out).length > 0 ? out : ships;
+}
+
+/** Cómo se compara una fuerza o un poder con el tuyo (1 = igual). */
+export type Rel = "mucho_mas_debil" | "mas_debil" | "parejo" | "mas_fuerte" | "mucho_mas_fuerte";
+export const REL_TEXT: Record<Rel, string> = {
+  mucho_mas_debil: "Mucho más débil que tú",
+  mas_debil: "Más débil que tú",
+  parejo: "Parejo contigo",
+  mas_fuerte: "Más fuerte que tú",
+  mucho_mas_fuerte: "Mucho más fuerte que tú",
+};
+export const relOf = (ratio: number): Rel =>
+  ratio < 0.5 ? "mucho_mas_debil" : ratio < 0.85 ? "mas_debil" : ratio <= 1.15 ? "parejo" : ratio <= 1.6 ? "mas_fuerte" : "mucho_mas_fuerte";
+
+/** Flota suelta frente a ti: su fuerza entre la de toda tu flota y defensas. */
+export const fleetRatio = (state: GameState, ships: Record<string, number>) => shipsForce(ships) / Math.max(1, playerForce(state));
+/** Nido, mundo o civilización frente a ti: poder total contra poder total. */
+export const powerRatio = (state: GameState, power: number) => power / Math.max(1, playerPower(state));
+
+/** Recompensa por el poder relativo (×0,5 a ×2). */
+export const rewardForRatio = (ratio: number) => Math.min(NPC_POWER.rewardMax, Math.max(NPC_POWER.rewardMin, ratio));
 
 /** Recorta unas naves para que su poder no pase de `maxPower` (mismas proporciones). */
 export function capFleet(ships: Record<string, number>, maxPower: number): Record<string, number> {
@@ -265,4 +322,45 @@ export const conquerable = (state: GameState, p: Planet) => p.id !== state.homeI
 /** Datos del jugador de esta partida para las reglas de ataque. */
 export function contenderOf(state: GameState): Contender {
   return { id: state.player.id, power: playerPower(state), startedAt: state.createdAt, lastActiveAt: state.actedAt ?? state.now };
+}
+
+// ───────────────────────────── Lo que ves del poder ajeno ─────────────────────────────
+
+/**
+ * Poder o fuerza de algo del mapa tal y como lo ves. Las flotas sueltas (sin
+ * base) se miden por su Fuerza frente a la tuya; nidos y mundos, por su Poder
+ * frente al tuyo. `approx`: tus Sensores solo dan una estimación.
+ */
+export interface PowerSeen {
+  kind: "poder" | "fuerza";
+  value: number;
+  /** Tu poder o tu fuerza, para comparar. */
+  mine: number;
+  rel: Rel;
+  approx?: boolean;
+}
+
+const seen = (kind: PowerSeen["kind"], value: number, mine: number, approx = false): PowerSeen => ({
+  kind, value: approx ? Math.round(value / 10) * 10 : value, mine, rel: relOf(value / Math.max(1, mine)), ...(approx ? { approx } : {}),
+});
+
+/** Una flota cuyas naves conoces. */
+export const seenFleet = (state: GameState, ships: Record<string, number>, approx = false): PowerSeen =>
+  seen("fuerza", shipsForce(ships), playerForce(state), approx);
+
+/** Un nido: solo si una sonda lo espió (su poder es el de lo que vio). */
+export function seenNest(state: GameState, n: PirateNest): PowerSeen | null {
+  if (!n.intel) return null;
+  return seen("poder", nestPower({ tier: n.tier, ships: n.intel.ships, defenses: n.intel.defenses }), playerPower(state));
+}
+
+/** Un mundo NPC (su guarnición está a la vista). */
+export const seenWorld = (state: GameState, w: Pick<NpcWorld, "level" | "ships" | "defenses">): PowerSeen =>
+  seen("poder", worldPower(w), playerPower(state));
+
+/** Una incursión: con Sensores 4 exacta; con 2 o 3, aproximada; con menos, nada. */
+export function seenRaid(state: GameState, r: { ships: Record<string, number>; intelLevel?: number }): PowerSeen | null {
+  const lvl = r.intelLevel ?? 0;
+  if (lvl < 2) return null;
+  return seenFleet(state, r.ships, lvl < 4);
 }

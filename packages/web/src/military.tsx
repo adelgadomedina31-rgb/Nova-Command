@@ -1431,23 +1431,28 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
       <div className="tblwrap">
         <table className="tbl">
           <thead>
-            <tr><th>Unidad</th><th>Inicio</th><th>Destruidas</th><th>Inutilizadas</th><th>Perdidas huyendo</th><th>Huyeron</th><th>Quedan</th></tr>
+            <tr><th>Unidad</th><th>Combatieron</th><th>Destruidas</th><th>Inutilizadas</th><th>Perdidas huyendo</th><th>Huyeron</th><th>Quedan</th></tr>
           </thead>
           <tbody>
-            {Object.entries(side.byClass).map(([id, c]) => (
+            {Object.entries(side.byClass).map(([id, c]) => [id, c, side.idle?.[id] ?? 0] as const).filter(([, c, idle]) => c.destroyed + c.disabled + c.lostInRetreat + c.survived > idle).map(([id, c, idle]) => (
               <tr key={id}>
                 <td><span className="uname"><UnitIcon id={id} />{shipName(id)}</span></td>
-                <td>{c.destroyed + c.disabled + c.lostInRetreat + c.survived}</td>
+                <td>{c.destroyed + c.disabled + c.lostInRetreat + c.survived - idle}</td>
                 <td className={c.destroyed > 0 ? "bad" : ""}>{c.destroyed}</td>
                 <td className={c.disabled > 0 ? "warn" : ""}>{c.disabled}</td>
                 <td className={c.lostInRetreat > 0 ? "bad" : ""}>{c.lostInRetreat}</td>
                 <td>{c.escaped ?? 0}</td>
-                <td>{c.survived + c.disabled}</td>
+                <td>{c.survived + c.disabled - idle}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {side.idle && (
+        <div className="small muted">
+          En reserva, sin entrar en combate (esperaron atracadas porque la flota defensora aguantó): {Object.entries(side.idle).map(([id, n]) => `${shipName(id)} ×${num(n)}`).join(" · ")}.
+        </div>
+      )}
       {side.damaged.length > 0 && <div className="small muted">{side.damaged.length} vuelven dañadas.</div>}
     </div>
   );

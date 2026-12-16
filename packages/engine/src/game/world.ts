@@ -11,6 +11,7 @@
  * colonias y sufren a los piratas, pero todavía no son facciones.
  */
 import { RESOURCES, type Resources } from "../data/buildings";
+import { SHIP_CLASSES } from "../data/ships";
 import { GOODS, REF_PRICE, type GoodId, type Goods } from "../data/goods";
 import { NEST_TYPE_IDS, PIRATE_NAMES, PIRATE_TIERS, type AttackObjective } from "../data/pirates";
 import { constellationName, constellationOf, findBody, type Security } from "../data/universe";
@@ -25,13 +26,14 @@ import { isExplored, systemAt } from "./colonies";
 import { advance } from "./economy";
 import {
   SIEGE_LAYERS, SPACE_APPROACH, addReport, awardXp, battleSeed, burnAmmo, burnFuel, cargoCapacity, count, defenseFleets, distance, fleetSpeed,
-  goHome, groups, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
+  goHome, groups, isWarship, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
 } from "./fleet";
 import { stations, stationById } from "./market";
 import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import { stampDetection } from "./sensors";
+import { NPC_POWER, fitFleet, fleetRatio, forceValue, playerForce, powerRatio, rewardForRatio, worldPower } from "./power";
 import { siegeTerrainAt, spaceTerrain } from "./terrain";
 import {
   getPlanet, homePlanet, makeNest, nestBase, pushLog,
@@ -555,12 +557,82 @@ function spawn(state: GameState) {
     const pick = pool.find((s) => (r -= s.w) < 0) ?? pool[0]!;
     const e = pick.fn(state, rng, t);
     if (e) {
+      fitToPlayer(state, e);
       w.events.push(e);
       pushLog(state, { at: t, type: "suceso_nuevo", eventId: e.id, title: e.title });
       return;
     }
     pool.splice(pool.indexOf(pick), 1);
   }
+}
+
+/** Sucesos a los que se va con una flota (tienen papeles: escoltar, asaltar, rescatar…). */
+const JOINABLE = new Set<WorldEventKind>(["mercante", "colonos", "botin_pirata", "jefe_elite", "mineros", "batalla", "pecio", "bloqueo"]);
+
+/**
+ * ¿Puede llegar a tiempo alguna flota tuya a algún papel del suceso? Se mira la
+ * nave más rápida que sirve para cada papel en cada asentamiento. Los sucesos
+ * a los que ya no llegas (y en los que no tienes ya una flota) salen del mapa.
+ * Los que no son para ir con una flota (mercader, patrulla…) siempre se ven.
+ */
+export function eventReachable(state: GameState, e: WorldEvent): boolean {
+  if (e.done) return false;
+  if (!JOINABLE.has(e.kind) || e.joins.length > 0) return true;
+  const roles = eventRoles(e);
+  for (const r of roles) {
+    for (const p of state.planets) {
+      if (p.owner && p.owner !== state.player.id) continue;
+      let best: string | undefined;
+      for (const [id, n] of Object.entries(p.ships)) {
+        if (n <= 0) continue;
+        const ok = r.role === "rescate" ? id === "reciclador" : isWarship(id);
+        if (!ok) continue;
+        if (!best || SHIP_CLASSES[id]!.speed > SHIP_CLASSES[best]!.speed) best = id;
+      }
+      if (!best) continue;
+      if (state.now + legOf(state, { [best]: 1 }, p.coords, r.at).ms <= r.by) return true;
+    }
+  }
+  return false;
+}
+
+/** Naves de un suceso que conoces: las amigas te las comparten; las demás, solo con una sonda. */
+export const eventShipsKnown = (e: WorldEvent): Record<string, number> | undefined =>
+  e.intel?.ships ?? (WORLD_EVENTS[e.kind].side === "amiga" ? e.ships : undefined);
+
+/**
+ * Fase 5c: las flotas piratas de un suceso nuevo se ajustan a tu fuerza (del 60
+ * al 110 %; los jefes de élite, del 100 al 140 %) y su pago y botín, a lo fuertes
+ * que son frente a ti (×0,5 a ×2). Las que salen de un nido ya crecen con él.
+ */
+export function fitToPlayer(state: GameState, e: WorldEvent) {
+  const mine = playerForce(state);
+  const rng = createRng(mixSeed(state.seed, 0xf17, e.id));
+  const target = (lo: number, hi: number) => mine * (lo + (hi - lo) * rng.next());
+  let hostile: Record<string, number> | undefined;
+  const elite = e.kind === "jefe_elite";
+  if (e.ships && WORLD_EVENTS[e.kind].side === "enemiga") {
+    e.ships = fitFleet(e.ships, elite ? target(NPC_POWER.eliteMin, NPC_POWER.eliteMax) : target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
+    hostile = e.ships;
+  }
+  if (e.threat?.pirate && !e.threat.nestId) {
+    e.threat = { ...e.threat, ships: fitFleet(e.threat.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax)) };
+    hostile ??= e.threat.ships;
+  }
+  if (e.sides) {
+    const i = e.sides.findIndex((x) => x.pirate && !x.nestId);
+    if (i >= 0) {
+      const before = forceValue(e.sides[i]!.ships);
+      const after = fitFleet(e.sides[i]!.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
+      const k = before > 0 ? forceValue(after) / before : 1;
+      e.sides = e.sides.map((x, j) => (j === i ? { ...x, ships: after } : !x.pirate && !x.worldId && !x.nestId ? { ...x, ships: scaleShips(x.ships, k) } : x)) as [NpcSide, NpcSide];
+      hostile ??= after;
+    }
+  }
+  if (!hostile) return;
+  const f = rewardForRatio(fleetRatio(state, hostile));
+  if (e.reward) e.reward = Math.round(e.reward * f);
+  if (e.loot) e.loot = { ferrita: Math.round(e.loot.ferrita * f), silicio: Math.round(e.loot.silicio * f), helio3: Math.round(e.loot.helio3 * f) };
 }
 
 // ───────────────────────────── Misiones del jugador en sucesos ─────────────────────────────
@@ -1583,12 +1655,23 @@ export function npcWorldAt(state: GameState, c: { galaxy: number; system: number
   return state.world?.worlds.find((w) => w.coords.galaxy === c.galaxy && w.coords.system === c.system && w.coords.position === position);
 }
 
+/**
+ * Fase 5c: los mundos NPC crecen hacia tu poder, con retraso. Si te superan en
+ * más de un 20 % se quedan como están; si se quedan por debajo del 80 %, crecen
+ * al doble de ritmo y, ya en su nivel máximo, refuerzan su guarnición.
+ */
 function growWorld(state: GameState, w: NpcWorld) {
   const t = w.growAt;
-  w.growAt = t + gh(state, WORLD.worldGrowH);
+  const ratio = powerRatio(state, worldPower(w));
+  const behind = ratio < NPC_POWER.catchUp;
+  w.growAt = t + gh(state, WORLD.worldGrowH * (behind ? 0.5 : 1));
   if (w.raidedUntil && w.raidedUntil > t) return;
   w.raidedUntil = undefined;
-  if (w.level >= 5) return;
+  if (ratio > NPC_POWER.stopAbove) return;
+  if (w.level >= 5) {
+    if (behind) w.ships = scaleShips(w.ships, NPC_POWER.worldReinforce);
+    return;
+  }
   w.level++;
   const g = npcGarrison(w.kind, w.level);
   for (const [id, n] of Object.entries(g.ships)) w.ships[id] = Math.max(w.ships[id] ?? 0, n);

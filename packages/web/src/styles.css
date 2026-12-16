@@ -890,6 +890,9 @@ button.did { animation: didPulse 0.85s ease-out; }
 .bv-row.row-vanguardia .bv-rowname { color: #ff8a6a; }
 .bv-row.row-orbit .bv-rowname { color: var(--good); }
 .bv-row.row-ground .bv-rowname { color: var(--fe); }
+.bv-row.row-reserve { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 4px; }
+.bv-row.row-reserve .bv-rowname { color: var(--muted, #8a96b0); }
+.bv-unit.idle { opacity: 0.45; filter: grayscale(0.7); border-style: dashed; }
 .bv-units { display: flex; flex-wrap: wrap; gap: 4px; }
 .bv-unit { position: relative; display: flex; flex-direction: column; align-items: center; padding: 3px 4px 2px; border-radius: 8px; background: #121b30; border: 1px solid var(--line); min-width: 42px; transition: opacity 0.4s, filter 0.4s; }
 .bv-unit.gone { border-color: #1b2740; }
@@ -2203,3 +2206,10 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .era-panel .cmd-big { font-size: 22px; font-weight: 700; color: #ffd479; }
 .era-power { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: start; }
 @media (max-width: 640px) { .era-power { grid-template-columns: 1fr; } }
+
+/* Fase 5c: poder o fuerza de lo que ves en el mapa */
+.pw-tag { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.chip.pw-rel { font-size: 11px; padding: 1px 6px; }
+.chip.pw-rel.t-good { color: #6ee7a8; border-color: #2f7a55; }
+.chip.pw-rel.t-warn { color: #f5c96a; border-color: #8a6a2a; }
+.chip.pw-rel.t-bad { color: #ff8a7a; border-color: #8a3a32; }
