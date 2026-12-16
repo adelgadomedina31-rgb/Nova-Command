@@ -65,6 +65,56 @@ describe("asedio por capas", () => {
     if (r.defensor.fled?.includes(0)) expect(frag.escaped ?? 0).toBeGreaterThanOrEqual(0);
   });
 
+  it("la reserva espera atracada: no dispara, no recibe daño y el informe la marca como sin combatir", () => {
+    const input = siege(4);
+    input.attacker.fleets[0]!.groups[0]!.count = 2;
+    input.defender.fleets[0]!.groups[0]!.count = 20;
+    input.defender.fleets.splice(1, 0, {
+      name: "Reserva", commander: { level: 0, stars: 0 }, doctrine: "defensa", layer: 1,
+      groups: [{ classId: "interceptor", count: 200, pilots: { level: 0, stars: 0 } }],
+    });
+    const r = resolveBattle(input);
+    expect(r.winner).toBe("defensor");
+    // La flota defensora (20 fragatas) basta: los 200 interceptores nunca entran.
+    expect(r.defensor.idle?.interceptor).toBe(200);
+    expect(r.defensor.byClass.interceptor!.survived).toBe(200);
+    expect(r.defensor.idle?.fragata).toBeUndefined();
+  });
+
+  it("la reserva no da iniciativa, moral, reparaciones, escudo ni defensa de punto a la flota defensora", () => {
+    const base = siege(7);
+    base.attacker.fleets[0]!.groups[0]!.count = 14;
+    base.defender.fleets[0]!.fuel = 10_000;
+    const withRes = structuredClone(base);
+    withRes.defender.fleets.splice(1, 0, {
+      name: "Reserva", commander: { level: 0, stars: 0 }, doctrine: "defensa", layer: 1, fuel: 10_000,
+      groups: [
+        { classId: "crucero", count: 40, pilots: { level: 0, stars: 0 } },
+        { classId: "nodriza_reparacion", count: 2, pilots: { level: 0, stars: 0 } },
+        { classId: "proyector_escudos", count: 3, pilots: { level: 0, stars: 0 } },
+        { classId: "enjambre", count: 0, pilots: { level: 0, stars: 0 } },
+      ].filter((x) => x.count > 0),
+    });
+    const a = resolveBattle(base);
+    const b = resolveBattle(withRes);
+    // Mientras pelea la flota defensora, las rondas son idénticas con o sin reserva detrás.
+    const guardRounds = b.rounds.filter((x) => x.phase === "Flota defensora" || x.phase?.startsWith("Aproximación")).length;
+    for (let i = 1; i <= guardRounds; i++) expect(b.rounds[i]!.fire).toEqual(a.rounds[i]!.fire);
+  });
+
+  it("si la flota defensora huye, la reserva entra con la moral entera", () => {
+    const input = siege(2);
+    input.attacker.fleets[0]!.groups[0]!.count = 20;
+    input.defender.fleets[0]!.fuel = 10_000;
+    input.defender.fleets.splice(1, 0, {
+      name: "Reserva", commander: { level: 0, stars: 0 }, doctrine: "defensa", layer: 1, fuel: 10_000,
+      groups: [{ classId: "crucero", count: 30, pilots: { level: 0, stars: 0 } }],
+    });
+    const r = resolveBattle(input);
+    expect(r.rounds.some((x) => x.phase === "Reserva")).toBe(true);
+    expect(r.defensor.idle?.crucero).toBeUndefined();
+  });
+
   it("sin helio-3 la flota no puede huir: se queda a pelear", () => {
     const input = siege(2);
     input.attacker.fleets[0]!.groups[0]!.count = 20;
@@ -111,6 +161,23 @@ describe("flota defensora y flota atracada", () => {
     expect(r.siege!.docked!.order).toBe("huir");
     expect(p.ships.carguero_ligero).toBe(3);
     expect(p.resources.helio3).toBeLessThan(he + 1);
+  });
+
+  it("con orden Reserva solo pelea la flota defensora elegida si basta (caso del informe de AD)", () => {
+    const g = raidGame();
+    const p = g.planets[0]!;
+    p.ships = { fragata: 30, interceptor: 250, crucero: 10 };
+    p.resources.helio3 = 50_000;
+    p.goods = { ...p.goods, helix: 1e6 };
+    setGuard(g, "p1", { mode: "seleccion", ships: { fragata: 30 }, others: "reserva" });
+    nextRaid(g);
+    advance(g, g.raids[0]!.arriveAt + 1);
+    const r = g.reports.find((x) => x.kind === "defensa")!;
+    expect(r.siege!.guard!.ships).toBe(30);
+    if (r.battle!.winner === "defensor" && !r.battle!.rounds.some((x) => x.phase === "Reserva")) {
+      expect(r.battle!.defensor.idle?.interceptor).toBe(250);
+      expect(r.battle!.defensor.idle?.crucero).toBe(10);
+    }
   });
 
   it("si cae todo, las naves que se quedaron atracadas sufren en los astilleros", () => {

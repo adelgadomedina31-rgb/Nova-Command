@@ -890,6 +890,9 @@ button.did { animation: didPulse 0.85s ease-out; }
 .bv-row.row-vanguardia .bv-rowname { color: #ff8a6a; }
 .bv-row.row-orbit .bv-rowname { color: var(--good); }
 .bv-row.row-ground .bv-rowname { color: var(--fe); }
+.bv-row.row-reserve { border-top: 1px dashed var(--line); padding-top: 6px; margin-top: 4px; }
+.bv-row.row-reserve .bv-rowname { color: var(--muted, #8a96b0); }
+.bv-unit.idle { opacity: 0.45; filter: grayscale(0.7); border-style: dashed; }
 .bv-units { display: flex; flex-wrap: wrap; gap: 4px; }
 .bv-unit { position: relative; display: flex; flex-direction: column; align-items: center; padding: 3px 4px 2px; border-radius: 8px; background: #121b30; border: 1px solid var(--line); min-width: 42px; transition: opacity 0.4s, filter 0.4s; }
 .bv-unit.gone { border-color: #1b2740; }

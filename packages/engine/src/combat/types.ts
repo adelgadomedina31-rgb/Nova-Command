@@ -181,6 +181,8 @@ export interface SideResult {
   /** Fila de cada clase en la batalla (formación). */
   rows?: Record<string, "vanguardia" | "linea" | "retaguardia">;
   /** Con varias flotas en el bando: bajas y dañadas de cada una (en el orden de la entrada). */
+  /** Unidades que no llegaron a entrar en combate (la reserva que esperó atracada), por clase. */
+  idle?: Record<string, number>;
   perFleet?: { byClass: Record<string, ClassLosses>; damaged: { classId: string; hullFraction: number }[] }[];
 }
 

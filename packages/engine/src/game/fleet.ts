@@ -1753,9 +1753,11 @@ export function awardXp(
   state: GameState, p: Planet, side: BattleResult["atacante"], enemy: BattleResult["atacante"], outcome: "victoria" | "empate" | "derrota", t: number,
   officerId?: number | null | (number | null | undefined)[],
 ) {
-  const xp = battleXp(side.startPoints, enemy.startPoints, outcome);
+  // La reserva que esperó atracada sin combatir no cuenta ni gana experiencia.
+  const idlePts = (x: BattleResult["atacante"]) => Object.entries(x.idle ?? {}).reduce((a, [id, n]) => a + (SHIP_CLASSES[id]?.combatant ? SHIP_CLASSES[id]!.sizePoints * n : 0), 0);
+  const xp = battleXp(side.startPoints - idlePts(side), enemy.startPoints - idlePts(enemy), outcome);
   if (xp <= 0) return;
-  for (const [id, c] of Object.entries(side.byClass)) if (c.survived + c.disabled > 0) giveCrewXp(state, p, id, xp, t);
+  for (const [id, c] of Object.entries(side.byClass)) if (c.survived + c.disabled > (side.idle?.[id] ?? 0)) giveCrewXp(state, p, id, xp, t);
   for (const oid of Array.isArray(officerId) ? officerId : [officerId]) {
     const o = oid != null ? state.officers.find((x) => x.id === oid) : undefined;
     if (!o) continue;
