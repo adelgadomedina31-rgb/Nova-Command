@@ -6,7 +6,7 @@
  */
 import type { ReactNode } from "react";
 import {
-  BatteryCharging, Cpu, Factory, Flame, FlaskConical, Layers, Magnet, Fuel, Handshake, Landmark, Pickaxe, ShieldHalf, Warehouse, Zap, type LucideIcon,
+  BatteryCharging, Boxes, Cpu, Lock, Factory, Flame, FlaskConical, Layers, Magnet, Fuel, Handshake, Landmark, Pickaxe, ShieldHalf, Warehouse, Zap, type LucideIcon,
 } from "lucide-react";
 import { BUILDINGS, SHIP_CLASSES, hullClassOf, type BuildingId } from "@nova/engine";
 import { buildingArt, unitArt } from "./res";
@@ -17,6 +17,7 @@ const KIND_ICON: Record<string, LucideIcon> = {
 const ID_ICON: Partial<Record<string, LucideIcon>> = {
   fundicion: Flame, laminadora: Layers, planta_electromagnetica: Magnet, fabrica_componentes: Cpu,
   planta_helix: Fuel, deposito_helix: Fuel, planta_baterias: BatteryCharging, banco_baterias: BatteryCharging, puerto_comercial: Landmark,
+  almacen_menas: Boxes, almacen_intermedios: Boxes, almacen_refinados: Boxes, boveda: Lock, cargador_celdas: BatteryCharging,
 };
 const KIND_TINT: Record<string, string> = {
   mina: "#ff9a3c", energia: "#ffd36b", almacen: "#8fa6c9", industria: "#ff9a3c", ciencia: "#35d0e6", defensa: "#ff6b6b", diplomacia: "#4fd18b",

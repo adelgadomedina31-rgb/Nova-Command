@@ -397,7 +397,39 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 21, planets };
   },
+  // v21 → v22 (almacenes por categoría y Bóveda): el Almacén de bienes se
+  // divide en los almacenes de menas, intermedios y refinados, que heredan su
+  // nivel (decisión 10) y comparten su casilla; el combustible sigue en el
+  // Almacén de hélix, con su nivel. Las obras en cola del Almacén de bienes
+  // pasan al de refinados y su daño de bombardeo, a los tres. Los bienes
+  // guardados se conservan aunque superen el tope nuevo. Sin Bóveda todavía.
+  // Las celdas de energía pasan a cargarse en el Cargador de celdas (con
+  // energía de la red, no con baterías): lo recibe al nivel del Arsenal.
+  21: (raw) => {
+    const planets = ((raw.planets as Raw[]) ?? []).map((p) => {
+      const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+      const lvl = b.almacen_bienes ?? 0;
+      delete b.almacen_bienes;
+      for (const id of GOODS_STORE_IDS) b[id] = Math.max(b[id] ?? 0, lvl);
+      // Las celdas ya no se cargan con baterías: quien tenía Arsenal recibe el Cargador de celdas a su nivel.
+      b.cargador_celdas = Math.max(b.cargador_celdas ?? 0, b.fabrica_municion ?? 0);
+      const queue = ((p.queue as Raw[]) ?? []).map((q) => (q.building === "almacen_bienes" ? { ...q, building: "almacen_refinados" } : q));
+      const out: Raw = { ...p, buildings: b, queue };
+      const dmg = p.buildingDamage as Record<string, number> | undefined;
+      if (dmg && dmg.almacen_bienes !== undefined) {
+        const d = { ...dmg };
+        for (const id of GOODS_STORE_IDS) d[id] = Math.max(d[id] ?? 0, dmg.almacen_bienes);
+        delete d.almacen_bienes;
+        out.buildingDamage = d;
+      }
+      return out;
+    });
+    return { ...raw, schemaVersion: 22, planets };
+  },
 };
+
+/** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */
+const GOODS_STORE_IDS = ["almacen_menas", "almacen_intermedios", "almacen_refinados"];
 
 /** Líneas de la cadena que sustituyen a cada receta antigua de la Refinería (migración v20 → v21). */
 export const REFINERY_TO_LINES: Record<string, Record<string, number>> = {

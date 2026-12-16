@@ -1499,6 +1499,7 @@ function SiegeSummary({ report: r }: { report: BattleReport }) {
         </div>
       )}
       {s.bunkered && <div className="small">A salvo en los búnkeres: <Amts res={s.bunkered} /></div>}
+      {s.vaulted && Object.values(s.vaulted).some((n) => (n ?? 0) >= 1) && <div className="small">A salvo en la Bóveda: <ItemsLine items={s.vaulted} /></div>}
       {s.destroyed && <div className="small">Destruido en el bombardeo: <Amts res={s.destroyed} /></div>}
       {s.buildingsHit && Object.keys(s.buildingsHit).length > 0 && (
         <div className="small">

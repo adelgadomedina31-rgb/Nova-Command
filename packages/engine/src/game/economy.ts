@@ -15,9 +15,10 @@ import { getPlanet, pushLog, type GameSpeed, type GameState, type Planet } from 
 import { fleetNextEvent, processFleetEventsAt } from "./fleet";
 import { allocate, allocateAll, blockingNeed, nextPrio, reprioritize } from "./orders";
 import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "./colonies";
-import { refillDepot } from "./army";
+import { depotCapacity, depotOf, refillDepot } from "./army";
+import { CELL_CHARGER, SUPPLY_DEPOT } from "../data/ammo";
 import { MOON_SIZE_NAMES } from "../data/universe";
-import { BATTERY, GOODS_STORE, HELIX, STORED_GOODS, rareYieldOf, type GoodId, type Goods } from "../data/goods";
+import { BATTERY, GOODS_STORE, HELIX, STORE_BUILDING, STORE_CAT_GOODS, rareYieldOf, storeCatOf, type GoodId, type Goods, type StoreCat } from "../data/goods";
 import { addStock, applyIndustry, creditRates, goodsShort, industryFlows, industryNextEvent, plantEnergyShare, refundGoods, upkeepPenalty, type IndustryFlows } from "./industry";
 import { PLANTS, type PlantId } from "../data/chains";
 import { researchGoodsCost } from "../data/materials";
@@ -101,12 +102,31 @@ export function usedFields(p: Planet): number {
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) if (lvl > 0) placed.add(id);
   for (const q of p.queue) placed.add(q.building);
   let used = 0;
-  for (const id of placed) used += BUILDINGS[id]?.fields ?? 1;
+  const groups = new Set<number>();
+  for (const id of placed) {
+    // Los edificios de un mismo complejo comparten casilla.
+    const gi = PLOT_GROUPS.findIndex((g) => g.includes(id));
+    if (gi >= 0) {
+      if (groups.has(gi)) continue;
+      groups.add(gi);
+    }
+    used += BUILDINGS[id]?.fields ?? 1;
+  }
   return used;
 }
 
+/** Fase 4: los almacenes de menas, intermedios y refinados son naves de un mismo complejo y ocupan una sola casilla. */
+export const GOODS_STORES: readonly BuildingId[] = ["almacen_menas", "almacen_intermedios", "almacen_refinados"];
+/** Complejos que ocupan una sola casilla: los almacenes de bienes, y el Arsenal con su Cargador de celdas. */
+export const PLOT_GROUPS: readonly (readonly BuildingId[])[] = [GOODS_STORES, ["fabrica_municion", "cargador_celdas"]];
+
+const placedOne = (p: Planet, id: BuildingId) => (p.buildings[id] ?? 0) > 0 || p.queue.some((q) => q.building === id);
+
 /** ¿Ya ocupa casilla ese edificio (construido o en cola)? Entonces mejorarlo no pide sitio. */
-export const hasPlot = (p: Planet, id: BuildingId) => (p.buildings[id] ?? 0) > 0 || p.queue.some((q) => q.building === id);
+export const hasPlot = (p: Planet, id: BuildingId) => {
+  const g = PLOT_GROUPS.find((x) => x.includes(id));
+  return g ? g.some((b) => placedOne(p, b)) : placedOne(p, id);
+};
 
 /** Lo que funciona de un edificio según el daño del bombardeo (1 = intacto). */
 export const intact = (p: Planet, id: BuildingId) => 1 - Math.min(1, Math.max(0, p.buildingDamage?.[id] ?? 0));
@@ -157,6 +177,8 @@ export interface EnergyBalance {
   ratio: number;
   /** Déficit que cubren las baterías mientras tengan carga (por hora de juego). */
   fromBattery?: number;
+  /** Energía que se lleva la carga de celdas de munición (solo de la que sobra). */
+  cells?: number;
 }
 
 /** Baterías: la red de un planeta guarda unas pocas; el Banco de baterías, muchas más. */
@@ -193,11 +215,62 @@ export function batteryPlantMax(p: Planet, speed: number): number {
 /**
  * Baterías que carga la planta por hora de reloj real: lo que permite su nivel
  * y su ritmo, y solo con la energía que sobra. Con el banco lleno, nada.
+ * (Las celdas de munición ya no compiten por esta energía: las carga el
+ * Cargador de celdas con su propio consumo.)
  */
 export function batteryChargeRate(p: Planet, energy: EnergyBalance, speed: number): number {
   if (energy.fromBattery || batteriesOf(p) >= batteryCapacity(p)) return 0;
   const surplus = Math.max(0, energy.produced - energy.consumed);
   return Math.min(batteryPlantMax(p, speed), (surplus * speed) / BATTERY.energy);
+}
+
+/** Ritmo del Cargador de celdas (0..1). */
+export const cellShare = (p: Planet) => Math.max(0, Math.min(100, p.cellPct ?? 100)) / 100;
+
+/**
+ * Celdas por hora de reloj real que se cargan a pleno, sin mirar la energía:
+ * la armería de un planeta carga unas pocas por su cuenta (como antes) y el
+ * Cargador de celdas, muchas más, a su ritmo.
+ */
+export function cellChargerMax(p: Planet, speed: number): number {
+  const lvl = p.buildings.cargador_celdas ?? 0;
+  const armory = (p.kind ?? "planeta") === "planeta" ? SUPPLY_DEPOT.celda.refillArmory : 0;
+  const charger = lvl > 0 ? CELL_CHARGER.rate * curve(lvl) * intact(p, "cargador_celdas") : 0;
+  return (armory + charger) * cellShare(p) * speed;
+}
+
+/** ¿Se están cargando celdas? (reposición activa, depósito sin llenar, con silicio y algo que cargue). */
+export function cellCharging(p: Planet): boolean {
+  if (p.ammoAuto === false || p.resources.silicio <= 1e-9) return false;
+  if (cellChargerMax(p, 1) <= 0) return false;
+  return depotOf(p).celda < depotCapacity(p, "celda") - 1e-9;
+}
+
+/** Energía (por hora de juego) que gasta la carga de celdas ahora: 2 por celda, solo mientras carga. */
+export const cellEnergyUse = (p: Planet) => (cellCharging(p) ? cellChargerMax(p, 1) * SUPPLY_DEPOT.celda.energy : 0);
+
+/**
+ * Celdas de energía que se cargan por hora de reloj real: lo que da su parte
+ * de la energía que sobra (ver energyBalance), sin tocar las baterías.
+ */
+export function cellChargeRate(p: Planet, energy: EnergyBalance, speed: number): number {
+  if (!cellCharging(p)) return 0;
+  return ((energy.cells ?? 0) * speed) / SUPPLY_DEPOT.celda.energy;
+}
+
+/** Cambia el ritmo del Cargador de celdas (0 a 100 %). */
+export function setCellPct(state: GameState, planetId: string, pct: number, nowMs: number): boolean {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  p.cellPct = Math.max(0, Math.min(100, Math.round(pct)));
+  return true;
+}
+
+/** Cuándo se llena el depósito de celdas con la carga actual (cambia el reparto de la energía), Infinity si no. */
+export function cellFullAt(p: Planet, energy: EnergyBalance, t: number, speed: number): number {
+  const rate = cellChargeRate(p, energy, speed);
+  if (rate <= 0) return Infinity;
+  return t + Math.ceil(((depotCapacity(p, "celda") - depotOf(p).celda) / rate) * HOUR) + 1;
 }
 
 /** Baterías que se gastan por hora de reloj real cubriendo un déficit de energía. */
@@ -238,12 +311,34 @@ export function batteryEmptyAt(p: Planet, energy: EnergyBalance, t: number, spee
 /** Hélix que cabe en un asentamiento (Almacén de hélix). */
 export const helixCapacity = (p: Planet) => storageCapacity(p.buildings.deposito_helix ?? 0);
 
-/** Tope de cada raro o refinado en un asentamiento (Almacén de bienes). Infinity para los que no tienen tope aquí. */
+/** Tope de una categoría de bienes en un asentamiento (Fase 4: para toda la categoría, no por bien). */
+export function storeCapacity(p: Planet, cat: StoreCat): number {
+  if (cat === "combustible") return helixCapacity(p);
+  const lvl = p.buildings[STORE_BUILDING[cat]] ?? 0;
+  const s = GOODS_STORE[cat];
+  return lvl <= 0 ? s.base : Math.max(s.base, Math.floor(storageCapacity(lvl) * s.share));
+}
+
+/** Lo que hay guardado de una categoría (con `stock` se puede contar sobre otra cosa, como en la industria). */
+export function storeUsed(p: Planet, cat: StoreCat, stock: (g: GoodId) => number = (g) => p.goods?.[g] ?? 0): number {
+  let n = 0;
+  for (const g of STORE_CAT_GOODS[cat]) n += stock(g);
+  return n;
+}
+
+/** Sitio libre en la categoría de un bien (Infinity para baterías y munición, que tienen su propio sitio). */
+export function storeRoom(p: Planet, g: GoodId): number {
+  const cat = storeCatOf(g);
+  return cat ? Math.max(0, storeCapacity(p, cat) - storeUsed(p, cat)) : Infinity;
+}
+
+/** ¿Está llena la categoría de almacén de ese bien? */
+export const storeFull = (p: Planet, g: GoodId) => storeRoom(p, g) <= 1e-6;
+
+/** Tope de la categoría en la que se guarda un bien. Infinity para los que no tienen tope aquí. */
 export function goodsCapacity(p: Planet, g: GoodId): number {
-  if (g === "helix") return helixCapacity(p);
-  if (!STORED_GOODS.includes(g)) return Infinity;
-  const lvl = p.buildings.almacen_bienes ?? 0;
-  return lvl <= 0 ? GOODS_STORE.base : Math.max(GOODS_STORE.base, Math.floor(storageCapacity(lvl) * GOODS_STORE.share));
+  const cat = storeCatOf(g);
+  return cat ? storeCapacity(p, cat) : Infinity;
 }
 
 /** Helio-3 por unidad de hélix en la Planta (Catálisis de hélix lo baja). */
@@ -280,8 +375,12 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
   // Satélites solares: energía por unidad, sin tope.
   for (const [id, n] of Object.entries(p.ships ?? {})) produced += (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
-  if (consumed > produced && batteriesOf(p) >= BATTERY.emptyBelow) return { produced, consumed, ratio: 1, fromBattery: consumed - produced };
-  return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed) };
+  // La carga de celdas de munición gasta energía de la red mientras carga, pero
+  // solo de la que sobra: nunca deja el planeta en déficit ni gasta baterías.
+  const cells = Math.min(cellEnergyUse(p), Math.max(0, produced - consumed));
+  consumed += cells;
+  if (consumed > produced && batteriesOf(p) >= BATTERY.emptyBelow) return { produced, consumed, ratio: 1, fromBattery: consumed - produced, cells };
+  return { produced, consumed, ratio: consumed <= 0 ? 1 : Math.min(1, produced / consumed), cells };
 }
 
 /** De dónde sale y a dónde va la energía de un asentamiento (para la vista de Energía). */
@@ -305,6 +404,8 @@ export function energyBreakdown(p: Planet, research?: Record<TechId, number>): {
     const out = (SHIP_CLASSES[id]?.energyOut ?? 0) * n * bonus;
     if (out > 0) sources.push({ id, value: out });
   }
+  const cells = energyBalance(p, research).cells ?? 0;
+  if (cells > 0) consumers.push({ id: "cargador_celdas", value: cells });
   sources.sort((a, b) => b.value - a.value);
   consumers.sort((a, b) => b.value - a.value);
   return { sources, consumers };
@@ -573,6 +674,9 @@ export function advance(state: GameState, nowMs: number): GameState {
     state.planets.forEach((p, i) => {
       const e = batteryEmptyAt(p, rates[i]!.energy, t, state.speed);
       if (e < next) next = Math.max(t + 1, e);
+      // Un depósito de celdas que se llena apaga el Cargador de celdas (deja de gastar energía).
+      const cf = cellFullAt(p, rates[i]!.energy, t, state.speed);
+      if (cf < next) next = Math.max(t + 1, cf);
       // Un tanque de helio-3 que se vacía (la planta tirando de lo guardado) cambia la producción.
       for (const r of RESOURCES) {
         const v = rates[i]!.perHour[r];
@@ -593,7 +697,7 @@ export function advance(state: GameState, nowMs: number): GameState {
       integrate(p, rates[i]!, next - t);
       if (rates[i]!.industry) applyIndustry(p, rates[i]!.industry!, (next - t) / HOUR);
       stepBattery(p, rates[i]!.energy, (next - t) / HOUR, state.speed);
-      refillDepot(p, (next - t) / HOUR, state.speed);
+      refillDepot(p, (next - t) / HOUR, state.speed, cellChargeRate(p, rates[i]!.energy, state.speed));
       if (depletion[i]! <= next) p.deposit = 0;
       if (before != null && before > 0 && p.deposit === 0) pushLog(state, { at: next, type: "yacimiento_agotado", planetId: p.id });
     });

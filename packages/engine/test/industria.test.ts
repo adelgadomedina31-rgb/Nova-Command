@@ -14,7 +14,7 @@ function factory(): GameState {
   g.nests = [];
   const p = g.planets[0]!;
   Object.assign(p.buildings, {
-    central_termica: 30, almacen_bienes: 8, almacen_ferrita: 10, almacen_silicio: 10, tanque_helio3: 8, deposito_helix: 6,
+    central_termica: 30, almacen_menas: 8, almacen_intermedios: 8, almacen_refinados: 8, almacen_ferrita: 10, almacen_silicio: 10, tanque_helio3: 8, deposito_helix: 6,
     fundicion: 5, laminadora: 5, planta_electromagnetica: 5, fabrica_componentes: 5,
   });
   Object.assign(g.research, { refinado: 3, electronica: 4, materiales_compuestos: 2 });
@@ -110,13 +110,13 @@ describe("Fase 3: bienes y plantas nuevas", () => {
   it("con el almacén lleno, la planta baja al ritmo al que se gasta", () => {
     const g = factory();
     const p = g.planets[0]!;
-    p.buildings.almacen_bienes = 0;
+    p.buildings.almacen_intermedios = 0;
     setLinePct(g, "p1", "f_aleacion_bruta", 100, T0);
-    advance(g, T0 + 20 * HOUR);
+    advance(g, T0 + 40 * HOUR);
     expect(p.goods.aleacion_bruta!).toBeCloseTo(goodsCapacity(p, "aleacion_bruta"), 3);
     expect(productionRates(p, ctxOf(g)).industry!.lines.f_aleacion_bruta ?? 0).toBeCloseTo(0, 9);
     // Encendemos la Laminadora: la Fundición vuelve a producir lo que se gasta.
-    setLinePct(g, "p1", "l_aleaciones", 100, T0 + 20 * HOUR);
+    setLinePct(g, "p1", "l_aleaciones", 100, T0 + 40 * HOUR);
     const f = productionRates(p, ctxOf(g)).industry!;
     expect(f.lines.f_aleacion_bruta!).toBeGreaterThan(0);
     expect(f.net.aleacion_bruta ?? 0).toBeLessThanOrEqual(1e-9);
@@ -177,7 +177,8 @@ describe("Fase 3: bienes y plantas nuevas", () => {
   });
 
   it("el Arsenal pide bienes intermedios para la munición especial; la básica sigue sin bienes", () => {
-    expect(unitGoods("lote_perforante")).toEqual({ lingote_titanio: 4 });
+    // Desde la Fase 4, la especial transforma un lote de munición básica de su línea.
+    expect(unitGoods("lote_perforante")).toEqual({ lingote_titanio: 4, municion: AMMO_LOT });
     expect(unitGoods("lote_guiada").circuito_basico).toBeGreaterThan(0);
     expect(BUILDINGS.fabrica_municion.name).toBe("Arsenal");
     const g = factory();
@@ -288,8 +289,8 @@ describe("Fase 3: el reloj da lo mismo de golpe que a pasos con la cadena en mar
 });
 
 describe("Fase 3: guardado v21", () => {
-  it("la versión del guardado es la 21", () => {
-    expect(SCHEMA_VERSION).toBe(21);
+  it("la versión del guardado es la 21 o posterior", () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(21);
   });
 
   it("migra una partida v20 con la refinería haciendo aleaciones: las plantas heredan el nivel y nada deja de producirse", () => {
@@ -306,7 +307,7 @@ describe("Fase 3: guardado v21", () => {
     delete raw.planets[0]!.industry;
     raw.schemaVersion = 20;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(21);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     const q = m.planets[0]!;
     expect(q.refinery).toBeNull();
     expect(q.buildings.refineria).toBe(6);

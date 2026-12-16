@@ -169,7 +169,7 @@ export const LORE: Record<string, string> = {
   represa_hidro:
     "Solo en planetas con agua líquida. Mucha energía estable a cambio de una obra cara.",
   banco_baterias:
-    "Una central blindada donde se apilan las baterías. Cada nivel sube el tope. Sostiene el planeta si caen los satélites o se dañan las centrales, y de ella sale la energía de las celdas de láser y plasma.",
+    "Una central blindada donde se apilan las baterías. Cada nivel sube el tope. Sostiene el planeta si caen los satélites o se dañan las centrales. (Las celdas de munición las carga el Cargador de celdas, no las baterías.)",
   planta_baterias:
     "Una cadena de montaje que convierte la energía sobrante en baterías: 25 de energía y 4 de silicio cada una. Tú decides a qué ritmo trabaja; sin energía sobrante, se para.",
   deposito_helix:
@@ -198,6 +198,11 @@ export const LORE: Record<string, string> = {
   bunker_ferrita: "Cámaras enterradas: la ferrita que cabe aquí no se la llevan los saqueadores.",
   bunker_silicio: "Silicio a salvo de saqueos y bombardeos para reconstruir tras una derrota.",
   bunker_helio3: "Un depósito criogénico enterrado: el helio-3 guardado sobrevive a cualquier saqueo.",
+  almacen_menas: "Silos de mena sin refinar: cobre, titanita, neodimio y los raros. Comparten casilla con los otros almacenes de bienes del complejo.",
+  almacen_intermedios: "Naves de paso de la cadena: lingotes, aleación bruta, polvo de neodimio, circuitos y celdas brutas esperan aquí a la etapa siguiente.",
+  almacen_refinados: "Naves climatizadas para lo que ya está acabado: aleaciones, placas, componentes e imanes listos para los astilleros.",
+  cargador_celdas: "Bancos de condensadores junto al Arsenal que cargan las celdas de los láseres, el plasma y las armas iónicas con la energía que le sobra a la red, sin tocar las baterías.",
+  boveda: "Una cámara excavada bajo la corteza, con puertas de blindaje pesado. Lo que guardas en ella no lo encuentra ningún saqueador, y su armería aparta munición que solo usan las defensas.",
 
   // ───────────── Investigaciones ─────────────
   ingenieria_energetica: "Mejores turbinas, conductores y reactores: todas las centrales rinden más.",

@@ -154,17 +154,73 @@ export const RECIPE_IDS = Object.keys(RECIPES) as RecipeId[];
 export const HELIX = { factor: 16, ratio: 1.25, minRatio: 1, catalysisRatio: 0.05, catalysisRate: 0.1 };
 
 /**
- * Almacén de bienes: raros y refinados (aleaciones, componentes) tienen tope por
- * tipo. Sin almacén caben `base`; cada nivel suma como los almacenes de recursos
- * (una quinta parte). Con el tope lleno, el extractor de raros y las plantas
- * de la industria se frenan para ese bien. Lo que llega en una flota se guarda aunque se pase.
+ * Fase 4 · Almacenes por categoría. Los bienes se guardan en cuatro
+ * almacenes, cada uno con un tope para TODA su categoría (no por bien):
+ * menas (cobre, titanita, neodimio, iridio, xenón, cristal de plasma),
+ * intermedios (lingotes, aleación bruta, polvo de neodimio, circuitos, celdas
+ * brutas), refinados (aleaciones, componentes, placas, imanes) y combustible
+ * (hélix, en el Almacén de hélix). Con la categoría al 100 %, el extractor de
+ * raros y las plantas de la industria se frenan para todo lo de esa
+ * categoría. Lo que llega en una flota o se compra se guarda aunque se pase.
+ * Las baterías siguen en el Banco de baterías y la munición en su depósito.
  */
-export const STORED_GOODS: readonly GoodId[] = [
-  "iridio", "xenon", "cristal_plasma", "cobre", "titanita", "neodimio",
-  "lingote_cobre", "lingote_titanio", "polvo_neodimio", "aleacion_bruta", "circuito_basico", "celda_bruta",
-  "aleaciones", "componentes", "placas_titanio", "imanes",
-];
-export const GOODS_STORE = { base: 2000, share: 0.2 };
+export type StoreCat = "menas" | "intermedios" | "refinados" | "combustible";
+export const STORE_CATS: readonly StoreCat[] = ["menas", "intermedios", "refinados", "combustible"];
+export const STORE_CAT_NAMES: Record<StoreCat, string> = { menas: "Menas", intermedios: "Intermedios", refinados: "Refinados", combustible: "Combustible" };
+export const STORE_CAT_GOODS: Record<StoreCat, readonly GoodId[]> = {
+  menas: RARE_GOODS,
+  intermedios: INTERMEDIATE_GOODS,
+  refinados: ["aleaciones", "componentes", "placas_titanio", "imanes"],
+  combustible: ["helix"],
+};
+/** Edificio que amplía cada categoría (el de combustible es el Almacén de hélix de siempre). */
+export const STORE_BUILDING: Record<StoreCat, "almacen_menas" | "almacen_intermedios" | "almacen_refinados" | "deposito_helix"> = {
+  menas: "almacen_menas", intermedios: "almacen_intermedios", refinados: "almacen_refinados", combustible: "deposito_helix",
+};
+/** Categoría de almacén de un bien (undefined: baterías y munición, que tienen su propio sitio). */
+export function storeCatOf(g: GoodId): StoreCat | undefined {
+  for (const c of STORE_CATS) if (STORE_CAT_GOODS[c].includes(g)) return c;
+  return undefined;
+}
+/** Bienes con tope de almacén por categoría (todo menos baterías y munición). */
+export const STORED_GOODS: readonly GoodId[] = STORE_CATS.flatMap((c) => STORE_CAT_GOODS[c]);
+/**
+ * Tope de cada categoría de bienes: sin almacén caben `base`; con almacén,
+ * `share` de lo que cabe en un almacén de recursos del mismo nivel (nunca
+ * menos que `base`). El combustible usa la curva entera de los almacenes de
+ * recursos, como siempre.
+ */
+export const GOODS_STORE: Record<Exclude<StoreCat, "combustible">, { base: number; share: number }> = {
+  menas: { base: 6000, share: 0.6 },
+  intermedios: { base: 5000, share: 0.5 },
+  refinados: { base: 6000, share: 0.6 },
+};
+
+/**
+ * Fase 4 · Bóveda subterránea: guarda bienes a salvo de saqueos (y, en la
+ * Fase 9, del bloqueo). Cabe `factor · N · 1,1^N` en total, repartido por
+ * categoría según los porcentajes que elijas (por defecto 30 % refinados,
+ * 25 % intermedios, 25 % menas, 20 % energía: hélix y baterías). Además, la
+ * reserva de munición defensiva aparta un % del depósito de munición básica
+ * para las defensas: ni las flotas, ni el mercado, ni los transportes pueden
+ * tocarlo.
+ */
+export type VaultCat = "menas" | "intermedios" | "refinados" | "energia";
+export const VAULT_CATS: readonly VaultCat[] = ["refinados", "intermedios", "menas", "energia"];
+export const VAULT_CAT_NAMES: Record<VaultCat, string> = { menas: "Menas", intermedios: "Intermedios", refinados: "Refinados", energia: "Energía (hélix y baterías)" };
+export const VAULT_CAT_GOODS: Record<VaultCat, readonly GoodId[]> = {
+  menas: RARE_GOODS,
+  intermedios: INTERMEDIATE_GOODS,
+  refinados: ["aleaciones", "componentes", "placas_titanio", "imanes"],
+  energia: ["helix", "bateria"],
+};
+export const VAULT = {
+  factor: 3000,
+  defaultShares: { refinados: 30, intermedios: 25, menas: 25, energia: 20 } as Record<VaultCat, number>,
+  /** Reserva de munición defensiva por defecto y máxima (% del depósito de cada línea). */
+  ammoReserve: 20,
+  ammoReserveMax: 50,
+};
 
 /**
  * Baterías. Cada una guarda `energy` de energía (unidades por hora de juego) y

@@ -74,32 +74,32 @@ describe("más formas de conseguir hélix", () => {
   });
 });
 
-describe("almacén de bienes", () => {
-  it("raros y refinados tienen tope; la refinería se para al llenarlo", () => {
+describe("almacén de refinados", () => {
+  it("los refinados tienen tope de categoría; la Laminadora se para al llenarlo", () => {
     const g = game();
     g.research.refinado = 1;
     const p = g.planets[0]!;
-    expect(goodsCapacity(p, "aleaciones")).toBe(GOODS_STORE.base);
-    p.buildings.almacen_bienes = 6;
-    expect(goodsCapacity(p, "aleaciones")).toBe(Math.floor(storageCapacity(6) * GOODS_STORE.share));
+    expect(goodsCapacity(p, "aleaciones")).toBe(GOODS_STORE.refinados.base);
+    p.buildings.almacen_refinados = 6;
+    expect(goodsCapacity(p, "aleaciones")).toBe(Math.floor(storageCapacity(6) * GOODS_STORE.refinados.share));
     expect(goodsCapacity(p, "bateria")).toBe(Infinity);
-    p.buildings.almacen_bienes = 0;
+    p.buildings.almacen_refinados = 0;
     p.buildings.fundicion = 12;
     p.buildings.laminadora = 12;
     p.resources = { ferrita: 1e6, silicio: 1e6, helio3: 1e6 };
     expect(setLinePct(g, p.id, "f_aleacion_bruta", 100, T0).ok).toBe(true);
     expect(setLinePct(g, p.id, "l_aleaciones", 100, T0).ok).toBe(true);
     advance(g, T0 + 100 * HOUR);
-    expect(p.goods.aleaciones).toBeLessThanOrEqual(GOODS_STORE.base + 1e-6);
-    expect(p.goods.aleaciones).toBeGreaterThan(GOODS_STORE.base - 1);
+    expect(p.goods.aleaciones).toBeLessThanOrEqual(GOODS_STORE.refinados.base + 1e-6);
+    expect(p.goods.aleaciones).toBeGreaterThan(GOODS_STORE.refinados.base - 1);
   });
 
   it("una partida guardada sin el edificio nuevo lo recibe a nivel 0", () => {
     const g = game();
     const raw = JSON.parse(serialize(g));
-    delete raw.planets[0].buildings.almacen_bienes;
+    delete raw.planets[0].buildings.almacen_menas;
     const back = deserialize(JSON.stringify(raw));
-    expect(back.planets[0]!.buildings.almacen_bienes).toBe(0);
+    expect(back.planets[0]!.buildings.almacen_menas).toBe(0);
     delete raw.research.catalisis_helix;
     expect(deserialize(JSON.stringify(raw)).research.catalisis_helix).toBe(0);
   });

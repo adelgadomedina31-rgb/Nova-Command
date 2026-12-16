@@ -5,7 +5,7 @@ import type { FacilityId } from "../data/production";
 import type { BattleResult } from "../combat/types";
 import type { Doctrine, OrbitalPosture } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
-import type { Goods, ItemId, RecipeId } from "../data/goods";
+import type { Goods, ItemId, RecipeId, VaultCat } from "../data/goods";
 import type { LineId } from "../data/chains";
 import { createRng } from "../rng";
 import { emptySupplies, type Supplies } from "../data/weapons";
@@ -17,7 +17,7 @@ import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 21;
+export const SCHEMA_VERSION = 22;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -221,6 +221,16 @@ export interface Planet {
   wrecked?: Record<string, number>;
   /** Daño de los edificios por bombardeo (0..1): rinden menos hasta repararlos. */
   buildingDamage?: Partial<Record<BuildingId, number>>;
+  /** Ritmo del Cargador de celdas en % (100 por defecto). */
+  cellPct?: number;
+  /** Fase 4: reparto de la Bóveda subterránea y reserva de munición defensiva (si no está, los valores por defecto). */
+  vault?: PlanetVault;
+}
+
+/** Fase 4: cómo reparte la Bóveda su capacidad (% por categoría, suman 100) y qué % del depósito de munición aparta para las defensas. */
+export interface PlanetVault {
+  shares: Record<VaultCat, number>;
+  ammoReserve: number;
 }
 
 export interface PlanetIndustry {
@@ -539,6 +549,8 @@ export interface SiegeReport {
   docked?: { order: DockedOrder; ships: number; lost: Record<string, number>; note?: string };
   /** Recursos a salvo en los búnkeres. */
   bunkered?: Resources;
+  /** Fase 4: bienes que la Bóveda salvó del saqueo. */
+  vaulted?: Goods;
   /** Edificios dañados por el bombardeo (daño total que les queda, 0..1). */
   buildingsHit?: Partial<Record<BuildingId, number>>;
   /** Defensas derribadas (por reparar). */

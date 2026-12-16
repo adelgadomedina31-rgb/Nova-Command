@@ -7,11 +7,12 @@
  */
 import { BUILDINGS, RESOURCES, type BuildingId, type Resources } from "../data/buildings";
 import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
-import { addGoods, addStock, goodsShort, goodsTotal, refundGoods, stockOf } from "./industry";
+import { addGoods, addStock, freeStock, goodsShort, goodsTotal, refundGoods, stockOf } from "./industry";
 import { bankCluster, clusterAt, clusterEnd, clusterKey, clusterMinedAt, deepShare, defaultOrder, markScanned, scanMs, touchCluster } from "./asteroids";
 import { clusterSlots, isRawGood, ORE_INFO } from "../data/asteroids";
 import { unitGoodsCost } from "../data/materials";
-import { aboardOf, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
+import { exposedGood, vaultProtected } from "./vault";
+import { aboardOf, depotFree, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
 import { routeLanded, stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
@@ -39,7 +40,7 @@ import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } fro
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
 import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
 import { createRng } from "../rng";
-import { advance, bunkerCapacity, energyBalance, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
+import { advance, bunkerCapacity, energyBalance, storeFull, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
 import { allocate, nextPrio, reprioritize } from "./orders";
 import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
@@ -1104,6 +1105,8 @@ export function planMission(
     if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
     if (target.slot < 0 || target.slot >= clusterSlots(state.seed, target.coords.galaxy, target.coords.system)) return { ok: false, reason: "Ese cúmulo no existe" };
     if (clusterAt(state, target.coords, target.slot).empty) return { ok: false, reason: "El cúmulo está vacío: espera a que llegue otro" };
+    // Fase 4: con el Almacén de menas al 100 %, la descarga se para: no salen mineros a por mena.
+    if (storeFull(p, "cobre")) return { ok: false, reason: `El Almacén de menas de ${p.name} está lleno: amplíalo, vende o funde mena antes de mandar mineros a un cúmulo` };
   } else if (kind === "mineria") {
     if (target.type !== "cuerpo") return { ok: false, reason: "Se mina un cúmulo de asteroides o un gigante gaseoso" };
     if (!Object.keys(chosen).some(isMiner)) return { ok: false, reason: "Hace falta al menos una nave minera" };
@@ -1292,8 +1295,8 @@ export function planMission(
     }
     for (const g of GOODS) {
       const need = (goodsLoad[g] ?? 0) + (g === FUEL ? fuel : 0);
-      if ((goodsLoad[g] ?? 0) > 0 && need > stockOf(p, g) + 1e-9)
-        return { ok: false, reason: g === FUEL ? "No hay tanto hélix (con el del viaje)" : MUNITION_LINE[g] ? "No hay tanta munición en el depósito" : "No hay tantos bienes en el asentamiento" };
+      if ((goodsLoad[g] ?? 0) > 0 && need > freeStock(p, g) + 1e-9)
+        return { ok: false, reason: g === FUEL ? "No hay tanto hélix (con el del viaje)" : MUNITION_LINE[g] ? "No hay tanta munición en el depósito (sin contar la reserva defensiva de la Bóveda)" : "No hay tantos bienes en el asentamiento" };
     }
   }
   if (kind === "transporte" && loadTotal <= 0) return { ok: false, reason: "Elige qué llevar" };
@@ -1919,8 +1922,16 @@ export function stowGoods(ms: Mission[], goods: Goods): Goods {
   return got;
 }
 
-/** Bienes que los piratas se llevan de un planeta saqueado (además de los recursos). */
-const RAID_GOODS: GoodId[] = ["helix", "bateria", "aleaciones", "componentes", "iridio", "xenon", "cristal_plasma"];
+/**
+ * Bienes que los piratas se llevan de un planeta saqueado (además de los
+ * recursos), de lo más valioso a lo menos. Desde la Fase 4 buscan en los
+ * cuatro almacenes; lo que está en la Bóveda no lo encuentran.
+ */
+export const RAID_GOODS: GoodId[] = [
+  "helix", "bateria", "componentes", "imanes", "placas_titanio", "aleaciones",
+  "cristal_plasma", "xenon", "iridio", "neodimio", "titanita", "cobre",
+  "polvo_neodimio", "lingote_titanio", "lingote_cobre", "circuito_basico", "celda_bruta", "aleacion_bruta",
+];
 
 export function takeLoot(from: Resources, fraction: number, capacity: number): Resources {
   const want = { ferrita: Math.floor(from.ferrita * fraction), silicio: Math.floor(from.silicio * fraction), helio3: Math.floor(from.helio3 * fraction) };
@@ -3252,7 +3263,8 @@ function raidArrives(state: GameState, raidIdx: number) {
     const share = capAll[l] > 0 ? Math.floor((aboard[l] * capGuard[l]) / capAll[l]) : 0;
     resSupply[l] = capAll[l] > 0 ? Math.floor((aboard[l] * capRes[l]) / capAll[l]) : 0;
     const want = Math.floor((capGuard[l] * g.ammoPct) / 100);
-    const take = Math.max(0, Math.min(want - share, Math.floor(depot[l])));
+    // La reserva defensiva de la Bóveda se queda para las defensas.
+    const take = Math.max(0, Math.min(want - share, depotFree(p, l)));
     depot[l] -= take;
     aboard[l] += take;
     topUp += take;
@@ -3375,6 +3387,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   let loot: Resources | undefined;
   let destroyed: Resources | undefined;
   let bunkered: Resources | undefined;
+  let vaulted: Goods | undefined;
   let buildingsHit: Partial<Record<BuildingId, number>> | undefined;
   const dockedLost: Record<string, number> = {};
   if (breached) {
@@ -3434,8 +3447,10 @@ function raidArrives(state: GameState, raidIdx: number) {
       const share = objective === "saqueo" ? PIRATES.raidLootFraction * 0.6 : PIRATES.raidLootFraction / 5;
       let room = Math.max(0, raiderCargo(pirateSurvivors) - (loot ? loot.ferrita + loot.silicio + loot.helio3 : 0));
       const took: Goods = {};
+      const safe = vaultProtected(p);
+      if (Object.keys(safe).length > 0) vaulted = safe;
       for (const gId of RAID_GOODS) {
-        const n = Math.min(Math.floor((p.goods?.[gId] ?? 0) * share), Math.floor(room / ITEM_VOLUME[gId]));
+        const n = Math.min(Math.floor(exposedGood(p, gId, safe) * share), Math.floor(room / ITEM_VOLUME[gId]));
         if (n <= 0) continue;
         addStock(p, gId, -n);
         took[gId] = n;
@@ -3483,7 +3498,7 @@ function raidArrives(state: GameState, raidIdx: number) {
     siege: {
       objective, layers: SIEGE_LAYERS, breached, guard: guardInfo,
       docked: count(restAll) > 0 ? { order, ships: count(restAll), lost: dockedLost } : undefined,
-      bunkered: breached ? bunkered : undefined, buildingsHit, wrecked: Object.keys(wrecked).length > 0 ? wrecked : undefined, destroyed,
+      bunkered: breached ? bunkered : undefined, vaulted: breached ? vaulted : undefined, buildingsHit, wrecked: Object.keys(wrecked).length > 0 ? wrecked : undefined, destroyed,
       notes: notes.length > 0 ? notes : undefined, posture: ground.posture, naturalTerrain: ground.natural,
     },
     formations: { atacante: pirateFormationName(nest), defensor: gGroups.length > 0 ? formationById(state, g.formation ?? "pantalla")?.name : undefined },

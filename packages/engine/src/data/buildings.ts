@@ -46,8 +46,13 @@ export type BuildingId =
   // Combustible: el helio-3 se refina en hélix y se guarda en su depósito.
   | "planta_helix"
   | "deposito_helix"
-  // Almacén de bienes: raros y refinados.
-  | "almacen_bienes"
+  // Fase 4: almacenes de bienes por categoría y Bóveda subterránea.
+  | "almacen_menas"
+  | "almacen_intermedios"
+  | "almacen_refinados"
+  | "boveda"
+  // Fase 4: el Cargador de celdas carga las celdas de energía con energía de la red.
+  | "cargador_celdas"
   // Baterías: se fabrican con la energía que sobra.
   | "planta_baterias"
   // Diplomacia con las civilizaciones vecinas.
@@ -295,11 +300,37 @@ Object.assign(BUILDINGS, {
     requires: { planta_helix: 1 }, onlyOn: EVERYWHERE,
     description: "Tanques blindados y enterrados para el hélix refinado. Cada nivel amplía cuánto hélix cabe en el asentamiento; con el almacén lleno, la Planta de hélix se detiene.",
   }),
-  almacen_bienes: def({
-    id: "almacen_bienes", name: "Almacén de bienes", kind: "almacen",
+  // Fase 4: un almacén por categoría de bienes. Los tres comparten una sola
+  // casilla (son naves del mismo complejo), como antes el Almacén de bienes.
+  almacen_menas: def({
+    id: "almacen_menas", name: "Almacén de menas", kind: "almacen",
+    baseCost: { ferrita: 1500, silicio: 1000, helio3: 0 }, costGrowth: 2,
+    requires: { almacen_ferrita: 1 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
+    description: "Silos para las menas y los raros: cobre, titanita, neodimio, iridio, xenón y cristal de plasma. El tope es para todos juntos; al 100 %, el extractor de raros se para y no puedes mandar mineros a un cúmulo hasta hacer sitio. Lo que traen tus flotas o compras se guarda aunque se pase.",
+  }),
+  almacen_intermedios: def({
+    id: "almacen_intermedios", name: "Almacén de intermedios", kind: "almacen",
     baseCost: { ferrita: 1500, silicio: 1200, helio3: 0 }, costGrowth: 2,
     requires: { almacen_ferrita: 1 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
-    description: "Naves climatizadas para los bienes: menas y raros, intermedios (lingotes, aleación bruta, polvo de neodimio, circuitos, celdas) y refinados (aleaciones, placas, componentes, imanes). Cada nivel amplía el tope de cada bien; con el tope lleno, el extractor de raros y las plantas de la industria se frenan para ese bien. Lo que traen tus flotas se guarda aunque se pase.",
+    description: "Naves para lo que sale de la Fundición y la Planta electromagnética: lingotes, aleación bruta, polvo de neodimio, circuitos y celdas brutas. El tope es para todos juntos; al 100 %, las líneas que los fabrican se frenan hasta que la cadena gaste.",
+  }),
+  almacen_refinados: def({
+    id: "almacen_refinados", name: "Almacén de refinados", kind: "almacen",
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 0 }, costGrowth: 2,
+    requires: { almacen_ferrita: 1 }, onlyOn: EVERYWHERE, moonMax: [4, 7, 10],
+    description: "Naves climatizadas para los productos acabados: aleaciones, componentes, placas de titanio e imanes. El tope es para todos juntos; al 100 %, la Laminadora, la Fábrica de componentes y la línea de imanes se frenan.",
+  }),
+  cargador_celdas: def({
+    id: "cargador_celdas", name: "Cargador de celdas", kind: "energia",
+    baseCost: { ferrita: 1200, silicio: 1800, helio3: 300 }, costGrowth: 1.7,
+    requires: { fabrica_municion: 1 }, requiresTech: { ingenieria_energetica: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
+    description: "Carga las celdas de energía del depósito de munición (la munición básica de láseres, plasma y armas iónicas) con energía de la red, al ritmo que elijas: gasta 2 de energía de la red y 3 de silicio por celda, solo mientras carga. No toca las baterías. Sin él, la armería de un planeta carga unas pocas por hora. Comparte casilla con el Arsenal.",
+  }),
+  boveda: def({
+    id: "boveda", name: "Bóveda subterránea", kind: "almacen",
+    baseCost: { ferrita: 3000, silicio: 2000, helio3: 500 }, costGrowth: 1.7,
+    requires: { centro_defensa: 1, fabrica_robots: 2 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
+    description: "Cámara blindada bajo la corteza. Lo que cabe en ella no se lo lleva un saqueo: repartes su capacidad entre refinados, intermedios, menas y energía (hélix y baterías). Además aparta una reserva de munición básica que solo pueden gastar las defensas. Los búnkeres siguen protegiendo la ferrita, el silicio y el helio-3.",
   }),
   planta_baterias: def({
     id: "planta_baterias", name: "Planta de baterías", kind: "energia",

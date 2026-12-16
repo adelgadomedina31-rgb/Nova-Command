@@ -24,7 +24,7 @@ import { getPlanet, homePlanet, pushLog, type AcademyItem, type GameState, type 
 import { allocate, nextPrio, reprioritize } from "./orders";
 import { batteriesOf, batteryCapacity } from "./economy";
 import { addStock } from "./industry";
-import { BATTERY } from "../data/goods";
+import { BATTERY, VAULT } from "../data/goods";
 
 const HOUR = 3_600_000;
 
@@ -455,30 +455,42 @@ export const storeBasicAmmo = (p: Planet, n: number) => storeSupply(p, "proyecti
 export const basicStockCapacity = (p: Planet) => depotCapacity(p, "proyectil");
 export const basicRefillPerHour = (p: Planet, speed: number) => depotRefillPerHour(p, "proyectil", speed);
 
+/**
+ * Fase 4: reserva de munición defensiva de la Bóveda. Aparta este número de
+ * cargas de cada línea del depósito para las defensas del planeta: las flotas,
+ * las naves nuevas, el mercado y los transportes no pueden tocarlas. Sin
+ * Bóveda no hay reserva.
+ */
+export function ammoReserveOf(p: Planet, line: SupplyId): number {
+  if ((p.buildings.boveda ?? 0) <= 0) return 0;
+  const pct = Math.max(0, Math.min(VAULT.ammoReserveMax, p.vault?.ammoReserve ?? VAULT.ammoReserve));
+  return Math.floor((depotCapacity(p, line) * pct) / 100);
+}
+
+/** Cargas de una línea del depósito que se pueden sacar (todo menos la reserva defensiva). */
+export const depotFree = (p: Planet, line: SupplyId) => Math.max(0, Math.floor(depotOf(p)[line]) - ammoReserveOf(p, line));
+
 /** Hueco libre de una línea del depósito. */
 export const depotRoom = (p: Planet, line: SupplyId) => Math.max(0, depotCapacity(p, line) - depotOf(p)[line]);
 
 /**
  * La armería y la fábrica reponen el depósito, pagando cada carga. Las celdas
- * de energía se cargan con la energía de las baterías. Con el depósito lleno
- * (o sin recursos ni energía) no hacen nada.
+ * de energía se cargan con la energía que sobra en la red (`cellRate` celdas
+ * por hora de reloj real, su parte del excedente): ya no gastan baterías. Con
+ * el depósito lleno (o sin recursos ni energía) no hacen nada.
  */
-export function refillDepot(p: Planet, hours: number, speed: number) {
+export function refillDepot(p: Planet, hours: number, speed: number, cellRate = 0) {
   if (p.ammoAuto === false || hours <= 0) return;
   const depot = depotOf(p);
   for (const line of SUPPLY_IDS) {
     const cap = depotCapacity(p, line);
     if (depot[line] >= cap) continue;
     const d = SUPPLY_DEPOT[line];
-    let n = Math.min(cap - depot[line], depotRefillPerHour(p, line, speed) * hours);
+    let n = Math.min(cap - depot[line], (d.energy > 0 ? cellRate : depotRefillPerHour(p, line, speed)) * hours);
     for (const r of RESOURCES) if (d.cost[r] > 0) n = Math.min(n, p.resources[r] / d.cost[r]);
-    // Las celdas se cargan gastando baterías (25 de energía cada una).
-    const perCell = d.energy / BATTERY.energy;
-    if (perCell > 0) n = Math.min(n, batteriesOf(p) / perCell);
     if (n <= 0) continue;
     for (const r of RESOURCES) p.resources[r] -= d.cost[r] * n;
-    if (perCell > 0) addStock(p, "bateria", -Math.min(batteriesOf(p), perCell * n));
-    depot[line] += n;
+    depot[line] = Math.min(cap, depot[line] + n);
   }
 }
 
@@ -716,7 +728,7 @@ export function fitNewShip(p: Planet, classId: string) {
   const depot = depotOf(p);
   const aboard = aboardOf(p);
   for (const l of SUPPLY_IDS) {
-    const n = Math.min(cap[l], Math.floor(depot[l]));
+    const n = Math.min(cap[l], depotFree(p, l));
     if (n <= 0) continue;
     depot[l] -= n;
     aboard[l] += n;
@@ -746,13 +758,13 @@ export function rearmFleet(state: GameState, planetId: string, pct: number): { o
   const moved = emptySupplies();
   for (const l of SUPPLY_IDS) {
     const want = Math.max(0, Math.floor(cap[l] * target - aboard[l]));
-    const n = Math.min(want, Math.floor(depot[l]));
+    const n = Math.min(want, depotFree(p, l));
     if (n <= 0) continue;
     depot[l] -= n;
     aboard[l] += n;
     moved[l] = n;
   }
-  if (sumSupplies(moved) <= 0) return { ok: false, reason: target <= 0 ? "Elige un porcentaje" : "Ya van cargadas hasta ahí, o el depósito está vacío" };
+  if (sumSupplies(moved) <= 0) return { ok: false, reason: target <= 0 ? "Elige un porcentaje" : "Ya van cargadas hasta ahí, o el depósito está vacío (la reserva defensiva de la Bóveda no se toca)" };
   return { ok: true, value: moved };
 }
 

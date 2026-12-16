@@ -6,7 +6,7 @@
 import { useState } from "react";
 import {
   hangarOf, unitGoods, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells,
+  BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells, cellChargeRate, depotFree,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
@@ -294,6 +294,9 @@ const cost = (id: string) => {
   return c.ferrita + c.silicio + c.helio3;
 };
 
+/** Bienes del asentamiento contando la munición básica del depósito (sin la reserva defensiva de la Bóveda). */
+export const withDepot = (p: Planet) => ({ ...p.goods, municion: depotFree(p, "proyectil"), misiles: depotFree(p, "misil"), celda_energia: depotFree(p, "celda") });
+
 /* ───────────── Munición ───────────── */
 
 export function AmmoView({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
@@ -303,6 +306,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
   const depot = planet.depot ?? { proyectil: 0, misil: 0, celda: 0 };
   const battery = planet.goods?.bateria ?? 0;
   const batCap = batteryCapacity(planet);
+  const cellRate = cellChargeRate(planet, energyBalance(planet, game.research), game.speed);
   const [cells, setCells] = useState("");
   return (
     <>
@@ -338,8 +342,10 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
                     ? "Lleno: la fábrica espera sin gastar nada."
                     : planet.ammoAuto === false
                       ? "Reposición en pausa."
-                      : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}${d.energy > 0 ? ` y ${d.energy} de energía (${fmtBat(d.energy / BATTERY.energy)} baterías)` : ""}.`}
-                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && battery < d.energy / BATTERY.energy && <span className="warn"> Sin baterías: no se cargan celdas. Fabrícalas en la Planta de baterías (vista Energía).</span>}
+                      : l === "celda"
+                        ? `El Cargador de celdas carga ${num(cellRate)} por hora con la energía que sobra · cada una cuesta ${costTxt} y ${d.energy} de energía. No gasta baterías.`
+                        : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}.`}
+                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && cellRate <= 1e-9 && <span className="warn"> Ahora no se cargan: {(planet.buildings.cargador_celdas ?? 0) === 0 && planet.kind !== "planeta" ? "construye el Cargador de celdas" : "no sobra energía en la red"} (vista Energía).</span>}
               </div>
             </div>
           );
@@ -443,8 +449,8 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
         <ReqList reqs={productionRequirements(planet, id, game.research)} />
       ) : (
         <>
-          <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={planet.goods} />
-          <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT}</div>
+          <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={withDepot(planet)} />
+          <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT} · transforma {AMMO_LOT} cargas básicas del depósito</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Lotes" />
             <button

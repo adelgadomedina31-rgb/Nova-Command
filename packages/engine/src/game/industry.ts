@@ -11,12 +11,12 @@
  * un suceso de `advance`, así que avanzar de golpe o a pasos da lo mismo.
  */
 import { BUILDINGS, type ResourceId, type Resources } from "../data/buildings";
-import { GOODS, ITEM_NAMES, MUNITION_LINE, RARE_FACTOR, RECIPES, TRADE, isGood, rareYieldOf, type GoodId, type Goods, type ItemId, type RecipeId } from "../data/goods";
+import { GOODS, ITEM_NAMES, MUNITION_LINE, RARE_FACTOR, RECIPES, STORE_CATS, STORE_CAT_GOODS, TRADE, isGood, rareYieldOf, storeCatOf, type GoodId, type Goods, type ItemId, type RecipeId, type StoreCat } from "../data/goods";
 import { CHAIN, CHAIN_LINES, LINE_IDS, OVERLOAD, PLANTS, linesOf, type LineId, type PlantId } from "../data/chains";
 import { TECH_BONUS, TECHS, type TechId } from "../data/research";
 import { population, type GameState, type Planet } from "./state";
-import { advance, goodsCapacity, intact, productionRates } from "./economy";
-import { depotOf, storeSupply } from "./army";
+import { advance, intact, productionRates, storeCapacity, storeUsed } from "./economy";
+import { depotFree, depotOf, storeSupply } from "./army";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -24,8 +24,9 @@ const curve = (n: number) => n * 1.1 ** n;
 /** Primer material que falta para pagar `g` (texto), o null. */
 export function goodsShort(p: Planet, g: Goods | undefined, n = 1): string | null {
   for (const [id, need] of Object.entries(g ?? {}) as [GoodId, number][]) {
-    const have = Math.floor(p.goods?.[id] ?? 0);
-    if (have < need * n) return `Faltan ${Math.ceil(need * n - have).toLocaleString("es")} de ${ITEM_NAMES[id].toLowerCase()}`;
+    // La munición básica sale del depósito (sin la reserva defensiva de la Bóveda).
+    const have = Math.floor(MUNITION_LINE[id] ? freeStock(p, id) : p.goods?.[id] ?? 0);
+    if (have < need * n) return `Faltan ${Math.ceil(need * n - have).toLocaleString("es")} de ${ITEM_NAMES[id].toLowerCase()}${MUNITION_LINE[id] ? " en el depósito" : ""}`;
   }
   return null;
 }
@@ -55,6 +56,15 @@ export function stockOf(p: Planet, item: ItemId): number {
   const line = MUNITION_LINE[item as GoodId];
   if (line) return depotOf(p)[line];
   return isGood(item) ? p.goods?.[item] ?? 0 : p.resources[item as ResourceId];
+}
+
+/**
+ * Lo que se puede sacar de un asentamiento (mercado, transportes): todo menos
+ * la reserva de munición defensiva de la Bóveda, que solo gastan las defensas.
+ */
+export function freeStock(p: Planet, item: ItemId): number {
+  const line = MUNITION_LINE[item as GoodId];
+  return line ? depotFree(p, line) : stockOf(p, item);
 }
 
 /** Suma (o resta, con n negativo) un recurso o un bien a un asentamiento. */
@@ -265,17 +275,20 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
     for (const it of Object.keys(x.inputs) as ItemId[]) items.add(it);
     if (x.output) items.add(x.output);
   }
-  const brakes: Map<ItemId, number>[] = flows.map(() => new Map());
+  // Frenos por bien (materia prima agotada) y por categoría de almacén llena ("cat:menas"…).
+  type Key = ItemId | `cat:${StoreCat}`;
+  const brakes: Map<Key, number>[] = flows.map(() => new Map());
   const sIdx = flows.findIndex((x) => x.kind === "sobrecarga");
-  const fOf = (i: number, skip?: ItemId) => {
+  const fOf = (i: number, skip?: Key) => {
     let v = 1;
     for (const [it, b] of brakes[i]!) if (it !== skip && b < v) v = b;
     return v;
   };
   const boost = () => (sIdx >= 0 ? 1 + OVERLOAD.bonus * fOf(sIdx) : 1);
-  const eff = (i: number, skip?: ItemId) => flows[i]!.rate * fOf(i, skip) * (flows[i]!.boosted ? boost() : 1);
+  const eff = (i: number, skip?: Key) => flows[i]!.rate * fOf(i, skip) * (flows[i]!.boosted ? boost() : 1);
   const stock = new Map<ItemId, number>();
   for (const it of items) stock.set(it, stockOf(p, it));
+  const cats = STORE_CATS.filter((c) => flows.some((x) => x.output && isGood(x.output) && storeCatOf(x.output) === c));
   let made: Partial<Record<ItemId, number>> = {};
   let used: Partial<Record<ItemId, number>> = {};
   const tally = () => {
@@ -289,7 +302,7 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
   };
   for (let iter = 0; iter < 300; iter++) {
     tally();
-    const next: Map<ItemId, number>[] = flows.map(() => new Map());
+    const next: Map<Key, number>[] = flows.map(() => new Map());
     for (const it of items) {
       const have = stock.get(it)!;
       if (have <= EPS) {
@@ -304,14 +317,20 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
           flows.forEach((x, i) => { if (x.inputs[it]) next[i]!.set(it, r); });
         }
       }
-      if (isGood(it) && have >= goodsCapacity(p, it) - EPS) {
-        let prod = 0;
-        flows.forEach((x, i) => { if (x.output === it) prod += eff(i, it) * x.yield; });
-        const out = used[it] ?? 0;
-        if (prod > out * (1 + 1e-12) + 1e-12) {
-          const r = Math.max(0, out / prod);
-          flows.forEach((x, i) => { if (x.output === it) next[i]!.set(it, r); });
-        }
+    }
+    // Fase 4: una categoría de almacén llena frena a todos los que fabrican algo
+    // de esa categoría, hasta lo que la cadena gasta de ella.
+    for (const cat of cats) {
+      if (storeUsed(p, cat, (g) => stock.get(g) ?? p.goods?.[g] ?? 0) < storeCapacity(p, cat) - EPS) continue;
+      const key: Key = `cat:${cat}`;
+      const inCat = (x: Flow) => !!x.output && isGood(x.output) && storeCatOf(x.output) === cat;
+      let prod = 0;
+      flows.forEach((x, i) => { if (inCat(x)) prod += eff(i, key) * x.yield; });
+      let out = 0;
+      for (const g of STORE_CAT_GOODS[cat]) out += used[g] ?? 0;
+      if (prod > out * (1 + 1e-12) + 1e-12) {
+        const r = Math.max(0, out / prod);
+        flows.forEach((x, i) => { if (inCat(x)) next[i]!.set(key, r); });
       }
     }
     let delta = 0;
@@ -347,28 +366,52 @@ export function industryFlowsOf(state: GameState, p: Planet): IndustryFlows {
   return productionRatesOf(state, p).industry ?? industryFlows(state, p, 1, { ferrita: 0, silicio: 0, helio3: 0 }, 0);
 }
 
-/** Aplica `hours` de los flujos de la industria a los bienes del asentamiento. */
+/**
+ * Aplica `hours` de los flujos de la industria a los bienes del asentamiento.
+ * Ninguna categoría de almacén pasa de su tope por lo que fabrica la
+ * industria (si ya estaba por encima, no crece).
+ */
 export function applyIndustry(p: Planet, flows: IndustryFlows, hours: number) {
   if (hours <= 0) return;
+  const added = new Map<StoreCat, { before: number; plus: [GoodId, number][]; net: number }>();
   for (const [g, n] of Object.entries(flows.net) as [GoodId, number][]) {
     const have = p.goods?.[g] ?? 0;
     let v = have + n * hours;
-    if (n > 0) v = Math.min(v, Math.max(have, goodsCapacity(p, g)));
     if (v < EPS) v = 0;
+    const cat = storeCatOf(g);
+    if (cat) {
+      const a = added.get(cat) ?? { before: storeUsed(p, cat), plus: [], net: 0 };
+      a.net += v - have;
+      if (v > have) a.plus.push([g, v - have]);
+      added.set(cat, a);
+    }
     addStock(p, g, v - have);
+  }
+  for (const [cat, a] of added) {
+    const limit = Math.max(a.before, storeCapacity(p, cat));
+    const excess = a.before + a.net - limit;
+    if (excess <= EPS) continue;
+    const plus = a.plus.reduce((x, [, n]) => x + n, 0);
+    if (plus <= 0) continue;
+    for (const [g, n] of a.plus) addStock(p, g, -Math.min(n, (excess * n) / plus));
   }
 }
 
-/** Cuándo se agota o se llena algún bien de la industria con los flujos actuales (Infinity si nunca). */
+/** Cuándo se agota algún bien o se llena alguna categoría de almacén con los flujos actuales (Infinity si nunca). */
 export function industryNextEvent(p: Planet, flows: IndustryFlows, t: number): number {
   let next = Infinity;
+  const catNet = new Map<StoreCat, number>();
   for (const [g, n] of Object.entries(flows.net) as [GoodId, number][]) {
     const have = p.goods?.[g] ?? 0;
     if (n < 0 && have > EPS) next = Math.min(next, t + Math.ceil((have / -n) * HOUR) + 1);
-    if (n > 0) {
-      const cap = goodsCapacity(p, g);
-      if (Number.isFinite(cap) && have < cap - EPS) next = Math.min(next, t + Math.ceil(((cap - have) / n) * HOUR) + 1);
-    }
+    const cat = storeCatOf(g);
+    if (cat) catNet.set(cat, (catNet.get(cat) ?? 0) + n);
+  }
+  for (const [cat, n] of catNet) {
+    if (n <= 0) continue;
+    const cap = storeCapacity(p, cat);
+    const have = storeUsed(p, cat);
+    if (Number.isFinite(cap) && have < cap - EPS) next = Math.min(next, t + Math.ceil(((cap - have) / n) * HOUR) + 1);
   }
   return next;
 }
