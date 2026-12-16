@@ -323,3 +323,44 @@ export const conquerable = (state: GameState, p: Planet) => p.id !== state.homeI
 export function contenderOf(state: GameState): Contender {
   return { id: state.player.id, power: playerPower(state), startedAt: state.createdAt, lastActiveAt: state.actedAt ?? state.now };
 }
+
+// ───────────────────────────── Lo que ves del poder ajeno ─────────────────────────────
+
+/**
+ * Poder o fuerza de algo del mapa tal y como lo ves. Las flotas sueltas (sin
+ * base) se miden por su Fuerza frente a la tuya; nidos y mundos, por su Poder
+ * frente al tuyo. `approx`: tus Sensores solo dan una estimación.
+ */
+export interface PowerSeen {
+  kind: "poder" | "fuerza";
+  value: number;
+  /** Tu poder o tu fuerza, para comparar. */
+  mine: number;
+  rel: Rel;
+  approx?: boolean;
+}
+
+const seen = (kind: PowerSeen["kind"], value: number, mine: number, approx = false): PowerSeen => ({
+  kind, value: approx ? Math.round(value / 10) * 10 : value, mine, rel: relOf(value / Math.max(1, mine)), ...(approx ? { approx } : {}),
+});
+
+/** Una flota cuyas naves conoces. */
+export const seenFleet = (state: GameState, ships: Record<string, number>, approx = false): PowerSeen =>
+  seen("fuerza", shipsForce(ships), playerForce(state), approx);
+
+/** Un nido: solo si una sonda lo espió (su poder es el de lo que vio). */
+export function seenNest(state: GameState, n: PirateNest): PowerSeen | null {
+  if (!n.intel) return null;
+  return seen("poder", nestPower({ tier: n.tier, ships: n.intel.ships, defenses: n.intel.defenses }), playerPower(state));
+}
+
+/** Un mundo NPC (su guarnición está a la vista). */
+export const seenWorld = (state: GameState, w: Pick<NpcWorld, "level" | "ships" | "defenses">): PowerSeen =>
+  seen("poder", worldPower(w), playerPower(state));
+
+/** Una incursión: con Sensores 4 exacta; con 2 o 3, aproximada; con menos, nada. */
+export function seenRaid(state: GameState, r: { ships: Record<string, number>; intelLevel?: number }): PowerSeen | null {
+  const lvl = r.intelLevel ?? 0;
+  if (lvl < 2) return null;
+  return seenFleet(state, r.ships, lvl < 4);
+}

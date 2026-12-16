@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  NPC_POWER, advance, createGame, fitFleet, fitToPlayer, fleetRatio, newEvent, playerForce, shipsForce, worldPower, worldOf,
+  NPC_POWER, advance, createGame, eventReachable, fitFleet, fitToPlayer, fleetRatio, newEvent, playerForce, shipsForce, worldPower, worldOf,
   type GameState,
 } from "../src/index";
 
@@ -69,5 +69,25 @@ describe("Fase 5c · poder de piratas y NPC", () => {
     const before = worldPower(w2);
     advance(g, g.now + 2);
     expect(worldPower(w2)).toBeGreaterThan(before);
+  });
+});
+
+describe("sucesos a los que ya no llegas", () => {
+  it("salen del mapa cuando ni tu nave más rápida llega a tiempo", () => {
+    const g = createGame({ seed: 3, nowMs: T0, speed: 1, livingWorld: true });
+    g.planets[0]!.ships = { fragata: 3, carguero_ligero: 2 };
+    const far = { ...g.planets[0]!.coords, system: Math.min(499, g.planets[0]!.coords.system + 60) };
+    const soon = newEvent(g, "mineros", g.now, far, "t", "t", g.now + 60_000, { ships: { carguero_ligero: 2 } });
+    const later = newEvent(g, "mineros", g.now, far, "t", "t", g.now + 30 * DAY, { ships: { carguero_ligero: 2 } });
+    expect(eventReachable(g, soon)).toBe(false);
+    expect(eventReachable(g, later)).toBe(true);
+    // Si ya tienes una flota en él, sigue a la vista.
+    soon.joins.push({ missionId: 1, role: "escolta" });
+    expect(eventReachable(g, soon)).toBe(true);
+    // Sin naves de guerra no llegas a nada que pida combatir.
+    g.planets[0]!.ships = { carguero_ligero: 2 };
+    expect(eventReachable(g, later)).toBe(false);
+    // Los que no son para ir con flota (mercader) siempre se ven.
+    expect(eventReachable(g, newEvent(g, "mercader", g.now, far, "t", "t", g.now + 60_000, {}))).toBe(true);
   });
 });

@@ -18,6 +18,8 @@ import {
   DIPLO_STATUS, diploStatus,
   homePlanet,
 } from "@nova/engine";
+import { eventReachable, eventShipsKnown, seenFleet, seenNest, seenWorld } from "@nova/engine";
+import { PowerTag } from "./galaxy/power-tag";
 import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
@@ -427,7 +429,7 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
   const here = (c: { galaxy: number; system: number }) => c.galaxy === sys.galaxy && c.system === sys.system;
   const nests = game.nests.filter((n) => here(n.coords) && !n.gone && n.destroyedAt === null);
   const worlds = (game.world?.worlds ?? []).filter((w) => here(w.coords));
-  const events = (game.world?.events ?? []).filter((e) => !e.done && (here(e.coords) || (e.way && here(e.way)) || (e.from && here(e.from))));
+  const events = (game.world?.events ?? []).filter((e) => !e.done && eventReachable(game, e) && (here(e.coords) || (e.way && here(e.way)) || (e.from && here(e.from))));
   if (nests.length + worlds.length + events.length === 0) return null;
   return (
     <div className="uv-life">
@@ -435,7 +437,7 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
         nestVisible(game, n) ? (
           <div key={n.id} className="uv-life-row bad">
             <span className="uv-life-ico">{EV_ICON.botin_pirata}</span>
-            <span><b>{n.name}</b> <span className="small muted">{PIRATE_TIERS[n.tier - 1]!.name} · posición {n.coords.position}</span></span>
+            <span><b>{n.name}</b> <span className="small muted">{PIRATE_TIERS[n.tier - 1]!.name} · posición {n.coords.position}</span><PowerTag p={seenNest(game, n)} unknown="espíalo para medirlo" /></span>
             <span className="row nomt">
               <button className="btn small" onClick={() => onPlan({ kind: "espionaje", target: { type: "nido", nestId: n.id } })}>Espiar</button>
               <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target: { type: "nido", nestId: n.id } })}>Atacar</button>
@@ -452,7 +454,7 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
       {worlds.map((w) => (
         <div key={w.id} className="uv-life-row good">
           <span className="uv-life-ico"><span className={`uv-globe k-${w.kind}`} /></span>
-          <span><b>{w.name}</b> <span className="small muted">{NPC_WORLD_KINDS[w.kind].name} de {w.group} · nivel {w.level} · posición {w.coords.position}</span></span>
+          <span><b>{w.name}</b> <span className="small muted">{NPC_WORLD_KINDS[w.kind].name} de {w.group} · nivel {w.level} · posición {w.coords.position}</span><PowerTag p={seenWorld(game, w)} /></span>
           <span className="row nomt">
             {(() => {
               const c = (game.world?.diplomacy?.civs ?? []).find((x) => x.name === w.group);
@@ -467,7 +469,7 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
       {events.map((e) => (
         <div key={e.id} className="uv-life-row gold">
           <span className="uv-life-ico">{EV_ICON[e.kind]}</span>
-          <span><b>{e.title}</b> <span className="small muted">{WORLD_EVENTS[e.kind].name}</span></span>
+          <span><b>{e.title}</b> <span className="small muted">{WORLD_EVENTS[e.kind].name}</span>{eventShipsKnown(e) && <PowerTag p={seenFleet(game, eventShipsKnown(e)!)} />}</span>
           <span className="row nomt">
             {eventRoles(e).filter((r) => r.at.system === sys.system).map((r) => (
               <button key={r.role} className="btn small" disabled={game.now > r.by} onClick={() => onPlan({ kind: r.kind, target: eventTarget(e, r.role) })}>{r.label}</button>

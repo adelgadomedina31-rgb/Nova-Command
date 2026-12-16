@@ -11,6 +11,7 @@
  * colonias y sufren a los piratas, pero todavía no son facciones.
  */
 import { RESOURCES, type Resources } from "../data/buildings";
+import { SHIP_CLASSES } from "../data/ships";
 import { GOODS, REF_PRICE, type GoodId, type Goods } from "../data/goods";
 import { NEST_TYPE_IDS, PIRATE_NAMES, PIRATE_TIERS, type AttackObjective } from "../data/pirates";
 import { constellationName, constellationOf, findBody, type Security } from "../data/universe";
@@ -25,7 +26,7 @@ import { isExplored, systemAt } from "./colonies";
 import { advance } from "./economy";
 import {
   SIEGE_LAYERS, SPACE_APPROACH, addReport, awardXp, battleSeed, burnAmmo, burnFuel, cargoCapacity, count, defenseFleets, distance, fleetSpeed,
-  goHome, groups, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
+  goHome, groups, isWarship, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
 } from "./fleet";
 import { stations, stationById } from "./market";
 import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
@@ -564,6 +565,40 @@ function spawn(state: GameState) {
     pool.splice(pool.indexOf(pick), 1);
   }
 }
+
+/** Sucesos a los que se va con una flota (tienen papeles: escoltar, asaltar, rescatar…). */
+const JOINABLE = new Set<WorldEventKind>(["mercante", "colonos", "botin_pirata", "jefe_elite", "mineros", "batalla", "pecio", "bloqueo"]);
+
+/**
+ * ¿Puede llegar a tiempo alguna flota tuya a algún papel del suceso? Se mira la
+ * nave más rápida que sirve para cada papel en cada asentamiento. Los sucesos
+ * a los que ya no llegas (y en los que no tienes ya una flota) salen del mapa.
+ * Los que no son para ir con una flota (mercader, patrulla…) siempre se ven.
+ */
+export function eventReachable(state: GameState, e: WorldEvent): boolean {
+  if (e.done) return false;
+  if (!JOINABLE.has(e.kind) || e.joins.length > 0) return true;
+  const roles = eventRoles(e);
+  for (const r of roles) {
+    for (const p of state.planets) {
+      if (p.owner && p.owner !== state.player.id) continue;
+      let best: string | undefined;
+      for (const [id, n] of Object.entries(p.ships)) {
+        if (n <= 0) continue;
+        const ok = r.role === "rescate" ? id === "reciclador" : isWarship(id);
+        if (!ok) continue;
+        if (!best || SHIP_CLASSES[id]!.speed > SHIP_CLASSES[best]!.speed) best = id;
+      }
+      if (!best) continue;
+      if (state.now + legOf(state, { [best]: 1 }, p.coords, r.at).ms <= r.by) return true;
+    }
+  }
+  return false;
+}
+
+/** Naves de un suceso que conoces: las amigas te las comparten; las demás, solo con una sonda. */
+export const eventShipsKnown = (e: WorldEvent): Record<string, number> | undefined =>
+  e.intel?.ships ?? (WORLD_EVENTS[e.kind].side === "amiga" ? e.ships : undefined);
 
 /**
  * Fase 5c: las flotas piratas de un suceso nuevo se ajustan a tu fuerza (del 60

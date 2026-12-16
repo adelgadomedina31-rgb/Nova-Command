@@ -9,8 +9,9 @@ import {
   AMMO_TYPES, MISSION_NAMES, missionName, OBJECTIVES, SUPPLY, SUPPLY_IDS, WORLD_EVENTS, eventById, formationById, minedSoFar, missionFleetName, missionLoads,
   recallMission, scanAdvice, sendMission, targetName,
   type GameState, type MissionTarget, type Planet,
-  raidIntel, raidTitle, visibleRaids,
+  raidIntel, raidTitle, visibleRaids, eventShipsKnown, seenFleet, seenRaid,
 } from "@nova/engine";
+import { PowerTag } from "./galaxy/power-tag";
 import type { Act } from "./common";
 import { clock, duration, num } from "./format";
 import { Amts, GoodsLine, ItemAmt } from "./res";
@@ -103,6 +104,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
           <div>
             <div className="lbl">Naves ({num(Object.values(all).reduce((a, n) => a + n, 0))})</div>
             <ShipChips ships={all} flagship={m.flagship} />
+            <PowerTag p={seenFleet(game, all)} own />
             {m.damaged.length > 0 && <div className="small bad">{m.damaged.length} dañadas (casco medio {Math.round((100 * m.damaged.reduce((a, d) => a + d.hull, 0)) / m.damaged.length)} %).</div>}
             <div className="lbl mt">Munición a bordo</div>
             <div className="fm-ammo">
@@ -149,6 +151,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
           <Fact k="Detectada" v={clock(r.detectedAt ?? r.launchAt)} />
         </div>
         <RaidIntelBlock raid={r} chips game={game} />
+        <PowerTag p={seenRaid(game, r)} unknown="con Sensores 2 verías una estimación" />
         {nest && raidIntel(r).source && !nest.intel && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={`su nido (${nest.name})`} />}
       </Modal>
     );
@@ -158,7 +161,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
   if (!e || e.done) return <Modal title="Ya no está en vuelo" sub="Flota" onClose={onClose}><div className="small muted">Esta flota ya llegó a su destino.</div></Modal>;
   const def = WORLD_EVENTS[e.kind];
   const friendly = def.side === "amiga";
-  const ships = e.intel?.ships ?? (friendly ? e.ships : undefined);
+  const ships = eventShipsKnown(e);
   const count = Object.values(e.ships ?? {}).reduce((a, n) => a + n, 0);
   return (
     <Modal title={e.title} sub={`${def.side === "enemiga" ? "Hostil" : friendly ? "Amiga" : "Neutral"} · ${def.name}`} onClose={onClose}>
@@ -173,6 +176,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
       {ships ? (
         <>
           <ShipChips ships={ships} />
+          <PowerTag p={seenFleet(game, ships)} />
           <ScanPanel advice={scanAdvice(ships)} title={e.intel ? `Escaneo de tu sonda · ${clock(e.intel.at)}` : "Te comparten su composición"} />
         </>
       ) : (
