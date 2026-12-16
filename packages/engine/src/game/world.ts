@@ -32,6 +32,7 @@ import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } fro
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import { stampDetection } from "./sensors";
+import { NPC_POWER, fitFleet, fleetRatio, forceValue, playerForce, powerRatio, rewardForRatio, worldPower } from "./power";
 import { siegeTerrainAt, spaceTerrain } from "./terrain";
 import {
   getPlanet, homePlanet, makeNest, nestBase, pushLog,
@@ -555,12 +556,48 @@ function spawn(state: GameState) {
     const pick = pool.find((s) => (r -= s.w) < 0) ?? pool[0]!;
     const e = pick.fn(state, rng, t);
     if (e) {
+      fitToPlayer(state, e);
       w.events.push(e);
       pushLog(state, { at: t, type: "suceso_nuevo", eventId: e.id, title: e.title });
       return;
     }
     pool.splice(pool.indexOf(pick), 1);
   }
+}
+
+/**
+ * Fase 5c: las flotas piratas de un suceso nuevo se ajustan a tu fuerza (del 60
+ * al 110 %; los jefes de élite, del 100 al 140 %) y su pago y botín, a lo fuertes
+ * que son frente a ti (×0,5 a ×2). Las que salen de un nido ya crecen con él.
+ */
+export function fitToPlayer(state: GameState, e: WorldEvent) {
+  const mine = playerForce(state);
+  const rng = createRng(mixSeed(state.seed, 0xf17, e.id));
+  const target = (lo: number, hi: number) => mine * (lo + (hi - lo) * rng.next());
+  let hostile: Record<string, number> | undefined;
+  const elite = e.kind === "jefe_elite";
+  if (e.ships && WORLD_EVENTS[e.kind].side === "enemiga") {
+    e.ships = fitFleet(e.ships, elite ? target(NPC_POWER.eliteMin, NPC_POWER.eliteMax) : target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
+    hostile = e.ships;
+  }
+  if (e.threat?.pirate && !e.threat.nestId) {
+    e.threat = { ...e.threat, ships: fitFleet(e.threat.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax)) };
+    hostile ??= e.threat.ships;
+  }
+  if (e.sides) {
+    const i = e.sides.findIndex((x) => x.pirate && !x.nestId);
+    if (i >= 0) {
+      const before = forceValue(e.sides[i]!.ships);
+      const after = fitFleet(e.sides[i]!.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
+      const k = before > 0 ? forceValue(after) / before : 1;
+      e.sides = e.sides.map((x, j) => (j === i ? { ...x, ships: after } : !x.pirate && !x.worldId && !x.nestId ? { ...x, ships: scaleShips(x.ships, k) } : x)) as [NpcSide, NpcSide];
+      hostile ??= after;
+    }
+  }
+  if (!hostile) return;
+  const f = rewardForRatio(fleetRatio(state, hostile));
+  if (e.reward) e.reward = Math.round(e.reward * f);
+  if (e.loot) e.loot = { ferrita: Math.round(e.loot.ferrita * f), silicio: Math.round(e.loot.silicio * f), helio3: Math.round(e.loot.helio3 * f) };
 }
 
 // ───────────────────────────── Misiones del jugador en sucesos ─────────────────────────────
@@ -1583,12 +1620,23 @@ export function npcWorldAt(state: GameState, c: { galaxy: number; system: number
   return state.world?.worlds.find((w) => w.coords.galaxy === c.galaxy && w.coords.system === c.system && w.coords.position === position);
 }
 
+/**
+ * Fase 5c: los mundos NPC crecen hacia tu poder, con retraso. Si te superan en
+ * más de un 20 % se quedan como están; si se quedan por debajo del 80 %, crecen
+ * al doble de ritmo y, ya en su nivel máximo, refuerzan su guarnición.
+ */
 function growWorld(state: GameState, w: NpcWorld) {
   const t = w.growAt;
-  w.growAt = t + gh(state, WORLD.worldGrowH);
+  const ratio = powerRatio(state, worldPower(w));
+  const behind = ratio < NPC_POWER.catchUp;
+  w.growAt = t + gh(state, WORLD.worldGrowH * (behind ? 0.5 : 1));
   if (w.raidedUntil && w.raidedUntil > t) return;
   w.raidedUntil = undefined;
-  if (w.level >= 5) return;
+  if (ratio > NPC_POWER.stopAbove) return;
+  if (w.level >= 5) {
+    if (behind) w.ships = scaleShips(w.ships, NPC_POWER.worldReinforce);
+    return;
+  }
   w.level++;
   const g = npcGarrison(w.kind, w.level);
   for (const [id, n] of Object.entries(g.ships)) w.ships[id] = Math.max(w.ships[id] ?? 0, n);
