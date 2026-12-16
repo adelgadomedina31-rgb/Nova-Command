@@ -10,7 +10,7 @@ import { RESOURCES, type Resources } from "../data/buildings";
 import type { FacilityId } from "../data/production";
 import { FACILITIES } from "../data/production";
 import {
-  buildCost, buildTimeMs, canAfford, energyBalance, hoursUntilAffordable, payCost, renumberBuilds, renumberResearch, researchCost, researchGoods,
+  buildCost, buildCredits, buildGoods, buildTimeMs, canAfford, energyBalance, hoursUntilAffordable, payCost, renumberBuilds, renumberResearch, researchCost, researchGoods,
   researchTimeMs, type QueueResult,
 } from "./economy";
 import { fundedUnits, nextUnitCost, nextUnitGoods, productionStepMs } from "./fleet";
@@ -59,7 +59,7 @@ export function planetOrders(state: GameState, p: Planet): Order[] {
 
 /** Lo que cuesta empezar (o seguir) una orden ahora: recursos y créditos. */
 export function orderNeed(o: Order): Need {
-  if (o.q === "obra") return { cost: buildCost(o.item.building, o.item.targetLevel), credits: 0 };
+  if (o.q === "obra") return { cost: buildCost(o.item.building, o.item.targetLevel), credits: buildCredits(o.item.building, o.item.targetLevel), goods: buildGoods(o.item.building, o.item.targetLevel) };
   if (o.q === "investigacion") return { cost: researchCost(o.item.tech, o.item.targetLevel), credits: 0, goods: researchGoods(o.item.tech, o.item.targetLevel) };
   if (o.q === "academia") return { cost: o.item.cost, credits: o.item.creditCost };
   if (fundedUnits(o.item) > o.item.done || o.item.done >= o.item.count) return { cost: ZERO(), credits: 0 };
@@ -91,7 +91,8 @@ function startOrder(state: GameState, p: Planet, o: Order, at: number) {
   const need = orderNeed(o);
   payCost(p, need.cost);
   state.credits -= need.credits;
-  if (o.q === "investigacion" || o.q === "fabrica") payGoods(p, need.goods, o.item);
+  if (o.q === "investigacion" || o.q === "fabrica" || o.q === "obra") payGoods(p, need.goods, o.item);
+  if (o.q === "obra" && need.credits > 0) o.item.paidCredits = need.credits;
   const resume = (dur: number, item: { progress?: number; startedAt: number | null; finishAt: number | null }) => {
     const done = Math.round(dur * Math.min(0.999, item.progress ?? 0));
     item.startedAt = at - done;

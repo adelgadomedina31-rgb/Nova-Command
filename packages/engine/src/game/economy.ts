@@ -19,7 +19,8 @@ import { depotCapacity, depotOf, refillDepot } from "./army";
 import { CELL_CHARGER, SUPPLY_DEPOT } from "../data/ammo";
 import { MOON_SIZE_NAMES } from "../data/universe";
 import { BATTERY, GOODS_STORE, HELIX, STORE_BUILDING, STORE_CAT_GOODS, rareYieldOf, storeCatOf, type GoodId, type Goods, type StoreCat } from "../data/goods";
-import { biomeEnergy, biomeHasOre, biomeSpeed, commandPenalty } from "./capital";
+import { updatePower } from "./power";
+import { biomeEnergy, biomeHasOre, biomeSpeed, buildingEraRequirements, commandPenalty, eraCost, techEraRequirements } from "./capital";
 import { addStock, applyIndustry, creditRates, goodsShort, industryFlows, industryNextEvent, plantEnergyShare, refundGoods, upkeepPenalty, type IndustryFlows } from "./industry";
 import { PLANTS, type PlantId } from "../data/chains";
 import { researchGoodsCost } from "../data/materials";
@@ -50,9 +51,14 @@ function scaled(base: Resources, growth: number, level: number): Resources {
 }
 
 export function buildCost(building: BuildingId, level: number): Resources {
+  if (building === "alto_mando") return eraCost(level).cost;
   const d = BUILDINGS[building];
   return scaled(d.baseCost, d.costGrowth, level);
 }
+
+/** Fase 5b: materiales y créditos de una obra (solo el Alto Mando los pide). */
+export const buildGoods = (building: BuildingId, level: number): Goods => (building === "alto_mando" ? eraCost(level).goods : {});
+export const buildCredits = (building: BuildingId, level: number): number => (building === "alto_mando" ? eraCost(level).credits : 0);
 
 export function researchCost(tech: TechId, level: number): Resources {
   const d = TECHS[tech];
@@ -68,6 +74,8 @@ export const researchGoods = (tech: TechId, level: number): Goods => researchGoo
  * La automatización suma un 5 % por nivel. Mínimo 1 segundo.
  */
 export function buildTimeMs(building: BuildingId, level: number, robotics: number, speed: GameSpeed, automation = 0): number {
+  // Fase 5b: subir de era tarda lo que tarda, en tiempo real (ni robots ni velocidad del universo).
+  if (building === "alto_mando") return Math.round(eraCost(level).hours * HOUR);
   const c = buildCost(building, level);
   const early = Math.max(4 - level / 2, 1);
   const speedup = (1 + robotics) * (1 + TECH_BONUS.automationPerLevel * automation);
@@ -639,7 +647,11 @@ export function advance(state: GameState, nowMs: number): GameState {
   for (let guard = 0; guard < 1_000_000; guard++) {
     const t = state.now;
     processEventsAt(state, t);
-    if (t >= nowMs) return state;
+    if (t >= nowMs) {
+      // Fase 5b: memoria del nivel de poder (sube al momento, baja despacio).
+      updatePower(state, t);
+      return state;
+    }
 
     let next = nowMs;
     for (const p of state.planets) {
@@ -782,6 +794,8 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   if (Number.isFinite(max)) {
     out.push({ kind: "lugar", label: `Hasta nivel ${max} en una luna ${MOON_SIZE_NAMES[moonSizeOf(p)]}`, ok: nextLevel(p, building) <= max });
   }
+  // Fase 5b: el Alto Mando que abre el edificio, el tope de la era y, para el propio Alto Mando, sus hitos.
+  out.push(...buildingEraRequirements(state, p, building, nextLevel(p, building)));
   return out;
 }
 
@@ -815,8 +829,10 @@ export function canBuild(
   if (!hasPlot(p, building) && usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres para un edificio nuevo (mejorar los que tienes no gasta casillas)" };
   const level = nextLevel(p, building);
   const cost = buildCost(building, level);
-  const missing = opts.wait ? null : missingResources(p, cost);
+  const missing = opts.wait ? null : missingResources(p, cost) ?? goodsShort(p, buildGoods(building, level));
   if (missing) return { ok: false, reason: missing };
+  const credits = buildCredits(building, level);
+  if (!opts.wait && state && state.credits + 1e-6 < credits) return { ok: false, reason: `Faltan ${Math.ceil(credits - state.credits).toLocaleString("es")} créditos` };
   return { ok: true, cost, level };
 }
 
@@ -869,6 +885,8 @@ export function cancelBuild(state: GameState, planetId: string, index: number, n
   const [item] = p.queue.splice(index, 1);
   if (!item) return false;
   for (const r of RESOURCES) p.resources[r] += item.paid[r];
+  refundGoods(p, item);
+  if (item.paidCredits) state.credits += item.paidCredits;
   renumberBuilds(p);
   allocate(state, p, state.now);
   return true;
@@ -889,6 +907,7 @@ export function techRequirements(state: GameState, planetId: string, tech: TechI
     const have = state.research[req] ?? 0;
     out.push({ kind: "tecnologia", id: req, label: `${TECHS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
+  out.push(...techEraRequirements(state, tech, nextResearchLevel(state, tech)));
   return out;
 }
 

@@ -42,3 +42,4 @@ export * from "./game/asteroids";
 export * from "./game/vault";
 export * from "./data/capital";
 export * from "./game/capital";
+export * from "./game/power";

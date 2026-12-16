@@ -7,8 +7,8 @@
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
 import { findBody, generateSystem, systemKey } from "../data/universe";
-import { COMMAND, biomeOf } from "../data/capital";
-import { altoMandoFor } from "./capital";
+import { BUILDING_ERA, COMMAND, ERAS, biomeOf } from "../data/capital";
+import { altoMandoFor, unitEra } from "./capital";
 import { FACILITIES } from "../data/production";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
@@ -465,6 +465,30 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       return out;
     });
     return { ...raw, schemaVersion: 23, planets };
+  },
+  // v23 → v24 (eras del Alto Mando y nivel de poder): la capital sube el Alto
+  // Mando hasta la era que ya abre todo lo que tienes construido y las naves
+  // que ya tienes (nada deja de funcionar). Los topes de nivel por era no se
+  // regalan: lo que ya pasa del tope se queda, pero no se mejora hasta subir
+  // de era. El poder empieza a recordarse al cargar y la Gloria en 1.000.
+  23: (raw) => {
+    const list = (raw.planets as Raw[]) ?? [];
+    const homeId = (raw.homeId as string) ?? (list[0]?.id as string);
+    let need = 0;
+    const units = (r: unknown) => { for (const id of Object.keys((r as Record<string, number>) ?? {})) need = Math.max(need, unitEra(id)); };
+    for (const p of list) {
+      for (const [b, n] of Object.entries((p.buildings as Record<string, number>) ?? {})) if (n > 0) need = Math.max(need, BUILDING_ERA[b as keyof typeof BUILDING_ERA] ?? 0);
+      units(p.ships);
+      for (const d of (p.damaged as { id: string }[]) ?? []) need = Math.max(need, unitEra(d.id));
+    }
+    for (const m of (raw.missions as Raw[]) ?? []) units(m.ships);
+    const planets = list.map((p) => {
+      if (p.id !== homeId) return p;
+      const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+      b.alto_mando = Math.min(ERAS.length, Math.max(b.alto_mando ?? 0, need));
+      return { ...p, buildings: b };
+    });
+    return { ...raw, schemaVersion: 24, planets, glory: (raw.glory as number) ?? 1000 };
   },
 };
 

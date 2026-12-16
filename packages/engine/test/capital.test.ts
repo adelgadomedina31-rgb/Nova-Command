@@ -147,13 +147,13 @@ describe("Fase 5: Astillero Capital", () => {
     expect(ok).toMatchObject({ ok: true });
   });
 
-  it("en una colonia: Astillero orbital 8 y Alto Mando 6 en la capital, a coste ×4", () => {
+  it("en una colonia: Astillero orbital 8 y Alto Mando 8 en la capital, a coste ×4", () => {
     const g = game();
     const c = colony(g, "ferrico");
     shipyardReady(g, c);
-    homePlanet(g).buildings.alto_mando = 5;
+    homePlanet(g).buildings.alto_mando = 7;
     expect(canProduce(g, c.id, "dreadnought", 1).ok).toBe(false);
-    homePlanet(g).buildings.alto_mando = 6;
+    homePlanet(g).buildings.alto_mando = 8;
     const r = canProduce(g, c.id, "dreadnought", 1);
     expect(r).toMatchObject({ ok: true });
     const base = unitCost("dreadnought", 1);
@@ -211,8 +211,8 @@ describe("Fase 5: Extractor de menas", () => {
 });
 
 describe("Fase 5: guardado v23", () => {
-  it("la versión del guardado es la 23", () => {
-    expect(SCHEMA_VERSION).toBe(23);
+  it("la versión del guardado es la 24 (Fase 5b)", () => {
+    expect(SCHEMA_VERSION).toBe(24);
   });
 
   it("migra una v22 sin penalización: Alto Mando que cubre las colonias, Astillero Capital al nivel del orbital y biomas", () => {
@@ -231,10 +231,11 @@ describe("Fase 5: guardado v23", () => {
     }
     raw.schemaVersion = 22;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(23);
+    expect(m.schemaVersion).toBe(24);
     const mh = homePlanet(m);
-    // 5 colonias × 3 + luna = 16 de 10: Alto Mando 2 (18).
-    expect(mh.buildings.alto_mando).toBe(2);
+    // 5 colonias × 3 + luna = 16 de 10 pedirían Alto Mando 2 (18), pero la Fase 5b
+    // lo sube hasta la era de lo que ya tienes: los dreadnought son de la era 7.
+    expect(mh.buildings.alto_mando).toBe(7);
     expect(mh.buildings.astillero_capital).toBe(7);
     expect(mh.biome).toBe("equilibrado");
     expect(mh.ships.dreadnought).toBe(2);

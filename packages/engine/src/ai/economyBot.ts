@@ -6,17 +6,19 @@
 import { BUILDINGS, RESOURCES, type BuildingId } from "../data/buildings";
 import { TECHS, type TechId } from "../data/research";
 import {
-  advance, buildCost, buildingLock, canBuild, canResearch, capacities, energyBalance, enqueueBuild, enqueueResearch,
+  advance, buildCost, buildCredits, buildGoods, buildingLock, canBuild, canResearch, capacities, energyBalance, enqueueBuild, enqueueResearch,
   hoursUntilAffordable, nextLevel, nextResearchLevel, researchCost, techLock, type EconomyContext,
 } from "../game/economy";
 import { getPlanet, type GameState, type Planet } from "../game/state";
 import { CHAIN_LINES, LINE_IDS, type LineId } from "../data/chains";
-import { lineLock, linePct, setLinePct } from "../game/industry";
+import { goodsShort, lineLock, linePct, setLinePct } from "../game/industry";
 
 const HOUR = 3_600_000;
 
 /** Peso de cada edificio para el bot: más alto = más prioritario a igual coste. */
 const WEIGHT: Partial<Record<BuildingId, number>> = {
+  // Fase 5b: subir de era es lo primero en cuanto se puede.
+  alto_mando: 200,
   mina_ferrita: 1.2,
   mina_silicio: 1.1,
   extractor_helio3: 0.9,
@@ -56,13 +58,15 @@ function storeFor(r: string): BuildingId {
 }
 
 /** Elige la próxima obra del planeta. */
-export function chooseBuilding(p: Planet, ctx: EconomyContext): BuildingId {
+export function chooseBuilding(p: Planet, ctx: EconomyContext, state?: GameState): BuildingId {
   const cap = capacities(p);
   // 1. Almacén si un recurso está casi lleno.
   for (const r of RESOURCES) if (p.resources[r] > 0.8 * cap[r]) return storeFor(r);
   // 2. Lo más barato (ponderado) de lo que está disponible y se puede llegar a pagar.
   const available = (b: BuildingId) =>
-    !buildingLock(p, b, ctx.research) && Number.isFinite(hoursUntilAffordable(p, buildCost(b, nextLevel(p, b)), ctx));
+    !buildingLock(p, b, ctx.research, state) && Number.isFinite(hoursUntilAffordable(p, buildCost(b, nextLevel(p, b)), ctx)) &&
+    // Fase 5b: el Alto Mando pide además materiales y créditos.
+    (b !== "alto_mando" || (!!state && !goodsShort(p, buildGoods(b, nextLevel(p, b))) && state.credits >= buildCredits(b, nextLevel(p, b))));
   const score = (b: BuildingId) => sum(buildCost(b, nextLevel(p, b))) / (WEIGHT[b] ?? 1);
   const candidates = (Object.keys(WEIGHT) as BuildingId[]).filter(available);
   // El laboratorio solo hasta un nivel razonable para la fase.
@@ -152,8 +156,8 @@ export function runEconomyBot(state: GameState, planetId: string, untilMs: numbe
       advance(state, nextEvent);
       continue;
     }
-    const b = chooseBuilding(p, ctx);
-    if (canBuild(p, b, state.research).ok) {
+    const b = chooseBuilding(p, ctx, state);
+    if (canBuild(p, b, state.research, {}, state).ok) {
       enqueueBuild(state, planetId, b, state.now);
       continue;
     }
@@ -168,7 +172,7 @@ export function runEconomyBot(state: GameState, planetId: string, untilMs: numbe
       const cost = buildCost(b, nextLevel(p, b));
       const cap = capacities(p);
       const r = RESOURCES.find((x) => cost[x] > cap[x]);
-      if (r && canBuild(p, storeFor(r), state.research).ok) enqueueBuild(state, planetId, storeFor(r), state.now);
+      if (r && canBuild(p, storeFor(r), state.research, {}, state).ok) enqueueBuild(state, planetId, storeFor(r), state.now);
       else advance(state, Math.min(nextEvent, state.now + HOUR));
       continue;
     }

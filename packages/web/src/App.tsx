@@ -5,9 +5,9 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
-  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates,
+  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates, ERAS, ERA_CAPS,
 } from "@nova/engine";
-import { CommandPanel } from "./capital-ui";
+import { CommandPanel, EraPanel } from "./capital-ui";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import type { CloudDoc } from "./cloud";
@@ -813,6 +813,7 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
         </div>
       </section>
 
+      {planet.id === home.id && <EraPanel game={game} />}
       {planet.id === home.id && <CommandPanel game={game} />}
       {planet.kind === "luna" && (
         <section className="panel intro">
@@ -868,7 +869,7 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const r = d.protects.resource;
     return `A salvo de saqueos: ${num(bunkerCapacity(planet)[r])} → ${num(bunkerCapacity(next)[r])}`;
   }
-  if (id === "fabrica_robots") return `Obras ${10 * (lvl + 1)} % más rápidas · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
+  if (id === "fabrica_robots") return `Obras ×${lvl + 1} → ×${lvl + 2} más rápidas (no el Alto Mando) · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
   if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
   if (id === "astillero_pequeno") return `Naves más rápidas · más puestos de flota · ${en()} energía`;
@@ -896,7 +897,10 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const parts = (Object.keys(b) as GoodId[]).map((g) => `${signed((b[g] ?? 0) - (a[g] ?? 0))} ${ITEM_NAMES[g].toLowerCase()}/h`);
     return `${parts.join(" · ") || "Nada que extraer en este bioma"} · ${en()} energía`;
   }
-  if (id === "alto_mando") return `Capacidad de mando ${dec(commandCapacity(game, lvl))} → ${dec(commandCapacity(game, lvl + 1))} (usas ${dec(commandUsed(game))}) · ${en()} energía`;
+  if (id === "alto_mando") {
+    const e = ERAS[lvl];
+    return `${e ? `Era ${e.era} · ${e.rank} · ` : ""}topes: edificios ${ERA_CAPS.buildingBase + ERA_CAPS.buildingPerLevel * (lvl + 1)}, tecnologías ${ERA_CAPS.techBase + ERA_CAPS.techPerLevel * (lvl + 1)} · mando ${dec(commandCapacity(game, lvl))} → ${dec(commandCapacity(game, lvl + 1))} · ${en()} energía`;
+  }
   if (id === "astillero_capital") return lvl === 0 ? `Abre las naves capitales (XL) en el Astillero orbital · ${en()} energía` : `Naves capitales más rápidas · ${en()} energía`;
   if (id === "deposito_helix") return `Hélix ${num(helixCapacity(planet))} → ${num(helixCapacity(next))}`;
   if (id === "almacen_menas" || id === "almacen_intermedios" || id === "almacen_refinados") {
@@ -985,7 +989,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       const parts = (Object.keys(r) as GoodId[]).map((g) => `${dec(r[g] ?? 0)} ${ITEM_NAMES[g].toLowerCase()}/h`);
       return `${parts.join(" · ") || "Nada que extraer en este bioma"}${energyUse}`;
     }
-    case "alto_mando": return `Capacidad de mando ${dec(commandCapacity(game, level))}${energyUse}`;
+    case "alto_mando": return `${ERAS[level - 1] ? `Era ${ERAS[level - 1]!.era} · ${ERAS[level - 1]!.rank} · ` : ""}capacidad de mando ${dec(commandCapacity(game, level))}${energyUse}`;
     case "astillero_capital": return `Naves capitales ×${1 + level + (planet.buildings.astillero_orbital ?? 0)} (con el orbital)${energyUse}`;
     case "deposito_helix": return `Caben ${num(helixCapacity(p))} de hélix`;
     case "almacen_menas":

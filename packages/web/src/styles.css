@@ -2196,3 +2196,10 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .command-panel .bar.over span { background: var(--warn); }
 .command-panel .bar.bad span { background: var(--bad); }
 .command-panel ul { margin: 0; padding-left: 18px; }
+
+/* Fase 5b: era y poder */
+.era-panel { display: grid; gap: 8px; }
+.era-panel .cmd-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.era-panel .cmd-big { font-size: 22px; font-weight: 700; color: #ffd479; }
+.era-power { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; align-items: start; }
+@media (max-width: 640px) { .era-power { grid-template-columns: 1fr; } }
