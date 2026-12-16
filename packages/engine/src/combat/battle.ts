@@ -704,9 +704,10 @@ export function resolveBattle(input: BattleInput): BattleResult {
   let fought = 0;
 
   const snapshot = (round: number) => {
+    // Solo lo que está en la batalla (la reserva que espera atracada no cuenta).
     const snap = (s: SideState) => ({
-      points: round2(points(s.units)),
-      ships: s.units.filter((u) => active(u) && u.cls.combatant).length,
+      points: round2(points(s.units.filter((u) => !u.waiting))),
+      ships: s.units.filter((u) => fighting(u) && u.cls.combatant).length,
       morale: round2(s.morale),
     });
     rounds.push({ round, atacante: snap(att), defensor: snap(def) });
@@ -716,9 +717,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
     s.roundFire = { shots: 0, hits: 0, damage: 0 };
     return { shots: f.shots, hits: f.hits, damage: round2(f.damage) };
   };
-  snapshot(0);
-
   const layered = att.units.some((u) => u.layer > 0) || def.units.some((u) => u.layer > 0) || !!input.siege;
+  if (layered) {
+    const l0 = frontLayerOf(def);
+    for (const u of def.units) u.waiting = !u.cls.immobile && u.layer > l0;
+  }
+  snapshot(0);
   const approach = Math.max(0, input.approach ?? 0);
   /** En asedio, cuando la flota defensora huye, la moral del defensor deja de contar (las defensas no huyen). */
   let defenderMoraleOff = false;
