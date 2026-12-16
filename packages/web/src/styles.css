@@ -2143,3 +2143,42 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .chain { grid-template-columns: 1fr; }
   .chain-arrow { transform: rotate(90deg); justify-self: center; }
 }
+
+/* Fase 4 · almacenes por categoría, Bóveda e industria */
+.store-cat { display: grid; gap: 2px; }
+.store-goods { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 2px; }
+.store-good { display: inline-flex; align-items: center; gap: 4px; }
+.bar.near span { background: linear-gradient(90deg, #8a6a2e, #f3c14b); }
+.bar.full span { background: linear-gradient(90deg, #8a2e2e, #ff6b6b); }
+.warn-text { color: #f3c14b; }
+.res.store-chips { min-width: 150px; }
+.top .resbar:has(.store-chips) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.res.store-chips .chip-row { display: grid; grid-template-columns: 2.2em 1fr auto; gap: 6px; align-items: center; line-height: 1.1; }
+.res.store-chips .bar.thin { margin: 0; }
+.res.store-chips .chip-name { color: var(--muted, #8fa6c9); }
+.res.store-chips .chip-val, .res.store-chips .chip-pct { white-space: nowrap; }
+.res.store-chips .chip-pct { display: none; }
+.vault-panel { display: grid; gap: 8px; margin-top: 8px; }
+.vault-rows { display: grid; gap: 4px; }
+.vault-row { display: grid; grid-template-columns: 1fr 64px auto minmax(6rem, auto); gap: 6px; align-items: center; }
+.vault-row input { width: 64px; padding: 4px 6px; background: #0b1222; border: 1px solid var(--line2); border-radius: 6px; color: inherit; text-align: right; }
+.vault-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.io-table { display: grid; gap: 2px; margin: 6px 0; padding: 6px 8px; background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; }
+.io-item { display: grid; gap: 0; }
+.io-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.io-sub { font-size: 0.85em; padding-left: 20px; }
+.io-foot { border-top: 1px solid var(--line2); padding-top: 4px; margin-top: 2px; }
+.io-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 860px) {
+  .top .resbar:has(.store-chips) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .res.store-chips { grid-column: 1 / -1; min-width: 0; }
+  .res.store-chips .res-txt { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; align-items: center; width: 100%; }
+  .res.store-chips .lbl { display: none; }
+  .res.store-chips .chip-row { grid-template-columns: auto minmax(16px, 1fr) auto; }
+  .res.store-chips .chip-val { display: none; }
+  .res.store-chips .chip-pct { display: inline; }
+}
+@media (max-width: 640px) {
+  .vault-row { grid-template-columns: 1fr 56px auto; }
+  .vault-row > span:last-child { grid-column: 1 / -1; text-align: right; }
+}

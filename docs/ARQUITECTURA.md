@@ -210,6 +210,16 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - Migración v20 → v21: si había Refinería de nivel N, las 4 plantas reciben nivel N y la receta antigua pasa a sus líneas (`REFINERY_TO_LINES`); la Refinería se queda con el hélix.
 - Web: pantalla `industry-ui.tsx` (menú del asentamiento → Industria) con el diagrama de la cadena y las líneas.
 
+## Almacenes por categoría, Bóveda y Cargador de celdas (Fase 4, save v22)
+
+- **Almacenes por categoría** (`STORE_CATS` en `data/goods.ts`): menas (`almacen_menas`), intermedios (`almacen_intermedios`), refinados (`almacen_refinados`) y combustible (el Almacén de hélix de siempre). El tope es para toda la categoría (`storeCapacity`, `storeUsed`, `storeRoom`, `storeFull`; `goodsCapacity` devuelve el de la categoría del bien). Baterías (Banco) y munición (depósito) siguen en su sitio. Los tres almacenes de bienes comparten casilla (`PLOT_GROUPS` en `game/economy.ts`, igual que el Arsenal con su Cargador).
+- **Industria**: `industryFlows` añade frenos por categoría (`cat:menas`…): con la categoría llena, todos sus productores bajan a lo que la cadena gasta de ella. `applyIndustry` no deja crecer una categoría por encima del tope y `industryNextEvent` hace suceso cuando se llena. Con el Almacén de menas lleno, `planMission` no deja salir mineros a un cúmulo.
+- **Bóveda** (`boveda`, `game/vault.ts`): capacidad `VAULT.factor · N · 1,1^N` repartida por categoría (`Planet.vault.shares`, por defecto 30/25/25/20) entre refinados, intermedios, menas y energía (hélix y baterías). El saqueo (`RAID_GOODS`, ahora todos los bienes) solo ve `exposedGood`; el informe guarda `siege.vaulted`. La reserva de munición defensiva (`vault.ammoReserve`, 0–50 %) aparta cargas del depósito: `depotFree` / `freeStock` las esconden a flotas, naves nuevas, mercado, transportes y fabricación de munición especial; las defensas sí las gastan.
+- **Cargador de celdas** (`cargador_celdas`, `CELL_CHARGER`): las celdas de energía ya no gastan baterías. La armería del planeta y el Cargador las cargan con la energía que sobra (`energyBalance().cells`, nunca crea déficit), con ritmo `Planet.cellPct`; `cellFullAt` es suceso de `advance`. Las baterías se cargan con lo que queda.
+- **Munición especial a partir de la básica**: cada lote (`AmmoRecipe.base`) transforma `AMMO_LOT` cargas de su línea (proyectiles, misiles o celdas) más sus intermedios (`ammoLotGoods`); su coste en recursos descuenta lo que valen esas cargas, así el total no cambia.
+- Migración v21 → v22: `almacen_bienes` → los tres almacenes al mismo nivel (cola y daño incluidos); `cargador_celdas` = nivel del Arsenal. Nada guardado se pierde aunque supere el tope.
+- Web: `storage-ui.tsx` (barras por categoría, indicador de la cabecera y panel de la Bóveda); en Industria, cada línea muestra sus insumos (tienes, pide/h, dura) y las tandas que salen; Energía muestra el Cargador de celdas.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.

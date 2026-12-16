@@ -16,7 +16,7 @@ import { SHIP_CLASSES } from "../data/ships";
 import { GALAXIES, SYSTEMS_PER_GALAXY, region, regionOf, type Security } from "../data/universe";
 import { createRng } from "../rng";
 import { advance } from "./economy";
-import { addStock, goodsTotal, stockOf } from "./industry";
+import { addStock, freeStock, goodsTotal } from "./industry";
 import { cargoCapacity, distance, fuelCost, holdsOf, launchMission, legOf, loadVolumes, missionAllows, type FleetCheck } from "./fleet";
 import { getPlanet, homePlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet, type Route } from "./state";
 
@@ -227,7 +227,7 @@ export function portTrade(state: GameState, planetId: string, item: ItemId, side
   const st = localStation(state, p);
   const tax = taxRate(state, st.id, p);
   if (side === "venta") {
-    n = Math.min(n, Math.floor(stockOf(p, item)));
+    n = Math.min(n, Math.floor(freeStock(p, item)));
     if (n <= 0) return fail(`No hay ${ITEM_NAMES[item].toLowerCase()} para vender`);
     const price = fill(state, st.id, item, -n, state.now);
     const credits = n * price * (1 - tax);
@@ -272,7 +272,7 @@ export function placeOrder(
   const tax = taxRate(state, st.id, p);
   let reserved = 0;
   if (side === "venta") {
-    if (stockOf(p, item) + 1e-9 < n) return fail(`No hay ${n.toLocaleString("es")} de ${ITEM_NAMES[item].toLowerCase()}`);
+    if (freeStock(p, item) + 1e-9 < n) return fail(`No hay ${n.toLocaleString("es")} de ${ITEM_NAMES[item].toLowerCase()}`);
     addStock(p, item, -n);
   } else {
     reserved = n * price * (1 + tax);

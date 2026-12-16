@@ -16,7 +16,7 @@ import type { Resources } from "./buildings";
 import { REF_PRICE, type GoodId, type Goods } from "./goods";
 import type { TechId } from "./research";
 import { SHIP_CLASSES, hullClassOf } from "./ships";
-import { AMMO_BY_LOT } from "./ammo";
+import { AMMO_BY_LOT, AMMO_LOT } from "./ammo";
 
 export type MaterialId = "placas_titanio" | "componentes" | "imanes";
 export const MATERIALS: readonly MaterialId[] = ["placas_titanio", "componentes", "imanes"];
@@ -60,10 +60,23 @@ export const AMMO_MATERIALS: Record<string, Goods> = {
   lote_torpedo_fusion: { polvo_neodimio: 6, lingote_titanio: 4 },
 };
 
+/** Bien de mercado de cada línea de munición básica. */
+const BASIC_GOOD = { proyectil: "municion", misil: "misiles", celda: "celda_energia" } as const;
+
+/**
+ * Bienes de un lote de munición especial: la munición básica que transforma
+ * (AMMO_LOT cargas de su línea, sacadas del depósito) más sus bienes intermedios.
+ */
+export function ammoLotGoods(lotId: string): Goods {
+  const r = AMMO_BY_LOT[lotId];
+  const out: Goods = { ...(AMMO_MATERIALS[lotId] ?? {}) };
+  if (r?.base) out[BASIC_GOOD[r.base]] = AMMO_LOT;
+  return out;
+}
+
 /** Bienes que cuesta una unidad (nave, defensa o lote de munición). */
 export function unitGoodsCost(unitId: string, cost: Resources): Goods {
-  const ammo = AMMO_MATERIALS[unitId];
-  if (ammo || AMMO_BY_LOT[unitId]) return { ...(ammo ?? {}) };
+  if (AMMO_MATERIALS[unitId] || AMMO_BY_LOT[unitId]) return ammoLotGoods(unitId);
   const c = SHIP_CLASSES[unitId];
   if (!c) return {};
   const hc = hullClassOf(c);

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  BUILDINGS, CHAIN_LINES, PLANTS, linesOf, lineRate, type PlantId, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
+  BUILDINGS, CHAIN_LINES, PLANTS, linesOf, lineRate, type PlantId, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, setCellPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, goodsCapacity, STORED_GOODS, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
   homePlanet, visibleRaids,
 } from "@nova/engine";
 import { BrowserStorage } from "./storage";
@@ -33,6 +33,7 @@ import { m } from "framer-motion";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
 import { EnergyView } from "./energy";
+import { StoreChips, StoreStock, VaultPanel } from "./storage-ui";
 import { InfoProvider, InfoTitle, useInfo } from "./info";
 
 const SLOT = "principal";
@@ -689,6 +690,7 @@ function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
           <div className="sub" title={`Capacidad ${num(helixCapacity(planet))}`}>{signed(rates.helix)}/h<span className="cap"> · cap {compact(helixCapacity(planet))}</span></div>
         </div>
       </div>
+      <StoreChips planet={planet} />
     </div>
   );
 }
@@ -722,18 +724,18 @@ function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
 
 const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
   { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros"] },
-  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias"] },
+  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias", "cargador_celdas"] },
   {
     id: "industria", label: "Industria",
     buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "fabrica_municion", "base_lunar", "dique_lunar"],
     soon: [{ name: "Astillero capital", phase: 8, text: "Portanaves, acorazados de asedio y el Coloso" }],
   },
-  { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_bienes", "puerto_comercial"] },
+  { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_menas", "almacen_intermedios", "almacen_refinados", "puerto_comercial"] },
   {
     id: "ciencia", label: "Ciencia y diplomacia", buildings: ["laboratorio", "academia", "embajada"],
   },
   {
-    id: "defensa", label: "Defensa", buildings: ["centro_defensa", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
+    id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
     soon: [{ name: "Interferencia y minas inteligentes", phase: 7, text: "Niebla, Espejismo y Telaraña, con la guerra electrónica" }],
   },
 ];
@@ -876,7 +878,12 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     return `${parts.join(" · ") || "Nada que extraer aquí"} · ${en()} energía`;
   }
   if (id === "deposito_helix") return `Hélix ${num(helixCapacity(planet))} → ${num(helixCapacity(next))}`;
-  if (id === "almacen_bienes") return `Cada raro o refinado ${num(goodsCapacity(planet, "aleaciones"))} → ${num(goodsCapacity(next, "aleaciones"))}`;
+  if (id === "almacen_menas" || id === "almacen_intermedios" || id === "almacen_refinados") {
+    const cat = STORE_CAT_OF_BUILDING[id];
+    return `${STORE_CAT_NAMES[cat]}: ${num(storeCapacity(planet, cat))} → ${num(storeCapacity(next, cat))} en total`;
+  }
+  if (id === "cargador_celdas") return `Carga ${num(cellChargerMax(planet, game.speed))} → ${num(cellChargerMax(next, game.speed))} celdas/h con la energía que sobra`;
+  if (id === "boveda") return `A salvo de saqueos: ${num(vaultCapacity(planet))} → ${num(vaultCapacity(next))} bienes`;
   if (id === "planta_baterias") {
     const a = batteryPlantMax(planet, game.speed);
     const b = batteryPlantMax(next, game.speed);
@@ -953,7 +960,11 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       return `${parts.join(" · ") || "Nada que extraer aquí"}${energyUse}`;
     }
     case "deposito_helix": return `Caben ${num(helixCapacity(p))} de hélix`;
-    case "almacen_bienes": return `Caben ${num(goodsCapacity(p, "aleaciones"))} de cada raro o refinado`;
+    case "almacen_menas":
+    case "almacen_intermedios":
+    case "almacen_refinados": return `Caben ${num(storeCapacity(p, STORE_CAT_OF_BUILDING[id]))} ${STORE_CAT_NAMES[STORE_CAT_OF_BUILDING[id]].toLowerCase()} en total`;
+    case "boveda": return `${num(vaultCapacity(p))} bienes a salvo de saqueos`;
+    case "cargador_celdas": return `Hasta ${num(cellChargerMax(p, game.speed))} celdas/h con la energía que sobra`;
     case "planta_baterias": return `Hasta ${num(batteryPlantMax({ ...p, batteryPct: 100 }, game.speed))} baterías/h con energía de sobra`;
     case "planta_helix": {
       const cap = helixPlantCap(p, ctx);
@@ -975,27 +986,8 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
   return energyUse.replace(" · ", "");
 }
 
-/** Raros y refinados guardados frente al tope del Almacén de bienes. */
-function GoodsStock({ game, planet }: { game: GameState; planet: Planet }) {
-  const rows = STORED_GOODS.filter((g) => (planet.goods?.[g] ?? 0) >= 1);
-  if (rows.length === 0) return null;
-  return (
-    <div className="goods-stock">
-      {rows.map((g) => {
-        const have = planet.goods?.[g] ?? 0;
-        const cap = goodsCapacity(planet, g);
-        const full = have >= cap - 0.5;
-        return (
-          <div key={g} className="gs-row small">
-            <span><GoodIcon g={g} size={16} /> {ITEM_NAMES[g]}</span>
-            <span className="bar thin"><span style={{ width: `${Math.min(100, (100 * have) / cap)}%` }} /></span>
-            <span className={`mono ${full ? "bad" : "muted"}`}>{num(have)} / {num(cap)}{full ? " · lleno" : ""}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+/** Fase 4: categoría de cada almacén de bienes. */
+const STORE_CAT_OF_BUILDING = { almacen_menas: "menas", almacen_intermedios: "intermedios", almacen_refinados: "refinados" } as const;
 
 function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameState; planet: Planet; act: Act }) {
   const d = BUILDINGS[id];
@@ -1040,7 +1032,14 @@ function BuildingCard({ id, game, planet, act }: { id: BuildingId; game: GameSta
           <span className="small"><b>Refinar también el helio-3 del tanque</b><span className="muted"> · a tope aunque el extractor dé menos</span></span>
         </label>
       )}
-      {(id === "almacen_bienes" || id === "extractor_raros" || (PLANTS as readonly string[]).includes(id)) && <GoodsStock game={game} planet={planet} />}
+      {(id === "almacen_menas" || id === "extractor_raros") && <StoreStock planet={planet} only={["menas"]} />}
+      {id === "almacen_intermedios" && <StoreStock planet={planet} only={["intermedios"]} />}
+      {id === "almacen_refinados" && <StoreStock planet={planet} only={["refinados"]} />}
+      {(PLANTS as readonly string[]).includes(id) && <StoreStock planet={planet} only={["intermedios", "refinados"]} detail={false} />}
+      {id === "cargador_celdas" && lvl > 0 && (
+        <PctSlider label="Ritmo de carga de celdas" value={planet.cellPct ?? 100} onCommit={(v) => act((g, now) => setCellPct(g, planet.id, v, now))} />
+      )}
+      {id === "boveda" && lvl > 0 && <VaultPanel game={game} planet={planet} act={act} />}
       {id === "planta_baterias" && lvl > 0 && (
         <PctSlider
           label={<>Ritmo de carga · {num(Math.max(0, productionRates(planet, { speed: game.speed, research: game.research, state: game }).batteries))} baterías/h</>}

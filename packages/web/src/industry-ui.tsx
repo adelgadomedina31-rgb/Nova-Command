@@ -6,12 +6,13 @@
  * merma y por qué se frenan. Al final, la Sobrecarga industrial.
  */
 import {
-  BUILDINGS, CHAIN_LINES, INTERMEDIATE_GOODS, ITEM_NAMES, OVERLOAD, PLANTS, TECHS, goodsCapacity, isGood, lineLock, lineLoss, linePct,
-  lineRate, linesOf, overloadCost, productionRates, setLinePct, setOverload, stockOf,
+  BUILDINGS, CHAIN_LINES, INTERMEDIATE_GOODS, ITEM_NAMES, OVERLOAD, PLANTS, STORE_CAT_NAMES, TECHS, goodsCapacity, isGood, lineLock, lineLoss, linePct,
+  lineRate, linesOf, overloadCost, productionRates, setLinePct, setOverload, stockOf, storeCapacity, storeCatOf, storeFull, storeUsed,
   type GameState, type GoodId, type IndustryFlows, type ItemId, type LineId, type Planet, type PlantId, type TechId,
 } from "@nova/engine";
 import { PctSlider, type Act } from "./common";
-import { num, signed } from "./format";
+import { duration, num, signed } from "./format";
+import { StoreStock } from "./storage-ui";
 import { ItemIcon } from "./res";
 
 const RAW: ItemId[] = ["ferrita", "silicio", "titanita", "cobre", "neodimio", "xenon", "iridio"];
@@ -49,6 +50,12 @@ export function IndustryScreen({ game, planet, act }: { game: GameState; planet:
 
       <ChainDiagram planet={planet} flows={flows} />
 
+      <section className="panel">
+        <div className="lbl">Almacenes de bienes</div>
+        <div className="small muted">El tope es para toda la categoría. Al 100 %, lo que la llena se frena.</div>
+        <StoreStock planet={planet} />
+      </section>
+
       {PLANTS.map((pl) => (
         <PlantPanel key={pl} game={game} planet={planet} plant={pl} flows={flows} ratio={ratio} act={act} />
       ))}
@@ -60,19 +67,27 @@ export function IndustryScreen({ game, planet, act }: { game: GameState; planet:
 
 /** Las tres columnas de la cadena: lo que hay de cada bien y cuánto cambia por hora. */
 function ChainDiagram({ planet, flows }: { planet: Planet; flows: IndustryFlows }) {
+  // Fase 4: cada columna de bienes muestra cómo va su almacén (el tope es de toda la categoría).
+  const catLine = (items: ItemId[]) => {
+    const g = items.find((x) => isGood(x) && storeCatOf(x));
+    const cat = g && isGood(g) ? storeCatOf(g) : undefined;
+    if (!cat) return null;
+    const have = storeUsed(planet, cat);
+    const cap = storeCapacity(planet, cat);
+    return <span className={`mono ${have >= cap - 0.5 ? "bad" : "muted"}`}> · almacén {num(have)} / {num(cap)}</span>;
+  };
   const col = (title: string, items: ItemId[]) => (
     <div className="chain-col">
-      <div className="chain-title small">{title}</div>
+      <div className="chain-title small">{title}{catLine(items)}</div>
       {items.map((it) => {
         const have = stockOf(planet, it);
         const net = isGood(it) ? (flows.net[it] ?? 0) : -(flows.used[it] ?? 0);
-        const cap = isGood(it) ? goodsCapacity(planet, it) : Infinity;
-        const full = Number.isFinite(cap) && have >= cap - 0.5;
+        const full = isGood(it) && Number.isFinite(goodsCapacity(planet, it)) && storeFull(planet, it);
         return (
           <div key={it} className="chain-item small" title={ITEM_NAMES[it]}>
             <ItemIcon item={it} size={18} />
             <span className="chain-name">{ITEM_NAMES[it]}</span>
-            <span className="mono">{num(have)}{Number.isFinite(cap) ? <span className="muted"> / {num(cap)}</span> : null}</span>
+            <span className={`mono ${have < 1 ? "bad" : ""}`}>{num(have)}</span>
             <span className={`mono ${net > 1e-6 ? "good" : net < -1e-6 ? "warn" : "muted"}`}>
               {Math.abs(net) > 1e-6 ? `${signed(net)}/h` : full ? "lleno" : "—"}
             </span>
@@ -108,7 +123,8 @@ function lineStatus(game: GameState, planet: Planet, id: LineId, flows: Industry
   for (const it of Object.keys(l.inputs) as ItemId[]) {
     if (stockOf(planet, it) <= 1e-6) return { text: `Falta ${ITEM_NAMES[it].toLowerCase()}: va al ritmo al que llega`, tone: "warn" };
   }
-  if (stockOf(planet, l.output) >= goodsCapacity(planet, l.output) - 1e-6) return { text: "Almacén lleno: solo repone lo que se gasta", tone: "warn" };
+  const cat = isGood(l.output) ? storeCatOf(l.output) : undefined;
+  if (cat && storeFull(planet, l.output)) return { text: `Almacén de ${STORE_CAT_NAMES[cat].toLowerCase()} lleno: solo repone lo que se gasta`, tone: "warn" };
   return { text: "Frenada", tone: "warn" };
 }
 
@@ -139,6 +155,7 @@ function PlantPanel(props: { game: GameState; planet: Planet; plant: PlantId; fl
                   {" → "}1 <ItemIcon item={l.output} size={14} />
                   {l.credits ? <span className="muted"> · {l.credits} créditos</span> : null}
                 </div>
+                <InputTable game={game} planet={planet} id={id} flows={flows} ratio={ratio} />
                 <div className="small muted">{l.description}</div>
                 <div className="small">Merma {(loss * 100).toLocaleString("es", { maximumFractionDigits: 1 })} %{l.energy ? ` · energía ×${l.energy}` : ""}</div>
                 {out > 0 && <div className="small effect">Produce {num(out)} {ITEM_NAMES[l.output].toLowerCase()}/h</div>}
@@ -152,6 +169,53 @@ function PlantPanel(props: { game: GameState; planet: Planet; plant: PlantId; fl
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Lo que hace falta para una línea, insumo por insumo: cuánto tienes, cuánto
+ * pide la línea a pleno por hora, cuánto te dura y cuántas tandas salen con
+ * lo que hay. Así se ve de un vistazo qué falta para fabricar.
+ */
+function InputTable({ game, planet, id, flows, ratio }: { game: GameState; planet: Planet; id: LineId; flows: IndustryFlows; ratio: number }) {
+  const l = CHAIN_LINES[id];
+  const pct = linePct(planet, id);
+  // A pleno (al ritmo elegido o, si está apagada, al 100 %), sin frenos.
+  const full = lineRate(game, { ...planet, industry: { ...planet.industry, lines: { ...planet.industry?.lines, [id]: pct > 0 ? pct * 100 : 100 } } }, id, ratio);
+  const real = flows.lines[id] ?? 0;
+  const inputs = Object.entries(l.inputs) as [ItemId, number][];
+  const batches = Math.min(...inputs.map(([it, n]) => Math.floor(stockOf(planet, it) / n)));
+  return (
+    <div className="io-table small">
+      {inputs.map(([it, n]) => {
+        const have = stockOf(planet, it);
+        const want = full * n;
+        const net = isGood(it) ? (flows.net[it] ?? 0) : -(flows.used[it] ?? 0);
+        const dur = net < -1e-9 ? (have / -net) * 3_600_000 : null;
+        const tone = have < 1 ? "bad" : have < want ? "warn" : "good";
+        return (
+          <div key={it} className="io-item">
+            <div className="io-row">
+              <span className="io-name"><ItemIcon item={it} size={14} /> {ITEM_NAMES[it]}</span>
+              <span className={`mono ${tone}`} title="Lo que tienes">{num(have)}</span>
+            </div>
+            <div className="io-sub muted">
+              pide {num(want)}/h{have < 1 ? (real > 0 ? " · llega justo" : " · falta") : dur != null ? ` · dura ${duration(dur)}` : ""}
+            </div>
+          </div>
+        );
+      })}
+      <div className="io-item io-foot">
+        <div className="io-row">
+          <span className="io-name"><ItemIcon item={l.output} size={14} /> {ITEM_NAMES[l.output]}</span>
+          <span className="mono" title="Lo que tienes">{num(stockOf(planet, l.output))}</span>
+        </div>
+        <div className="io-sub muted">
+          {real > 0 ? <span className="good">+{num(real * (1 - lineLoss(game.research, id)))}/h</span> : "parada"}
+          {Number.isFinite(batches) ? ` · con lo que tienes salen ${num(batches)} tandas` : ""}
+        </div>
+      </div>
+    </div>
   );
 }
 

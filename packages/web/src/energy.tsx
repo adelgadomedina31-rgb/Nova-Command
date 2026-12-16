@@ -4,7 +4,7 @@
  * baterías, y el hélix guardado frente a la capacidad del depósito.
  */
 import {
-  BATTERY, BUILDINGS, SHIP_CLASSES, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatio, productionRates,
+  BATTERY, BUILDINGS, SHIP_CLASSES, cellChargeRate, cellChargerMax, setCellPct, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatio, productionRates,
   setBatteryPct, setHelixPct, setHelixFromStock, TANKER, type GameState, type Planet,
 } from "@nova/engine";
 import { PctSlider, type Act } from "./common";
@@ -52,6 +52,9 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
   const state = rate > 0 ? "carga" : rate < 0 ? "descarga" : "quieta";
   const plantMax = batteryPlantMax(planet, game.speed);
   const { sources, consumers } = energyBreakdown(planet, game.research);
+  const cellRate = cellChargeRate(planet, e, game.speed);
+  const cellMax = cellChargerMax(planet, game.speed);
+  const charger = planet.buildings.cargador_celdas ?? 0;
 
   const hx = planet.goods?.helix ?? 0;
   const hxCap = helixCapacity(planet);
@@ -75,8 +78,9 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
       <section className="panel intro">
         <div className="lbl">Energía y hélix · {planet.name}</div>
         <div className="small muted">
-          Las centrales y los satélites dan energía. Lo que sobra lo convierte en baterías la Planta de baterías (al ritmo que elijas) y se guardan en el
-          Banco de baterías hasta su tope. Si falta energía, el planeta gasta baterías y no pierde producción hasta vaciarlas. Las baterías se venden
+          Las centrales y los satélites dan energía. El Cargador de celdas carga las celdas de munición con la energía que sobra
+          (sale en el consumo mientras carga; nunca gasta baterías ni frena las minas). Lo que queda lo convierte en baterías la Planta de baterías
+          (al ritmo que elijas) y se guardan en el Banco de baterías hasta su tope. Si falta energía, el planeta gasta baterías y no pierde producción hasta vaciarlas. Las baterías se venden
           en el mercado y las llevan los transportes.
         </div>
       </section>
@@ -88,6 +92,19 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
           <Tile k="Consumida" v={num(e.consumed)} sub="por hora" />
           <Tile k="Balance" v={signed(bal)} tone={bal >= 0 ? "good" : e.fromBattery ? "warn" : "bad"} sub={bal >= 0 ? "sobra para baterías" : e.fromBattery ? "tirando de baterías" : "falta energía"} />
           <Tile k="Rendimiento" v={`${Math.round(e.ratio * 100)} %`} tone={e.ratio < 1 ? "bad" : "good"} sub="minas y fábricas" />
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="lbl">Cargador de celdas · nivel {charger}</div>
+        <div className="etiles">
+          <Tile k="Cargando" v={`${num(cellRate)}/h`} sub={`hasta ${num(cellMax)} celdas/h`} tone={cellRate > 0 ? "good" : undefined} />
+          <Tile k="Energía que usa" v={num(e.cells ?? 0)} sub="solo de la que sobra" />
+          <Tile k="Depósito de celdas" v={`${num(planet.depot?.celda ?? 0)}`} sub="munición de láser, plasma e iónicas" />
+        </div>
+        <PctSlider label="Ritmo del Cargador de celdas" value={planet.cellPct ?? 100} onCommit={(v) => act((g, now) => setCellPct(g, planet.id, v, now))} />
+        <div className="small muted">
+          {charger === 0 ? "Sin Cargador: solo la armería del planeta carga unas pocas por hora. Constrúyelo en Planeta → Energía (pide Arsenal 1)." : "Cada celda gasta 2 de energía y 3 de silicio. Con el depósito lleno no gasta nada."}
         </div>
       </section>
 

@@ -39,3 +39,4 @@ export * from "./game/diplomacy";
 export * from "./data/materials";
 export * from "./data/asteroids";
 export * from "./game/asteroids";
+export * from "./game/vault";
