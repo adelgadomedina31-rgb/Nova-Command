@@ -2,8 +2,8 @@
  * Expansión (fase 3): colonias, puestos avanzados, lunas y terraformación.
  *
  * - Colonia: un planeta con habitabilidad 60 o más (o hostil, con cúpulas o
- *   estaciones si la Terraformación lo permite). Cuenta para el límite de
- *   10 colonias (+1 cada 2 niveles de Administración imperial). Arranca con
+ *   estaciones si la Terraformación lo permite). Desde la Fase 5 no hay
+ *   límite duro: gasta 3 puntos de la capacidad de mando (game/capital.ts). Arranca con
  *   pocas casillas y crece con la población (los niveles de sus edificios).
  * - Puesto avanzado: en un planeta hostil, una luna libre o un asteroide
  *   grande. Sin límite de número, pocas casillas, solo extracción, almacenes,
@@ -22,10 +22,6 @@ import { emptyBuildings, emptyMilitary, getPlanet, homePlanet, pushLog, type Coo
 const HOUR = 3_600_000;
 
 export const COLONIES = {
-  /** Colonias al principio (sin contar el planeta natal). */
-  baseLimit: 10,
-  /** Una colonia más cada tantos niveles de Administración imperial. */
-  levelsPerExtra: 2,
   /** Habitabilidad mínima para colonizar sin terraformar. */
   minHabitability: 60,
   /** Casillas con las que arranca una colonia; crece 2 por cada nivel de edificio. */
@@ -73,8 +69,6 @@ export function habitability(state: GameState, c: Coords, body: Body): number {
 }
 
 export const colonyCount = (state: GameState) => state.planets.filter((p) => p.kind === "planeta").length - 1;
-export const colonyLimit = (state: GameState) =>
-  COLONIES.baseLimit + Math.floor((state.research.administracion_imperial ?? 0) / COLONIES.levelsPerExtra);
 export const outpostCount = (state: GameState) => state.planets.filter((p) => p.kind === "puesto").length;
 
 export type SettleCheck = { ok: true; kind: BodyOwnership; body: Body } | { ok: false; reason: string };
@@ -95,7 +89,6 @@ export function colonyCheck(state: GameState, c: Coords, bodyId: string): Settle
     const how = t.domeLevel ? `Terraformación ${t.domeLevel} (${t.id === "gaseoso" ? "estaciones flotantes" : "cúpulas"})` : "terraformarlo antes";
     return { ok: false, reason: `Habitabilidad ${hab}: hace falta 60 o ${how}` };
   }
-  if (colonyCount(state) >= colonyLimit(state)) return { ok: false, reason: `Ya tienes ${colonyLimit(state)} colonias (Administración imperial sube el límite)` };
   return { ok: true, kind: "planeta", body };
 }
 
@@ -151,8 +144,9 @@ export function refreshFields(state: GameState, p: Planet) {
 }
 
 /** Por qué no se puede construir ese edificio en ese tipo de asentamiento (null si se puede). */
-export function placementLock(p: Planet, b: BuildingId): string | null {
+export function placementLock(p: Planet, b: BuildingId, state?: GameState): string | null {
   const kind = p.kind ?? "planeta";
+  if (BUILDINGS[b].onlyCapital && (!state || p.id !== state.homeId)) return "Solo en la capital (el planeta natal)";
   const allowed = BUILDINGS[b].onlyOn ?? ["planeta"];
   if (allowed.includes(kind)) return null;
   if (kind === "luna") return "No se puede construir en una luna";
@@ -204,6 +198,7 @@ export function foundSettlement(state: GameState, c: Coords, body: Body, kind: B
     kind,
     body: body.id,
     bodyType: body.type,
+    ...(kind === "planeta" && body.biome ? { biome: body.biome } : {}),
     fields: 0,
     maxFields: fields,
     traits: [...body.traits],

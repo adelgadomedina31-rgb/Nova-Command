@@ -11,6 +11,7 @@ import {
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
+  unitCostFactor, capitalYardLevels, biomeSpeed,
 } from "@nova/engine";
 import { CostLine, Fold, NumInput, ReqList, ShortageNote, queueLabel, type Act } from "./common";
 import { UnitArt } from "./cardart";
@@ -151,13 +152,15 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
   const variants = VARIANTS[props.id];
   const c = SHIP_CLASSES[id]!;
   const d = PRODUCTION_BY_ID[id]!;
-  const lock = productionLock(planet, id, game.research);
+  const lock = productionLock(planet, id, game.research, game);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
+  // Fase 5: una nave capital hecha en una colonia cuesta ×4.
+  const k = unitCostFactor(game, planet, id);
   const check = canProduce(game, planet.id, id, n, { wait: true });
-  const short = shortageOf(game, planet, unitCost(id, n));
-  const canNow = Math.min(n, maxAffordable(planet, id));
+  const short = shortageOf(game, planet, unitCost(id, n * k));
+  const canNow = Math.min(n, Math.floor(maxAffordable(planet, id) / k));
   const have = d.facility === "centro_defensa" ? planet.defenses[id] ?? 0 : (planet.ships[id] ?? 0) + planet.damaged.filter((x) => x.id === id).length;
-  const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]), game.speed, props.ratio);
+  const time = unitTimeMs(id, Math.max(1, planet.buildings[d.facility]) + capitalYardLevels(game, planet, id), game.speed, props.ratio);
   const info = useInfo();
   return (
     <div className={`card ${lock ? "locked" : ""} has-art unit-art`}>
@@ -183,14 +186,15 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
       <div className="small statline">{cardStats(c, game)}</div>
       <WeaponSummary id={id} />
       {lock ? (
-        <ReqList reqs={productionRequirements(planet, id, game.research)} />
+        <ReqList reqs={productionRequirements(planet, id, game.research, game)} />
       ) : (
         <>
-          <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={planet.goods} />
+          {k > 1 && <div className="small warn">Nave capital fuera de la capital: cuesta ×{k}.</div>}
+          <CostLine cost={unitCost(id, n * k)} have={planet.resources} goods={unitGoods(id)} n={n * k} haveGoods={planet.goods} />
           <div className="small muted">⏱ {duration(time)} cada una{n > 1 ? ` · ${duration(time * n)} en total` : ""}</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Cantidad" />
-            <button className="btn ghost small" onClick={() => setQty(String(Math.max(1, maxAffordable(planet, id))))}>Máx.</button>
+            <button className="btn ghost small" onClick={() => setQty(String(Math.max(1, Math.floor(maxAffordable(planet, id) / k))))}>Máx.</button>
             <button
               className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
               disabled={!check.ok}
@@ -423,11 +427,11 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
   const [qty, setQty] = useState("1");
   const r = AMMO_BY_LOT[id]!;
   const a = AMMO_TYPES[r.type]!;
-  const lock = productionLock(planet, id, game.research);
+  const lock = productionLock(planet, id, game.research, game);
   const n = Math.max(1, Math.floor(Number(qty) || 1));
   const check = canProduce(game, planet.id, id, n, { wait: true });
   const short = shortageOf(game, planet, unitCost(id, n));
-  const time = unitTimeMs(id, Math.max(1, planet.buildings.fabrica_municion), game.speed, props.ratio);
+  const time = unitTimeMs(id, Math.max(1, planet.buildings.fabrica_municion), game.speed, props.ratio) / biomeSpeed(planet, "fabrica_municion");
   const fx = [
     a.damage !== 1 && `daño ×${a.damage}`,
     a.penetration > 0 && `penetración ${Math.round(a.penetration * 100)} %`,
@@ -446,7 +450,7 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
       <div className="muted small">{r.role}</div>
       <div className="small statline">{fx.join(" · ")}</div>
       {lock ? (
-        <ReqList reqs={productionRequirements(planet, id, game.research)} />
+        <ReqList reqs={productionRequirements(planet, id, game.research, game)} />
       ) : (
         <>
           <CostLine cost={unitCost(id, n)} have={planet.resources} goods={unitGoods(id)} n={n} haveGoods={withDepot(planet)} />

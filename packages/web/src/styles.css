@@ -2182,3 +2182,17 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .vault-row { grid-template-columns: 1fr 56px auto; }
   .vault-row > span:last-child { grid-column: 1 / -1; text-align: right; }
 }
+
+/* Fase 5: biomas y capital */
+.chip.biome-chip { font-weight: 600; }
+.chip.b-ferrico { color: #e09a6b; border-color: #7a4a2e; }
+.chip.b-siliceo { color: #e6cf8a; border-color: #7a6a35; }
+.chip.b-volatil { color: #7fd6ee; border-color: #2e6a7a; }
+.chip.b-equilibrado { color: #8fdc9f; border-color: #2e7a45; }
+.chip.capital-chip { color: #ffd479; border-color: #8a6a24; }
+.command-panel { display: grid; gap: 8px; }
+.command-panel .cmd-row { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; }
+.command-panel .cmd-big { font-size: 20px; font-weight: 700; }
+.command-panel .bar.over span { background: var(--warn); }
+.command-panel .bar.bad span { background: var(--bad); }
+.command-panel ul { margin: 0; padding-left: 18px; }

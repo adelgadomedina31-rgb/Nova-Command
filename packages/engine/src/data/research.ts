@@ -163,7 +163,7 @@ export const TECHS = {
     id: "administracion_imperial", name: "Administración imperial", branch: "Industria",
     baseCost: { ferrita: 2000, silicio: 4000, helio3: 2000 }, costGrowth: 2, lab: 4,
     requires: { terraformacion: 1 },
-    effect: "Gobernar más colonias: una más cada 2 niveles (empiezas con 10).",
+    effect: "Gobernar más asentamientos: +2 de capacidad de mando por nivel (una colonia gasta 3, una luna 1 y un puesto 0,5).",
   }),
 } as Record<TechId, TechDef>;
 

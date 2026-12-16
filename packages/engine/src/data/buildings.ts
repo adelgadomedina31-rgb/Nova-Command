@@ -61,7 +61,11 @@ export type BuildingId =
   | "fundicion"
   | "laminadora"
   | "planta_electromagnetica"
-  | "fabrica_componentes";
+  | "fabrica_componentes"
+  // Fase 5: capital y colonias especializadas.
+  | "alto_mando"
+  | "astillero_capital"
+  | "extractor_menas";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa" | "diplomacia";
 
@@ -99,6 +103,8 @@ export interface BuildingDef {
   onlyOn?: BodyOwnership[];
   /** Nivel máximo en una luna según su tamaño (pequeña, mediana, grande). */
   moonMax?: [number, number, number];
+  /** Fase 5: solo se construye en la capital (el planeta natal). */
+  onlyCapital?: boolean;
   /** Texto corto para la interfaz. */
   description: string;
 }
@@ -373,6 +379,28 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 4000, silicio: 4000, helio3: 1500 }, costGrowth: 1.8, energyUse: 8,
     requires: { planta_electromagnetica: 2 }, requiresTech: { electronica: 3, refinado: 2 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
     description: "Monta componentes electrónicos con circuitos básicos y una pizca de xenón o iridio (o, peor, solo con circuitos): naves L y XL, munición guiada e investigación avanzada.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Fase 5: el planeta natal como capital.
+  alto_mando: def({
+    id: "alto_mando", name: "Complejo de Alto Mando", kind: "ciencia",
+    baseCost: { ferrita: 4000, silicio: 6000, helio3: 2000 }, costGrowth: 1.8, energyUse: 12,
+    requires: { laboratorio: 2, fabrica_robots: 2 }, onlyCapital: true,
+    description: "El cuartel general del imperio, solo en la capital. Fija tu capacidad de mando: 10 puntos y 4 más por nivel. Cada colonia gasta 3, cada luna 1 y cada puesto avanzado 0,5. Si te pasas, todos los asentamientos menos la capital producen un 4 % menos por punto de más (hasta −60 %). Con nivel 6 deja fabricar naves capitales en colonias con Astillero orbital 8, a coste ×4.",
+  }),
+  astillero_capital: def({
+    id: "astillero_capital", name: "Astillero Capital", kind: "industria",
+    baseCost: { ferrita: 60000, silicio: 40000, helio3: 20000 }, costGrowth: 2, energyUse: 45,
+    requires: { astillero_orbital: 4 }, requiresTech: { aleaciones_avanzadas: 5 }, onlyCapital: true,
+    description: "Gradas gigantes en órbita de la capital: imprescindible para las naves XL (dreadnought, portanaves, titán, nodrizas y carguero colosal), que salen de la cola del Astillero orbital. Cada nivel acelera esas naves. Sin él, solo una colonia con Astillero orbital 8 y la capital con Alto Mando 6 las fabrica, a coste ×4.",
+  }),
+  extractor_menas: def({
+    id: "extractor_menas", name: "Extractor de menas", kind: "mina",
+    baseCost: { ferrita: 2500, silicio: 1500, helio3: 500 }, costGrowth: 1.7, energyUse: 15,
+    requires: { mina_ferrita: 6 }, requiresTech: { mineria_espacial: 2 },
+    description: "Perfora la corteza de los planetas de bioma férrico, silíceo o equilibrado y saca un poco de mena (titanita, cobre o neodimio, según el bioma) a ritmo bajo. Se para con el Almacén de menas lleno. Los cúmulos de asteroides siguen siendo la fuente grande.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

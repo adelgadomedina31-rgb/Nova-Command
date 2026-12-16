@@ -17,6 +17,8 @@ import { TECH_BONUS, TECHS, type TechId } from "../data/research";
 import { population, type GameState, type Planet } from "./state";
 import { advance, intact, productionRates, storeCapacity, storeUsed } from "./economy";
 import { depotFree, depotOf, storeSupply } from "./army";
+import { biomeHasOre, biomeSpeed, commandPenalty } from "./capital";
+import { BIOMES, ORE_FACTOR } from "../data/capital";
 
 const HOUR = 3_600_000;
 const curve = (n: number) => n * 1.1 ** n;
@@ -126,8 +128,18 @@ export function rareRates(state: GameState, p: Planet, energyRatio: number): Goo
   const lvl = p.buildings.extractor_raros ?? 0;
   const out: Goods = {};
   if (lvl <= 0) return out;
-  const k = RARE_FACTOR * curve(lvl) * energyRatio * state.speed * (1 + TECH_BONUS.miningPerLevel * (state.research.mineria_profunda ?? 0)) * upkeepPenalty(state, p);
+  const k = RARE_FACTOR * curve(lvl) * energyRatio * state.speed * (1 + TECH_BONUS.miningPerLevel * (state.research.mineria_profunda ?? 0)) * upkeepPenalty(state, p) * commandPenalty(state, p);
   for (const [g, w] of Object.entries(rareYieldOf(p.bodyType)) as [GoodId, number][]) out[g] = k * w;
+  return out;
+}
+
+/** Fase 5: menas por hora de reloj real que saca el Extractor de menas según el bioma (ritmo bajo). */
+export function oreRates(state: GameState, p: Planet, energyRatio: number): Goods {
+  const lvl = p.buildings.extractor_menas ?? 0;
+  const out: Goods = {};
+  if (lvl <= 0 || !biomeHasOre(p)) return out;
+  const k = ORE_FACTOR * curve(lvl) * energyRatio * state.speed * intact(p, "extractor_menas") * (1 + TECH_BONUS.miningPerLevel * (state.research.mineria_profunda ?? 0)) * commandPenalty(state, p);
+  for (const [g, w] of Object.entries(BIOMES[p.biome!].ore) as [GoodId, number][]) out[g] = k * w;
   return out;
 }
 
@@ -136,7 +148,7 @@ export function refineryRate(state: GameState, p: Planet, energyRatio: number): 
   const lvl = p.buildings.refineria ?? 0;
   if (lvl <= 0 || !p.refinery) return 0;
   const r = RECIPES[p.refinery];
-  return r.rate * curve(lvl) * energyRatio * state.speed * (1 + TECH_BONUS.refineryPerLevel * (state.research.refinado ?? 0));
+  return r.rate * curve(lvl) * energyRatio * state.speed * (1 + TECH_BONUS.refineryPerLevel * (state.research.refinado ?? 0)) * biomeSpeed(p, "refineria") * commandPenalty(state, p);
 }
 
 // ───────────────────────────── Cadenas de producción ─────────────────────────────
@@ -186,7 +198,7 @@ export function lineRate(state: GameState, p: Planet, id: LineId, energyRatio: n
   const l = CHAIN_LINES[id];
   const lvl = p.buildings[l.plant] ?? 0;
   if (lvl <= 0) return 0;
-  return l.rate * curve(lvl) * linePct(p, id) * energyRatio * state.speed * intact(p, l.plant) * (1 + CHAIN.outputPerRefinado * (state.research.refinado ?? 0));
+  return l.rate * curve(lvl) * linePct(p, id) * energyRatio * state.speed * intact(p, l.plant) * (1 + CHAIN.outputPerRefinado * (state.research.refinado ?? 0)) * biomeSpeed(p, l.plant) * commandPenalty(state, p);
 }
 
 /** Consumo por hora de reloj real de la Sobrecarga a pleno (hélix y componentes). */
@@ -251,6 +263,9 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
     if (rate > 0) flows.push({ kind: "linea", id, inputs: l.inputs, output: l.output, rate, yield: 1 - lineLoss(research, id), boosted: true });
   }
   for (const [g, r] of Object.entries(rareRates(state, p, energyRatio)) as [GoodId, number][]) {
+    if (r > 0) flows.push({ kind: "raro", good: g, inputs: {}, output: g, rate: r, yield: 1, boosted: false });
+  }
+  for (const [g, r] of Object.entries(oreRates(state, p, energyRatio)) as [GoodId, number][]) {
     if (r > 0) flows.push({ kind: "raro", good: g, inputs: {}, output: g, rate: r, yield: 1, boosted: false });
   }
   const ref = p.refinery ? refineryRate(state, p, energyRatio) : 0;
@@ -349,7 +364,7 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
     if (x.kind === "linea") {
       out.lines[x.id!] = (out.lines[x.id!] ?? 0) + e;
       out.credits += e * (CHAIN_LINES[x.id!].credits ?? 0);
-    } else if (x.kind === "raro") out.rare[x.good!] = e;
+    } else if (x.kind === "raro") out.rare[x.good!] = (out.rare[x.good!] ?? 0) + e;
     else if (x.kind === "refineria") out.refinery = e;
     else if (x.kind === "planta_helix") out.helixPlant = f[i]!;
   });

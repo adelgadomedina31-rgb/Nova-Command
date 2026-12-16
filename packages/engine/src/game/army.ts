@@ -25,6 +25,7 @@ import { allocate, nextPrio, reprioritize } from "./orders";
 import { batteriesOf, batteryCapacity } from "./economy";
 import { addStock } from "./industry";
 import { BATTERY, VAULT } from "../data/goods";
+import { biomeSpeed } from "./capital";
 
 const HOUR = 3_600_000;
 
@@ -429,7 +430,7 @@ export const depotCapacities = (p: Planet): Supplies => ({
 export function depotRefillPerHour(p: Planet, line: SupplyId, speed: number): number {
   const d = SUPPLY_DEPOT[line];
   const armory = p.kind === "planeta" ? d.refillArmory : 0;
-  return (armory + d.refillPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p)) * speed;
+  return (armory + d.refillPerLevel * (p.buildings.fabrica_municion ?? 0) * siteFactor(p) * biomeSpeed(p, "fabrica_municion")) * speed;
 }
 
 export const depotOf = (p: Planet): Supplies => (p.depot ??= emptySupplies());

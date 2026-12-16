@@ -40,3 +40,5 @@ export * from "./data/materials";
 export * from "./data/asteroids";
 export * from "./game/asteroids";
 export * from "./game/vault";
+export * from "./data/capital";
+export * from "./game/capital";

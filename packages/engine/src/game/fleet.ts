@@ -54,6 +54,7 @@ import {
   type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
+import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, unitCostFactor } from "./capital";
 
 const HOUR = 3_600_000;
 const ZERO = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
@@ -89,11 +90,19 @@ const facilityOf = (unitId: string): FacilityId => PRODUCTION_BY_ID[unitId]!.fac
 const isDefense = (unitId: string) => facilityOf(unitId) === "centro_defensa";
 
 /** Todos los requisitos de una unidad (instalación y tecnologías), cumplidos o no. */
-export function productionRequirements(p: Planet, unitId: string, research: Record<TechId, number>): Requirement[] {
+export function productionRequirements(p: Planet, unitId: string, research: Record<TechId, number>, state?: GameState): Requirement[] {
   const d = PRODUCTION_BY_ID[unitId];
   if (!d) return [{ kind: "lugar", label: `Unidad desconocida: ${unitId}`, ok: false }];
   const lvl = p.buildings[d.facility] ?? 0;
   const out: Requirement[] = [{ kind: "edificio", id: d.facility, label: `${FACILITY_NAMES[d.facility]} ${d.level}`, ok: lvl >= d.level, have: lvl, need: d.level }];
+  // Fase 5: las naves XL piden el Astillero Capital (o una colonia muy desarrollada, a coste ×4).
+  if (needsCapitalYard(unitId)) {
+    const yard = capitalYardCheck(state, p, unitId);
+    if (state && p.id === state.homeId) {
+      const have = p.buildings.astillero_capital ?? 0;
+      out.push({ kind: "edificio", id: "astillero_capital", label: "Astillero Capital 1", ok: have >= 1, have, need: 1 });
+    } else out.push({ kind: "lugar", label: yard.ok ? `Nave capital en una colonia: coste ×${yard.costFactor}` : yard.reason, ok: yard.ok });
+  }
   for (const [t, n] of Object.entries(d.tech) as [TechId, number][]) {
     const have = research[t] ?? 0;
     out.push({ kind: "tecnologia", id: t, label: `${TECHS[t].name} ${n}`, ok: have >= n, have, need: n });
@@ -102,13 +111,14 @@ export function productionRequirements(p: Planet, unitId: string, research: Reco
 }
 
 /** Requisitos de una unidad (instalación y tecnologías). null si se cumplen. */
-export function productionLock(p: Planet, unitId: string, research: Record<TechId, number>): string | null {
+export function productionLock(p: Planet, unitId: string, research: Record<TechId, number>, state?: GameState): string | null {
   const d = PRODUCTION_BY_ID[unitId];
   if (!d) return `Unidad desconocida: ${unitId}`;
   const lvl = p.buildings[d.facility];
   if (lvl < d.level) return lvl === 0 && d.level === 1 ? `Requiere ${FACILITY_NAMES[d.facility]}` : `Requiere ${FACILITY_NAMES[d.facility]} ${d.level}`;
-  const miss = productionRequirements(p, unitId, research).find((r) => !r.ok);
-  return miss ? `Requiere ${miss.label}` : null;
+  const miss = productionRequirements(p, unitId, research, state).find((r) => !r.ok);
+  if (!miss) return null;
+  return miss.kind === "lugar" ? miss.label : `Requiere ${miss.label}`;
 }
 
 function missing(p: Planet, cost: Resources): string | null {
@@ -128,7 +138,7 @@ export function unitCost(unitId: string, n = 1): Resources {
 export function canProduce(state: GameState, planetId: string, unitId: string, n: number, opts: QueueOptions = {}): FleetCheck<Resources> {
   const p = getPlanet(state, planetId);
   if (!Number.isInteger(n) || n < 1) return { ok: false, reason: "Cantidad no válida" };
-  const lock = productionLock(p, unitId, state.research);
+  const lock = productionLock(p, unitId, state.research, state);
   if (lock) return { ok: false, reason: lock };
   if (p.production[facilityOf(unitId)].length >= MAX_PRODUCTION_QUEUE) return { ok: false, reason: "La cola de la instalación está llena" };
   const max = PRODUCTION_BY_ID[unitId]!.maxPerPlanet;
@@ -140,8 +150,9 @@ export function canProduce(state: GameState, planetId: string, unitId: string, n
     const room = magazineCapacity(p) - ammoStored(p, true);
     if (n * AMMO_LOT > room) return { ok: false, reason: `El polvorín está lleno: caben ${Math.max(0, Math.floor(room / AMMO_LOT))} lotes más` };
   }
-  const cost = unitCost(unitId, n);
-  const m = opts.wait ? null : missing(p, cost) ?? goodsShort(p, unitGoods(unitId), n);
+  const k = unitCostFactor(state, p, unitId);
+  const cost = unitCost(unitId, n * k);
+  const m = opts.wait ? null : missing(p, cost) ?? goodsShort(p, unitGoods(unitId), n * k);
   if (m) return { ok: false, reason: m };
   return { ok: true, value: cost };
 }
@@ -150,7 +161,15 @@ export function canProduce(state: GameState, planetId: string, unitId: string, n
 export const unitGoods = (unitId: string): Goods => unitGoodsCost(unitId, unitBaseCost(unitId));
 
 /** Materiales de la próxima unidad de una orden (las reparaciones no piden). */
-export const nextUnitGoods = (item: ProductionItem): Goods => (item.kind === "reparacion" ? {} : unitGoods(item.unitId));
+export function nextUnitGoods(item: ProductionItem): Goods {
+  if (item.kind === "reparacion") return {};
+  const g = unitGoods(item.unitId);
+  const k = item.costFactor ?? 1;
+  if (k === 1) return g;
+  const out: Goods = {};
+  for (const [id, n] of Object.entries(g) as [keyof Goods, number][]) out[id] = n * k;
+  return out;
+}
 
 /** Cuántas unidades se pueden pagar ahora mismo. */
 export function maxAffordable(p: Planet, unitId: string): number {
@@ -164,13 +183,15 @@ export function maxAffordable(p: Planet, unitId: string): number {
 export function productionStepMs(state: GameState, p: Planet, f: FacilityId, item: ProductionItem): number {
   const ratio = energyBalance(p, state.research).ratio;
   if (item.kind === "reparacion") return repairTimeMs(item.unitId, item.hulls?.[item.done] ?? 0, p.buildings[f], state.speed, ratio);
-  return unitTimeMs(item.unitId, p.buildings[f], state.speed, ratio);
+  // Fase 5: el Astillero Capital suma sus niveles a las naves XL de la capital; el bioma afín acelera el Arsenal.
+  const ms = unitTimeMs(item.unitId, p.buildings[f] + capitalYardLevels(state, p, item.unitId), state.speed, ratio);
+  return Math.max(1000, Math.round(ms / biomeSpeed(p, f)));
 }
 
 /** Lo que cuesta la próxima unidad de una orden (una nave nueva o una reparación). */
 export function nextUnitCost(item: ProductionItem): Resources {
   if (item.kind === "reparacion") return repairCost(item.unitId, item.hulls?.[item.done] ?? 0);
-  return unitCost(item.unitId, 1);
+  return unitCost(item.unitId, item.costFactor ?? 1);
 }
 
 /** Unidades ya pagadas de una orden (las partidas antiguas pagaban todo al encargar). */
@@ -186,7 +207,7 @@ export function unpaidCost(item: ProductionItem): Resources {
     }
     return out;
   }
-  return unitCost(item.unitId, Math.max(0, item.count - fundedUnits(item)));
+  return unitCost(item.unitId, Math.max(0, item.count - fundedUnits(item)) * (item.costFactor ?? 1));
 }
 
 /** Encarga `n` naves o defensas. Cada unidad se paga al empezar a fabricarla. */
@@ -196,7 +217,8 @@ export function enqueueProduction(state: GameState, planetId: string, unitId: st
   if (!check.ok) return check;
   const p = getPlanet(state, planetId);
   const f = facilityOf(unitId);
-  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, funded: 0, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null, prio: nextPrio(state) });
+  const k = unitCostFactor(state, p, unitId);
+  p.production[f].push({ kind: "unidad", unitId, count: n, done: 0, funded: 0, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null, prio: nextPrio(state), ...(k !== 1 ? { costFactor: k } : {}) });
   allocate(state, p, state.now);
   return check;
 }

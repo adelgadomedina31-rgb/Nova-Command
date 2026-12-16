@@ -246,7 +246,7 @@ function UnitInfo({ id, game, planet }: { id: string; game: GameState; planet: P
           <h3 className="info-h">Fabricación y requisitos</h3>
           <CostLine cost={unitCost(id, 1)} have={planet.resources} goods={unitGoods(id)} haveGoods={{ ...planet.goods, municion: planet.depot?.proyectil ?? 0, misiles: planet.depot?.misil ?? 0, celda_energia: planet.depot?.celda ?? 0 }} />
           <div className="small muted">⏱ {duration(unitTimeMs(id, facLvl, game.speed, 1))} cada una en {FACILITY_NAMES[d.facility]} {facLvl}</div>
-          <Reqs reqs={productionRequirements(planet, id, game.research)} />
+          <Reqs reqs={productionRequirements(planet, id, game.research, game)} />
         </>
       )}
     </>
@@ -287,7 +287,7 @@ function BuildingInfo({ id, game, planet, output }: { id: BuildingId; game: Game
         </table>
       </div>
       <h3 className="info-h">Requisitos</h3>
-      <Reqs reqs={buildingRequirements(planet, id, game.research)} />
+      <Reqs reqs={buildingRequirements(planet, id, game.research, game)} />
     </>
   );
 }

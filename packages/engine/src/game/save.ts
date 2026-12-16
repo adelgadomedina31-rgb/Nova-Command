@@ -6,7 +6,9 @@
  */
 import { advance } from "./economy";
 import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
-import { systemKey } from "../data/universe";
+import { findBody, generateSystem, systemKey } from "../data/universe";
+import { COMMAND, biomeOf } from "../data/capital";
+import { altoMandoFor } from "./capital";
 import { FACILITIES } from "../data/production";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
@@ -425,6 +427,44 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       return out;
     });
     return { ...raw, schemaVersion: 22, planets };
+  },
+  // v22 → v23 (capital y colonias especializadas): cada planeta recibe su
+  // bioma (de la semilla; el natal, equilibrado). La capital recibe el Alto
+  // Mando al nivel que cubre los asentamientos que ya tienes (ninguna
+  // penalización nada más cargar) y el Astillero Capital al nivel de su
+  // Astillero orbital. Las naves capitales que ya tengas se quedan.
+  22: (raw) => {
+    const seed = raw.seed as number;
+    const homeId = (raw.homeId as string) ?? ((raw.planets as Raw[])?.[0]?.id as string);
+    const list = (raw.planets as Raw[]) ?? [];
+    const home = list.find((p) => p.id === homeId);
+    const hc = home?.coords as Coords | undefined;
+    let used = 0;
+    for (const p of list) {
+      if (p.id === homeId) continue;
+      used += COMMAND.cost[(p.kind as "planeta" | "luna" | "puesto") ?? "planeta"] ?? 0;
+    }
+    const admin = ((raw.research as Raw)?.administracion_imperial as number) ?? 0;
+    const planets = list.map((p) => {
+      const out: Raw = { ...p };
+      if ((p.kind ?? "planeta") === "planeta" && !p.biome) {
+        if (p.id === homeId) out.biome = "equilibrado";
+        else {
+          const c = p.coords as Coords;
+          const body = findBody(generateSystem(seed, c.galaxy, c.system, hc), p.body as string);
+          const biome = body?.biome ?? biomeOf(seed, c.galaxy, c.system, p.body as string, p.bodyType as string);
+          if (biome) out.biome = biome;
+        }
+      }
+      if (p.id === homeId) {
+        const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+        b.alto_mando = Math.max(b.alto_mando ?? 0, altoMandoFor(used, admin));
+        b.astillero_capital = Math.max(b.astillero_capital ?? 0, b.astillero_orbital ?? 0);
+        out.buildings = b;
+      }
+      return out;
+    });
+    return { ...raw, schemaVersion: 23, planets };
   },
 };
 

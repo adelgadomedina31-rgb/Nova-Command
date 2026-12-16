@@ -15,9 +15,10 @@ import type { WorldState } from "../data/world";
 import type { OreId } from "../data/asteroids";
 import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
+import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 22;
+export const SCHEMA_VERSION = 23;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -82,6 +83,8 @@ export interface ProductionItem {
   paid: Resources;
   /** Materiales pagados hasta ahora (placas, componentes, imanes). */
   paidGoods?: Goods;
+  /** Fase 5: multiplicador del coste (una nave capital hecha en una colonia cuesta ×4). */
+  costFactor?: number;
   /** Unidades ya pagadas (done ≤ funded ≤ count). */
   funded?: number;
   prio?: number;
@@ -150,6 +153,8 @@ export interface Planet {
   body: string;
   /** Tipo de planeta, de luna o "asteroide". */
   bodyType: string;
+  /** Fase 5: bioma del planeta (afinidades y Extractor de menas). Lunas y puestos no tienen. */
+  biome?: BiomeId;
   /** Lunas: tamaño (limita el dique lunar y la fábrica de munición). */
   size?: MoonSize;
   /** Casillas máximas del cuerpo (las colonias crecen hasta aquí). */
@@ -765,6 +770,7 @@ export function createGame(opts: NewGameOptions): GameState {
     kind: "planeta",
     body: "",
     bodyType: "templado",
+    biome: "equilibrado",
     maxFields: HOME_FIELDS,
     bonus: {},
     foundedAt: opts.nowMs,

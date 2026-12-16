@@ -203,6 +203,9 @@ export const LORE: Record<string, string> = {
   almacen_refinados: "Naves climatizadas para lo que ya está acabado: aleaciones, placas, componentes e imanes listos para los astilleros.",
   cargador_celdas: "Bancos de condensadores junto al Arsenal que cargan las celdas de los láseres, el plasma y las armas iónicas con la energía que le sobra a la red, sin tocar las baterías.",
   boveda: "Una cámara excavada bajo la corteza, con puertas de blindaje pesado. Lo que guardas en ella no lo encuentra ningún saqueador, y su armería aparta munición que solo usan las defensas.",
+  alto_mando: "El corazón político y militar del imperio: salas de mapas, enlaces cifrados con cada colonia y el estado mayor que coordina la expansión. Cuanto más grande, más mundos gobiernas sin perder el control.",
+  astillero_capital: "Gradas orbitales kilométricas, ancladas sobre la capital, donde se ensamblan los dreadnoughts, portanaves y titanes. Ninguna colonia tiene la industria ni la seguridad para algo así.",
+  extractor_menas: "Una perforadora de corteza profunda que solo rinde en los biomas ricos en metal: saca titanita, cobre o neodimio, poco a poco, sin depender de los cúmulos de asteroides.",
 
   // ───────────── Investigaciones ─────────────
   ingenieria_energetica: "Mejores turbinas, conductores y reactores: todas las centrales rinden más.",

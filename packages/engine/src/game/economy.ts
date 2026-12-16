@@ -19,6 +19,7 @@ import { depotCapacity, depotOf, refillDepot } from "./army";
 import { CELL_CHARGER, SUPPLY_DEPOT } from "../data/ammo";
 import { MOON_SIZE_NAMES } from "../data/universe";
 import { BATTERY, GOODS_STORE, HELIX, STORE_BUILDING, STORE_CAT_GOODS, rareYieldOf, storeCatOf, type GoodId, type Goods, type StoreCat } from "../data/goods";
+import { biomeEnergy, biomeHasOre, biomeSpeed, commandPenalty } from "./capital";
 import { addStock, applyIndustry, creditRates, goodsShort, industryFlows, industryNextEvent, plantEnergyShare, refundGoods, upkeepPenalty, type IndustryFlows } from "./industry";
 import { PLANTS, type PlantId } from "../data/chains";
 import { researchGoodsCost } from "../data/materials";
@@ -209,7 +210,7 @@ export function setBatteryPct(state: GameState, planetId: string, pct: number, n
 export function batteryPlantMax(p: Planet, speed: number): number {
   const lvl = p.buildings.planta_baterias ?? 0;
   if (lvl <= 0) return 0;
-  return BATTERY.plantFactor * curve(lvl) * batteryShare(p) * speed * intact(p, "planta_baterias");
+  return BATTERY.plantFactor * curve(lvl) * batteryShare(p) * speed * intact(p, "planta_baterias") * biomeSpeed(p, "planta_baterias");
 }
 
 /**
@@ -235,7 +236,7 @@ export const cellShare = (p: Planet) => Math.max(0, Math.min(100, p.cellPct ?? 1
 export function cellChargerMax(p: Planet, speed: number): number {
   const lvl = p.buildings.cargador_celdas ?? 0;
   const armory = (p.kind ?? "planeta") === "planeta" ? SUPPLY_DEPOT.celda.refillArmory : 0;
-  const charger = lvl > 0 ? CELL_CHARGER.rate * curve(lvl) * intact(p, "cargador_celdas") : 0;
+  const charger = lvl > 0 ? CELL_CHARGER.rate * curve(lvl) * intact(p, "cargador_celdas") * biomeSpeed(p, "cargador_celdas") : 0;
   return (armory + charger) * cellShare(p) * speed;
 }
 
@@ -247,7 +248,7 @@ export function cellCharging(p: Planet): boolean {
 }
 
 /** Energía (por hora de juego) que gasta la carga de celdas ahora: 2 por celda, solo mientras carga. */
-export const cellEnergyUse = (p: Planet) => (cellCharging(p) ? cellChargerMax(p, 1) * SUPPLY_DEPOT.celda.energy : 0);
+export const cellEnergyUse = (p: Planet) => (cellCharging(p) ? cellChargerMax(p, 1) * SUPPLY_DEPOT.celda.energy * biomeEnergy(p, "cargador_celdas") : 0);
 
 /**
  * Celdas de energía que se cargan por hora de reloj real: lo que da su parte
@@ -255,7 +256,7 @@ export const cellEnergyUse = (p: Planet) => (cellCharging(p) ? cellChargerMax(p,
  */
 export function cellChargeRate(p: Planet, energy: EnergyBalance, speed: number): number {
   if (!cellCharging(p)) return 0;
-  return ((energy.cells ?? 0) * speed) / SUPPLY_DEPOT.celda.energy;
+  return ((energy.cells ?? 0) * speed) / (SUPPLY_DEPOT.celda.energy * biomeEnergy(p, "cargador_celdas"));
 }
 
 /** Cambia el ritmo del Cargador de celdas (0 a 100 %). */
@@ -350,7 +351,7 @@ export function helixPlantCap(p: Planet, ctx: EconomyContext | GameSpeed): numbe
   const c: EconomyContext = typeof ctx === "number" ? { speed: ctx, research: {} as Record<TechId, number> } : ctx;
   const pl = p.buildings.planta_helix ?? 0;
   if (pl <= 0) return 0;
-  return HELIX.factor * curve(pl) * c.speed * (1 + HELIX.catalysisRate * (c.research?.catalisis_helix ?? 0)) * intact(p, "planta_helix");
+  return HELIX.factor * curve(pl) * c.speed * (1 + HELIX.catalysisRate * (c.research?.catalisis_helix ?? 0)) * intact(p, "planta_helix") * biomeSpeed(p, "planta_helix");
 }
 
 /** Activa o quita que la Planta de hélix refine también el helio-3 guardado. */
@@ -369,7 +370,7 @@ export function energyBalance(p: Planet, research?: Record<TechId, number>): Ene
     if (lvl <= 0) continue;
     const d = BUILDINGS[id];
     if (d.energyOut) produced += d.energyOut * curve(lvl) * bonus * intact(p, id);
-    if (d.energyUse) consumed += d.energyUse * curve(lvl) * energyShare(p, id);
+    if (d.energyUse) consumed += d.energyUse * curve(lvl) * energyShare(p, id) * biomeEnergy(p, id);
   }
   // Las defensas instaladas también consumen (poco) energía.
   for (const [id, n] of Object.entries(p.defenses ?? {})) consumed += (SHIP_CLASSES[id]?.energyUse ?? 0) * n;
@@ -393,7 +394,7 @@ export function energyBreakdown(p: Planet, research?: Record<TechId, number>): {
     const d = BUILDINGS[id];
     if (d.energyOut) sources.push({ id, value: d.energyOut * curve(lvl) * bonus * intact(p, id) });
     if (d.energyUse) {
-      const v = d.energyUse * curve(lvl) * energyShare(p, id);
+      const v = d.energyUse * curve(lvl) * energyShare(p, id) * biomeEnergy(p, id);
       if (v > 0) consumers.push({ id, value: v });
     }
   }
@@ -458,10 +459,11 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
     const d = BUILDINGS[id];
     if (d.produces) {
       const r = d.produces.resource;
-      perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0)) * intact(p, id);
+      perHour[r] += d.produces.factor * curve(lvl) * energy.ratio * mining * MINE_BONUS * site * (1 + (p.bonus?.[r] ?? 0)) * intact(p, id) * biomeSpeed(p, id);
     }
   }
-  const penalty = c.state ? upkeepPenalty(c.state, p) : 1;
+  // Mantenimiento sin pagar (puestos) y Fase 5: pasarse de la capacidad de mando.
+  const penalty = c.state ? upkeepPenalty(c.state, p) * commandPenalty(c.state, p) : 1;
   for (const r of RESOURCES) perHour[r] *= c.speed * penalty;
   // Trueques con civilizaciones vecinas: das un recurso y recibes otro cada hora.
   applyDeals(c.state, p, perHour);
@@ -471,7 +473,7 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
   let use = 0;
   const pl = p.buildings.planta_helix ?? 0;
   if (pl > 0 && !exhausted && (c.state || (p.goods?.helix ?? 0) < helixCapacity(p))) {
-    const cap = helixPlantCap(p, c) * energy.ratio * helixShare(p);
+    const cap = helixPlantCap(p, c) * energy.ratio * helixShare(p) * (c.state ? commandPenalty(c.state, p) : 1);
     const fresh = Math.max(0, perHour.helio3);
     use = Math.max(0, p.helixFromStock && p.resources.helio3 > 1e-6 ? cap : Math.min(cap, fresh));
     perHour.helio3 -= use;
@@ -752,10 +754,10 @@ export interface Requirement {
 const TRAIT_TEXT = { atmosfera: "atmósfera", agua: "agua líquida" } as const;
 
 /** Todos los requisitos de un edificio, cumplidos o no (sin mirar recursos ni cola). */
-export function buildingRequirements(p: Planet, building: BuildingId, research: Record<TechId, number>): Requirement[] {
+export function buildingRequirements(p: Planet, building: BuildingId, research: Record<TechId, number>, state?: GameState): Requirement[] {
   const d = BUILDINGS[building];
   const out: Requirement[] = [];
-  const place = placementLock(p, building);
+  const place = placementLock(p, building, state);
   if (place) out.push({ kind: "lugar", label: place, ok: false });
   if (d.requiresTrait) {
     out.push({ kind: "rasgo", label: `Planeta con ${TRAIT_TEXT[d.requiresTrait]}`, ok: p.traits.includes(d.requiresTrait) });
@@ -772,6 +774,9 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   }
   if (building === "extractor_raros" && Object.keys(rareYieldOf(p.bodyType)).length === 0) {
     out.push({ kind: "lugar", label: "Este cuerpo no tiene recursos raros", ok: false });
+  }
+  if (building === "extractor_menas" && !biomeHasOre(p)) {
+    out.push({ kind: "lugar", label: "Solo en planetas de bioma férrico, silíceo o equilibrado", ok: false });
   }
   const max = maxLevelOn(p, building);
   if (Number.isFinite(max)) {
@@ -790,8 +795,8 @@ function firstMissing(reqs: Requirement[]): string | null {
 }
 
 /** Requisitos de un edificio (sin mirar recursos ni cola). null si se cumplen. */
-export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>): string | null {
-  return firstMissing(buildingRequirements(p, building, research));
+export function buildingLock(p: Planet, building: BuildingId, research: Record<TechId, number>, state?: GameState): string | null {
+  return firstMissing(buildingRequirements(p, building, research, state));
 }
 
 /** Opciones al encolar: `wait` deja encolar aunque falten recursos (se paga al empezar). */
@@ -800,12 +805,12 @@ export interface QueueOptions {
 }
 
 export function canBuild(
-  p: Planet, building: BuildingId, research: Record<TechId, number> = {} as Record<TechId, number>, opts: QueueOptions = {},
+  p: Planet, building: BuildingId, research: Record<TechId, number> = {} as Record<TechId, number>, opts: QueueOptions = {}, state?: GameState,
 ): BuildCheck {
   const d = BUILDINGS[building];
   if (!d) return { ok: false, reason: `Edificio desconocido: ${building}` };
   if (p.queue.length >= MAX_QUEUE) return { ok: false, reason: "La cola de construcción está llena" };
-  const lock = buildingLock(p, building, research);
+  const lock = buildingLock(p, building, research, state);
   if (lock) return { ok: false, reason: lock };
   if (!hasPlot(p, building) && usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres para un edificio nuevo (mejorar los que tienes no gasta casillas)" };
   const level = nextLevel(p, building);
@@ -822,7 +827,7 @@ export function canBuild(
 export function enqueueBuild(state: GameState, planetId: string, building: BuildingId, nowMs: number, opts: QueueOptions = {}): BuildCheck {
   advance(state, nowMs);
   const p = getPlanet(state, planetId);
-  const check = canBuild(p, building, state.research, opts);
+  const check = canBuild(p, building, state.research, opts, state);
   if (!check.ok) return check;
   p.queue.push({ building, targetLevel: check.level, paid: emptyResources(), startedAt: null, finishAt: null, prio: nextPrio(state) });
   allocate(state, p, state.now);

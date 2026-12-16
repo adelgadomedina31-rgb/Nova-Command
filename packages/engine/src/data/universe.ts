@@ -13,6 +13,7 @@
  */
 import type { PlanetTrait, ResourceId } from "./buildings";
 import { createRng } from "../rng";
+import { biomeOf, type BiomeId } from "./capital";
 
 export const GALAXIES = 9;
 export const SYSTEMS_PER_GALAXY = 499;
@@ -102,6 +103,8 @@ export interface Body {
   bonus: Partial<Record<ResourceId, number>>;
   /** Planeta al que orbita (lunas). */
   parent?: string;
+  /** Fase 5: bioma del planeta (solo planetas; se ve al explorar). */
+  biome?: BiomeId;
 }
 
 export interface StarSystem {
@@ -290,6 +293,7 @@ export function generateSystem(seed: number, galaxy: number, system: number, hom
     bodies.push({
       id: pid, kind: "planeta", position: pos, name: `${name} ${ROMAN[pos - 1]}`, type, fields, habitability: hab,
       traits: [...PLANET_TYPES[type].traits], bonus: { ...PLANET_TYPES[type].bonus },
+      biome: isHome && pos === home.position ? "equilibrado" : biomeOf(seed, galaxy, system, pid, type),
     });
     const maxMoons = type === "gaseoso" ? 8 : 3;
     let moons = rng.next() < (type === "gaseoso" ? 0.9 : 0.55) ? 1 + rng.int(maxMoons) : 0;
