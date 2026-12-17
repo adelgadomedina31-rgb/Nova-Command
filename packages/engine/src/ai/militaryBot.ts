@@ -119,7 +119,7 @@ const COLONY_TECHS: [TechId, number][] = [
 
 /**
  * Expansión (fase 3): investiga Terraformación, sube el astillero pequeño a 4,
- * fabrica dos colonizadoras y funda una colonia y un puesto avanzado en el
+ * fabrica una colonizadora y una nave de avanzada y funda una colonia y un puesto avanzado en el
  * sistema natal. Después construye en ellos con el bot económico.
  */
 export function expansionStep(state: GameState, planetId: string) {
@@ -147,19 +147,23 @@ export function expansionStep(state: GameState, planetId: string) {
     if (need && canBuild(p, need, state.research, {}, state).ok) enqueueBuild(state, planetId, need, state.now);
   }
 
-  // Colonizadoras.
-  const ships = (p.ships.colonizadora ?? 0) + p.production.astillero_pequeno.reduce((a, q) => a + (q.unitId === "colonizadora" ? q.count - q.done : 0), 0);
-  const want = (wantColony ? 1 : 0) + (wantOutpost ? 1 : 0);
-  if (ships < want && canProduce(state, planetId, "colonizadora", 1).ok) enqueueProduction(state, planetId, "colonizadora", 1, state.now);
-  // La Planta de hélix se come el helio-3: se para mientras falte para la colonizadora.
-  const helioShort = ships < want && p.resources.helio3 < SHIP_CLASSES.colonizadora!.cost.helio3;
+  // Colonizadora para la colonia y nave de avanzada para el puesto.
+  const have = (id: string) => (p.ships[id] ?? 0) + p.production.astillero_pequeno.reduce((a, q) => a + (q.unitId === id ? q.count - q.done : 0), 0);
+  const wants: [string, boolean][] = [["colonizadora", wantColony], ["nave_avanzada", wantOutpost]];
+  let helioShort = false;
+  for (const [id, want] of wants) {
+    if (!want || have(id) > 0) continue;
+    if (canProduce(state, planetId, id, 1).ok) enqueueProduction(state, planetId, id, 1, state.now);
+    else if (p.resources.helio3 < SHIP_CLASSES[id]!.cost.helio3) helioShort = true;
+  }
+  // La Planta de hélix se come el helio-3: se para mientras falte para estas naves.
   if (helioShort) p.helixPct = 0;
   else if (p.helixPct === 0) delete p.helixPct;
 
   // Destinos en el sistema natal (ya explorado).
-  if (!(p.ships.colonizadora ?? 0) || !isExplored(state, p.coords)) return;
+  if (!isExplored(state, p.coords)) return;
   const sys = systemAt(state, p.coords);
-  if (wantColony) {
+  if (wantColony && (p.ships.colonizadora ?? 0) > 0) {
     const best = sys.bodies.filter((b) => colonyCheck(state, p.coords, b.id).ok).sort((a, b) => b.habitability - a.habitability)[0];
     if (best) {
       const target = { type: "cuerpo" as const, coords: { ...p.coords, position: best.position }, body: best.id };
@@ -169,7 +173,7 @@ export function expansionStep(state: GameState, planetId: string) {
       }
     }
   }
-  if (wantOutpost) {
+  if (wantOutpost && (p.ships.nave_avanzada ?? 0) > 0) {
     const asOutpost = (id: string) => {
       const c = outpostCheck(state, p.coords, id);
       return c.ok && c.kind === "puesto";
@@ -177,7 +181,7 @@ export function expansionStep(state: GameState, planetId: string) {
     const site = sys.bodies.find((b) => b.kind === "asteroide" && asOutpost(b.id)) ?? sys.bodies.find((b) => asOutpost(b.id));
     if (site) {
       const target = { type: "cuerpo" as const, coords: { ...p.coords, position: site.position }, body: site.id };
-      if (planMission(state, planetId, "puesto", target, { colonizadora: 1 }).ok) sendMission(state, planetId, "puesto", target, { colonizadora: 1 }, state.now);
+      if (planMission(state, planetId, "puesto", target, { nave_avanzada: 1 }).ok) sendMission(state, planetId, "puesto", target, { nave_avanzada: 1 }, state.now);
     }
   }
 }

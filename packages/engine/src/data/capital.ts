@@ -17,6 +17,18 @@
 import type { BuildingId } from "./buildings";
 import type { GoodId } from "./goods";
 
+/**
+ * Cupo de asentamientos por era (nivel del Alto Mando de la capital, índice 0
+ * a 10): colonias aparte de la capital, y puestos avanzados más lunas (las de
+ * la capital no cuentan). Pensado para el multijugador masivo: nadie ocupa
+ * media galaxia. Lo que ya tengas por encima del cupo se queda; solo no puedes
+ * fundar más hasta subir de era.
+ */
+export const SETTLE_CAPS = {
+  colonias: [2, 2, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  puestos: [3, 3, 3, 4, 5, 6, 7, 8, 10, 11, 12],
+} as const;
+
 export const COMMAND = {
   /** Puntos de mando que gasta cada tipo de asentamiento (la capital no cuenta). */
   cost: { planeta: 3, luna: 1, puesto: 0.5 },

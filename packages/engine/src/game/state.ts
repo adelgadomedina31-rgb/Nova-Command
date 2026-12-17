@@ -18,7 +18,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -585,6 +585,7 @@ export type GameEvent =
   | { at: number; type: "nido_nuevo"; nestName: string; tier: number; coords: Coords }
   | { at: number; type: "investigacion_terminada"; tech: TechId; level: number }
   | { at: number; type: "colonia_fundada"; planetId: string; name: string; kind: BodyOwnership }
+  | { at: number; type: "puesto_perdido"; name: string }
   | { at: number; type: "yacimiento_agotado"; planetId: string }
   | { at: number; type: "oficial_asciende"; officerId: number; name: string; level: number }
   | { at: number; type: "oficial_caido"; officerId: number; name: string; captured: boolean }

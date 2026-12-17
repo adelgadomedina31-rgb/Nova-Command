@@ -2,7 +2,7 @@
  * Fase 5 · Reglas de la capital: capacidad de mando, Astillero Capital y
  * biomas (los datos están en data/capital.ts).
  */
-import { BIOME, BIOMES, BUILDING_ERA, CAPITAL_YARD, COMMAND, ERAS, ERA_CAPS, UNIT_ERA, biomeAffine, type BiomeId } from "../data/capital";
+import { BIOME, BIOMES, BUILDING_ERA, CAPITAL_YARD, COMMAND, ERAS, ERA_CAPS, SETTLE_CAPS, UNIT_ERA, biomeAffine, type BiomeId } from "../data/capital";
 import { BUILDINGS, type BuildingId } from "../data/buildings";
 import { TECHS, type TechId } from "../data/research";
 import { ITEM_NAMES, type GoodId } from "../data/goods";
@@ -30,6 +30,50 @@ export function commandUsed(state: GameState): number {
 /** Capacidad de mando: Alto Mando de la capital y Administración imperial. */
 export function commandCapacity(state: GameState, altoMando = homePlanet(state).buildings.alto_mando ?? 0): number {
   return COMMAND.base + COMMAND.perLevel * altoMando + COMMAND.perAdminLevel * (state.research.administracion_imperial ?? 0);
+}
+
+// ───────────────────────────── Cupo de asentamientos por era ─────────────────────────────
+
+export type SettleSlot = "colonias" | "puestos";
+
+/** Hueco del cupo que ocupa un asentamiento (null: la capital y sus lunas no cuentan). */
+export function settleSlotOf(state: GameState, p: Planet): SettleSlot | null {
+  if (p.owner && p.owner !== state.player.id) return null;
+  if (isCapital(state, p)) return null;
+  if ((p.kind ?? "planeta") === "planeta") return "colonias";
+  const home = homePlanet(state);
+  const capitalMoon = p.kind === "luna" && p.coords.galaxy === home.coords.galaxy && p.coords.system === home.coords.system && p.body.startsWith(`${home.body}l`);
+  return capitalMoon ? null : "puestos";
+}
+
+/** Cupo de colonias y de puestos (con lunas) que da la era actual. null en partidas sin eras. */
+export function settleCaps(state: GameState): Record<SettleSlot, number> | null {
+  if (!erasOn(state)) return null;
+  const am = Math.min(SETTLE_CAPS.colonias.length - 1, Math.max(0, homePlanet(state).buildings.alto_mando ?? 0));
+  return { colonias: SETTLE_CAPS.colonias[am]!, puestos: SETTLE_CAPS.puestos[am]! };
+}
+
+/** Asentamientos que ya ocupan cada cupo. */
+export function settleUsed(state: GameState): Record<SettleSlot, number> {
+  const out: Record<SettleSlot, number> = { colonias: 0, puestos: 0 };
+  for (const p of state.planets) {
+    const s = settleSlotOf(state, p);
+    if (s) out[s]++;
+  }
+  return out;
+}
+
+/** Por qué no cabe otro asentamiento de ese tipo (null si cabe). `flying`: los que ya van de camino. */
+export function settleCapLock(state: GameState, slot: SettleSlot, flying = 0): string | null {
+  const caps = settleCaps(state);
+  if (!caps) return null;
+  const used = settleUsed(state)[slot] + flying;
+  if (used < caps[slot]) return null;
+  const am = homePlanet(state).buildings.alto_mando ?? 0;
+  const next = SETTLE_CAPS[slot].findIndex((n, i) => i > am && n > caps[slot]);
+  const what = slot === "colonias" ? "colonias" : "puestos avanzados y lunas";
+  const up = next > 0 ? `: sube el Alto Mando a ${next} para tener ${SETTLE_CAPS[slot][next]}` : "";
+  return `Cupo de ${what} lleno (${used} de ${caps[slot]}${flying > 0 ? ", contando las naves de camino" : ""})${up}`;
 }
 
 /** Puntos de más (0 si cabes). */
@@ -103,7 +147,7 @@ export const biomeSpeed = (p: Planet, b: BuildingId) => (biomeAffine(p.biome, b)
 export const biomeEnergy = (p: Planet, b: BuildingId) => (biomeAffine(p.biome, b) ? 1 - BIOME.energy : 1);
 
 /** ¿Tiene el bioma de ese planeta mena que extraer? */
-export const biomeHasOre = (p: Planet) => !!p.biome && Object.keys(BIOMES[p.biome].ore).length > 0 && (p.kind ?? "planeta") === "planeta";
+export const biomeHasOre = (p: Planet) => !!p.biome && Object.keys(BIOMES[p.biome].ore).length > 0 && ((p.kind ?? "planeta") === "planeta" || p.kind === "puesto");
 
 // ───────────────────────────── Fase 5b: eras del Alto Mando ─────────────────────────────
 

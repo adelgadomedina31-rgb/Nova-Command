@@ -4,7 +4,7 @@ import {
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatioOn, MOONS, phalanxRange, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatioOn, MOONS, phalanxRange, OUTPOSTS, radarRange, OUTPOST_INDUSTRY, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
   homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates, ERAS, ERA_CAPS,
 } from "@nova/engine";
 import { CommandPanel, EraPanel } from "./capital-ui";
@@ -730,11 +730,11 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias", "cargador_celdas"] },
   {
     id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "astillero_capital", "fabrica_municion", "base_lunar", "dique_lunar"],
+    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "astillero_capital", "fabrica_municion", "base_lunar", "dique_lunar", "muelle_atraque"],
   },
   { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_menas", "almacen_intermedios", "almacen_refinados", "puerto_comercial"] },
   {
-    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada", "phalanx_lunar"],
+    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada", "phalanx_lunar", "antena_espacio"],
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
@@ -797,7 +797,11 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
             {bonusParts(planet.bonus).map(([r, pct]) => (
               <span key={r} className="chip good-chip">+{pct} % <ResIcon r={r} size={14} /></span>
             ))}
-            {planet.kind === "puesto" && <span className="chip">Solo extracción, almacenes, energía y defensas</span>}
+            {planet.kind === "puesto" && (
+              <span className="chip" title="Un puesto avanzado no tiene laboratorio ni astilleros">
+                Extracción, almacenes, energía, defensas, antena y muelle{planet.biome && OUTPOST_INDUSTRY[planet.biome].length > 0 ? ` · industria: ${OUTPOST_INDUSTRY[planet.biome].map((b) => BUILDINGS[b].name).join(", ")}` : ""}
+              </span>
+            )}
             {planet.kind === "luna" && <span className="chip">Luna {MOON_SIZE_NAMES[moonSizeOf(planet)]}</span>}
             {planet.kind === "planeta" && <span className="chip">Población {num(population(planet))}</span>}
             {planet.biome && (
@@ -983,6 +987,8 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     }
     case "base_lunar": return `${1 + 3 * level} casillas en la luna`;
     case "dique_lunar": return `${level >= MOONS.dockLargeLevel && moonSizeOf(p) !== "pequena" ? "Muelle avanzado: repara hasta naves grandes" : level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
+    case "antena_espacio": return `Vigila ${radarRange(level)} ${radarRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * OUTPOSTS.radarPerLevel * 100)} % de aviso de los ataques que salen de ahí${energyUse}`;
+    case "muelle_atraque": return `Tus flotas pueden atracar aquí y salir en rutas${energyUse}`;
     case "phalanx_lunar": return `Vigila ${phalanxRange(level)} ${phalanxRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * MOONS.phalanxPerLevel * 100)} % de aviso de incursiones${energyUse}`;
     case "extractor_raros": {
       const r = rareRates(game, p, 1);
@@ -1215,6 +1221,8 @@ function describe(e: GameEvent): string {
       return `Una banda pirata nueva se instaló en [${e.coords.galaxy}:${e.coords.system}:${e.coords.position}]: ${e.nestName} (nivel ${e.tier})`;
     case "colonia_fundada":
       return e.kind === "luna" ? `Luna ocupada: ${e.name}` : `${SETTLEMENT_NAMES[e.kind]} fundado${e.kind === "puesto" ? "" : "a"}: ${e.name}`;
+    case "puesto_perdido":
+      return `Puesto avanzado perdido: ${e.name} cayó bombardeado`;
     case "yacimiento_agotado":
       return "Un puesto avanzado agotó su yacimiento: sus minas ya no producen";
     case "oficial_asciende":

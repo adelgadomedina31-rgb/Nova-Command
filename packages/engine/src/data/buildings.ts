@@ -67,7 +67,10 @@ export type BuildingId =
   // Fase 5: capital y colonias especializadas.
   | "alto_mando"
   | "astillero_capital"
-  | "extractor_menas";
+  | "extractor_menas"
+  // Puestos avanzados: radar de espacio profundo y muelle de atraque.
+  | "antena_espacio"
+  | "muelle_atraque";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa" | "diplomacia";
 
@@ -409,6 +412,22 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2500, silicio: 1500, helio3: 500 }, costGrowth: 1.7, energyUse: 15,
     requires: { mina_ferrita: 6 }, requiresTech: { mineria_espacial: 2 },
     description: "Perfora la corteza de los planetas de bioma férrico, silíceo o equilibrado y saca un poco de mena (titanita, cobre o neodimio, según el bioma) a ritmo bajo. Se para con el Almacén de menas lleno. Los cúmulos de asteroides siguen siendo la fuente grande.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Puestos avanzados: vigilancia del espacio profundo y muelle de carga.
+  antena_espacio: def({
+    id: "antena_espacio", name: "Antena de espacio profundo", kind: "ciencia",
+    baseCost: { ferrita: 3000, silicio: 5000, helio3: 1500 }, costGrowth: 1.8, energyUse: 12,
+    requiresTech: { sensores: 1 }, onlyOn: ["puesto"],
+    description: "Solo en puestos avanzados. Vigila los sistemas a tantos saltos como su nivel (en esta galaxia). Las flotas que salen de esa zona contra cualquiera de tus asentamientos se detectan antes: +5 % del vuelo por nivel (con el tope de los Sensores, 55 %). Los nidos piratas a su alcance dejan de estar ocultos.",
+  }),
+  muelle_atraque: def({
+    id: "muelle_atraque", name: "Muelle de atraque", kind: "industria",
+    baseCost: { ferrita: 2000, silicio: 1500, helio3: 500 }, costGrowth: 1.8, energyUse: 5,
+    onlyOn: ["puesto"],
+    description: "Solo en puestos avanzados. Atraque para flotas: tus naves pueden tener base aquí, volver aquí de sus misiones y salir en rutas logísticas hacia la capital o tus colonias. No fabrica ni repara naves.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

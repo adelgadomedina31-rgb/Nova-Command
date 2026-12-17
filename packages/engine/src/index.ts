@@ -19,6 +19,7 @@ export * from "./game/terrain";
 export * from "./game/techtree";
 export * from "./game/colonies";
 export * from "./game/moons";
+export * from "./game/outposts";
 export * from "./game/army";
 export * from "./game/orders";
 export * from "./game/industry";

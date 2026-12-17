@@ -18,6 +18,8 @@
 import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
 import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
+import type { BiomeId } from "../data/capital";
+import { settleCapLock } from "./capital";
 import { MOONS } from "./moons";
 import { emptyBuildings, emptyMilitary, getPlanet, homePlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
 
@@ -87,6 +89,8 @@ export function colonyCheck(state: GameState, c: Coords, bodyId: string): Settle
   const tech = state.research.terraformacion ?? 0;
   const hab = habitability(state, c, body);
   const dome = t.domeLevel !== undefined && tech >= t.domeLevel;
+  const cap = settleCapLock(state, "colonias");
+  if (cap) return { ok: false, reason: cap };
   if (hab < COLONIES.minHabitability && !dome) {
     const how = t.domeLevel ? `Terraformación ${t.domeLevel} (${t.id === "gaseoso" ? "estaciones flotantes" : "cúpulas"})` : "terraformarlo antes";
     return { ok: false, reason: `Habitabilidad ${hab}: hace falta 60 o ${how}` };
@@ -106,10 +110,16 @@ export function outpostCheck(state: GameState, c: Coords, bodyId: string): Settl
     // Las lunas de tus planetas forman parte de la colonia; las de un gigante
     // gaseoso (Fase 6) son bases lunares aunque el gigante no sea tuyo.
     const parentOwned = !!ownerOf(state, c, body.parent!);
-    return { ok: true, kind: parentOwned || moonOfGasGiant(sys, body) ? "luna" : "puesto", body };
+    const kind: BodyOwnership = parentOwned || moonOfGasGiant(sys, body) ? "luna" : "puesto";
+    // Las lunas de la capital no cuentan para el cupo; las demás, como puestos.
+    const home = homePlanet(state);
+    const capitalMoon = c.galaxy === home.coords.galaxy && c.system === home.coords.system && body.parent === home.body;
+    const cap = capitalMoon ? null : settleCapLock(state, "puestos");
+    return cap ? { ok: false, reason: cap } : { ok: true, kind, body };
   }
-  if (body.kind === "asteroide") return { ok: true, kind: "puesto", body };
-  if (habitability(state, c, body) >= COLONIES.minHabitability) return { ok: false, reason: "Este planeta es habitable: mejor una colonia" };
+  if (body.kind !== "asteroide" && habitability(state, c, body) >= COLONIES.minHabitability) return { ok: false, reason: "Este planeta es habitable: mejor una colonia" };
+  const cap = settleCapLock(state, "puestos");
+  if (cap) return { ok: false, reason: cap };
   return { ok: true, kind: "puesto", body };
 }
 
@@ -159,9 +169,27 @@ export function placementLock(p: Planet, b: BuildingId, state?: GameState): stri
   const allowed = BUILDINGS[b].onlyOn ?? ["planeta"];
   if (allowed.includes(kind)) return null;
   if (kind === "luna") return "No se puede construir en una luna";
-  if (kind === "puesto") return "No se puede construir en un puesto avanzado";
+  if (kind === "puesto") {
+    // Un puesto en un planeta admite la industria de su bioma (base minera y refinado).
+    const biome = p.biome;
+    if (biome && OUTPOST_INDUSTRY[biome].includes(b)) return null;
+    const what = biome && OUTPOST_INDUSTRY[biome].length > 0 ? OUTPOST_INDUSTRY[biome].map((x) => BUILDINGS[x].name).join(", ") : null;
+    return what ? `En este puesto avanzado solo se construye la industria de su bioma: ${what}` : "No se puede construir en un puesto avanzado";
+  }
   return "Solo en lunas";
 }
+
+/**
+ * Industria que admite un puesto avanzado en un planeta según su bioma: la
+ * base minera (Extractor de menas, si el bioma tiene menas) y la refinería de
+ * su especialidad. En asteroides y lunas ajenas, solo extracción.
+ */
+export const OUTPOST_INDUSTRY: Record<BiomeId, BuildingId[]> = {
+  ferrico: ["extractor_menas", "fundicion"],
+  siliceo: ["extractor_menas", "planta_electromagnetica"],
+  volatil: ["refineria"],
+  equilibrado: ["extractor_menas"],
+};
 
 const SIZE_INDEX: Record<MoonSize, number> = { pequena: 0, mediana: 1, grande: 2 };
 
@@ -195,8 +223,12 @@ export function dockCanRepair(p: Planet, classId: string): boolean {
   return true; // cazas, fragatas y naves de apoyo
 }
 
-/** Puede recibir flotas: planetas siempre; lunas con dique lunar. */
+/**
+ * Puede recibir flotas: planetas siempre; lunas con dique lunar; puestos
+ * avanzados con Muelle de atraque.
+ */
 export function canHostFleet(p: Planet): boolean {
+  if (p.kind === "puesto") return (p.buildings.muelle_atraque ?? 0) >= 1;
   return p.kind === "planeta" || (p.kind === "luna" && (p.buildings.dique_lunar ?? 0) >= 1);
 }
 
@@ -212,7 +244,8 @@ export function foundSettlement(state: GameState, c: Coords, body: Body, kind: B
     kind,
     body: body.id,
     bodyType: body.type,
-    ...(kind === "planeta" && body.biome ? { biome: body.biome } : {}),
+    // Los puestos en planetas también guardan el bioma: marca su industria.
+    ...((kind === "planeta" || kind === "puesto") && body.kind === "planeta" && body.biome ? { biome: body.biome } : {}),
     fields: 0,
     maxFields: fields,
     traits: [...body.traits],

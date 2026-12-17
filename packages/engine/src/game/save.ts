@@ -516,6 +516,29 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 26, routes };
   },
+  // v26 → v27 (puestos avanzados): Antena de espacio profundo y Muelle de atraque
+  // a 0; los puestos que ya estaban en un planeta toman el bioma del planeta
+  // (marca qué industria admiten). Lo demás sigue igual: las colonizadoras en
+  // camino a montar un puesto lo siguen montando.
+  26: (raw) => {
+    const seed = raw.seed as number;
+    const list = (raw.planets as Raw[]) ?? [];
+    const homeId = (raw.homeId as string) ?? (list[0]?.id as string);
+    const home = list.find((p) => p.id === homeId)?.coords as { galaxy: number; system: number; position: number } | undefined;
+    const planets = list.map((p) => {
+      const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+      b.antena_espacio = b.antena_espacio ?? 0;
+      b.muelle_atraque = b.muelle_atraque ?? 0;
+      const out: Raw = { ...p, buildings: b };
+      if (p.kind === "puesto" && !p.biome) {
+        const c = p.coords as { galaxy: number; system: number };
+        const body = findBody(generateSystem(seed, c.galaxy, c.system, home), p.body as string);
+        if (body?.kind === "planeta" && body.biome) out.biome = body.biome;
+      }
+      return out;
+    });
+    return { ...raw, schemaVersion: 27, planets };
+  },
 };
 
 /** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */

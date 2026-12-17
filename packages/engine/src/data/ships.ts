@@ -256,6 +256,12 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     hull: 3000, shield: 100, shieldType: "deflector", speed: 2500,
     weapons: [], cost: { ferrita: 10000, silicio: 20000, helio3: 10000 }, supplyDays: 30, combatant: false, cargo: 7500, fuel: 120,
   }),
+  // Puestos avanzados: nave pequeña y barata que monta el puesto y se queda allí.
+  nave_avanzada: ship({
+    id: "nave_avanzada", name: "Nave de avanzada", tags: ["apoyo"], hullClass: "M", sizePoints: 0, signature: 4,
+    hull: 1500, shield: 50, shieldType: "deflector", speed: 3000,
+    weapons: [], cost: { ferrita: 4000, silicio: 6000, helio3: 2000 }, supplyDays: 20, combatant: false, cargo: 3000, fuel: 80,
+  }),
   terraformadora: ship({
     id: "terraformadora", name: "Nave terraformadora", tags: ["apoyo"], hullClass: "L", sizePoints: 0, signature: 7,
     hull: 4000, shield: 150, shieldType: "deflector", speed: 2000,

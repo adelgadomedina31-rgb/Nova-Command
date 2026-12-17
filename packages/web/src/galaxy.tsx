@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, constellationName, BIOMES, COMMAND, commandCapacity, commandUsed,
-  distance, habitability, isExplored, outpostCheck, outpostCount, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
+  distance, habitability, isExplored, outpostCheck, outpostCount, settleCaps, settleUsed, ownerOf, region, regionOf, regionSystems, terraformCheck, moonSize, MOON_SIZE_NAMES,
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
   NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
   DIPLO_STATUS, diploStatus,
@@ -260,7 +260,11 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
         </div>
 
         <div className="g3-stats small muted glass">
-          Colonias {colonyCount(game)} · puestos {outpostCount(game)} · mando {dec(commandUsed(game))}/{dec(commandCapacity(game))} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
+          {(() => {
+            const caps = settleCaps(game);
+            const used = settleUsed(game);
+            return caps ? <>Colonias {used.colonias}/{caps.colonias} · puestos y lunas {used.puestos}/{caps.puestos} ·</> : <>Colonias {colonyCount(game)} · puestos {outpostCount(game)} ·</>;
+          })()} mando {dec(commandUsed(game))}/{dec(commandCapacity(game))} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
         </div>
 
         <SystemOverview
@@ -538,7 +542,7 @@ function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: Sta
           </div>
           {terraforming && <div className="small effect">Terraformadora en órbita</div>}
           {mining && <div className="small effect">Flota minera trabajando aquí</div>}
-          {enRoute && <div className="small effect">Colonizadora de camino</div>}
+          {enRoute && <div className="small effect">Nave de asentamiento de camino</div>}
           {!owner && actions.length === 0 && why && body.kind === "planeta" && <div className="small muted">{why}</div>}
           {!owner && !enRoute && actions.some((a) => a.kind === "colonizacion") && commandUsed(game) + COMMAND.cost.planeta > commandCapacity(game) && (
             <div className="small warn">Como colonia te pasarías de tu capacidad de mando: sube el Alto Mando de la capital para no perder producción.</div>
