@@ -40,7 +40,7 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "caza_bombardero", facility: "hangar", level: 5, tech: { ingenieria_estructural: 3, coheteria: 3, quimica_municion: 2, escudos: 1, propulsion_combustion: 3 }, role: "Torpedos ligeros contra defensas y fragatas." },
   { id: "fragata", facility: "astillero_pequeno", level: 1, tech: { ingenieria_estructural: 2, balistica: 2, escudos: 1, propulsion_combustion: 3 }, role: "Línea básica y barata. Fuerte contra cazas." },
   { id: "fragata_escolta", facility: "astillero_pequeno", level: 3, tech: { ingenieria_estructural: 3, balistica: 3, escudos: 2, electronica: 2 }, role: "Antiaérea: protege a la flota de cazas y bombarderos." },
-  { id: "satelite_solar", facility: "astillero_pequeno", level: 1, tech: {}, role: "Energía sin límite: cada uno da 30. Se queda en órbita y cada ataque al planeta destruye una parte, aunque ganes." },
+  { id: "satelite_solar", facility: "astillero_pequeno", level: 1, tech: {}, role: "Energía sin límite: cada uno da 30. Se queda en órbita baja: cae una parte si se pelea en órbita baja o si el enemigo vence a tu flota y llega a la órbita." },
   { id: "sonda", facility: "astillero_pequeno", level: 1, tech: { sensores: 1 }, role: "Espía nidos piratas y planetas." },
   { id: "sonda_minera", facility: "astillero_pequeno", level: 1, tech: { sensores: 1, mineria_espacial: 1 }, role: "Prospecta un cúmulo de asteroides: vuelve con qué mena lleva cada asteroide y cuánta, para elegir el orden de minado antes de mandar la flota." },
   { id: "carguero_ligero", facility: "astillero_pequeno", level: 1, tech: { propulsion_combustion: 2 }, role: "Lleva 5.000 de carga: botín y transporte." },

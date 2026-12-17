@@ -18,6 +18,7 @@ import { COLONIES, maxLevelOn, moonSizeOf, placementLock, refreshFields } from "
 import { depotCapacity, depotOf, refillDepot } from "./army";
 import { CELL_CHARGER, SUPPLY_DEPOT } from "../data/ammo";
 import { MOON_SIZE_NAMES } from "../data/universe";
+import { batteryInputOn, refineYieldOn } from "./moons";
 import { BATTERY, GOODS_STORE, HELIX, STORE_BUILDING, STORE_CAT_GOODS, rareYieldOf, storeCatOf, type GoodId, type Goods, type StoreCat } from "../data/goods";
 import { updatePower } from "./power";
 import { biomeEnergy, biomeHasOre, biomeSpeed, buildingEraRequirements, commandPenalty, eraCost, techEraRequirements } from "./capital";
@@ -300,13 +301,21 @@ export function stepBattery(p: Planet, energy: EnergyBalance, hours: number, spe
   }
   const room = batteryCapacity(p) - stored;
   // Primero gasta celdas brutas de la Planta electromagnética; sin ellas, silicio.
+  // Fase 6: en una luna cada batería gasta menos (refinado lunar).
   const cells = p.goods?.celda_bruta ?? 0;
-  const n = Math.min(room, batteryChargeRate(p, energy, speed) * hours, cells / BATTERY.celdas + p.resources.silicio / BATTERY.silicio);
+  const { celdas, silicio } = batteryInputs(p);
+  const n = Math.min(room, batteryChargeRate(p, energy, speed) * hours, cells / celdas + p.resources.silicio / silicio);
   if (n <= 0) return;
-  const fromCells = Math.min(n, cells / BATTERY.celdas);
-  if (fromCells > 0) addStock(p, "celda_bruta", -fromCells * BATTERY.celdas);
-  p.resources.silicio = Math.max(0, p.resources.silicio - (n - fromCells) * BATTERY.silicio);
+  const fromCells = Math.min(n, cells / celdas);
+  if (fromCells > 0) addStock(p, "celda_bruta", -fromCells * celdas);
+  p.resources.silicio = Math.max(0, p.resources.silicio - (n - fromCells) * silicio);
   addStock(p, "bateria", n);
+}
+
+/** Celdas brutas (o silicio, sin celdas) que gasta cada batería en ese asentamiento (menos en una luna). */
+export function batteryInputs(p: Pick<Planet, "kind">): { celdas: number; silicio: number } {
+  const f = batteryInputOn(p);
+  return { celdas: BATTERY.celdas * f, silicio: BATTERY.silicio * f };
 }
 
 /** Cuándo se vacían las baterías que cubren un déficit, o se llena el banco (Infinity si no). */
@@ -353,6 +362,9 @@ export function goodsCapacity(p: Planet, g: GoodId): number {
 /** Helio-3 por unidad de hélix en la Planta (Catálisis de hélix lo baja). */
 export const helixRatio = (research?: Record<TechId, number>) =>
   Math.max(HELIX.minRatio, HELIX.ratio - HELIX.catalysisRatio * (research?.catalisis_helix ?? 0));
+
+/** Helio-3 por unidad de hélix en ese asentamiento (Fase 6: menos en una luna). */
+export const helixRatioOn = (p: Pick<Planet, "kind">, research?: Record<TechId, number>) => helixRatio(research) / refineYieldOn(p);
 
 /** Helio-3 por hora que puede consumir la Planta de hélix a pleno (sin contar el ritmo ni la energía). */
 export function helixPlantCap(p: Planet, ctx: EconomyContext | GameSpeed): number {
@@ -485,7 +497,7 @@ export function productionRates(p: Planet, ctx: EconomyContext | GameSpeed): Rat
     const fresh = Math.max(0, perHour.helio3);
     use = Math.max(0, p.helixFromStock && p.resources.helio3 > 1e-6 ? cap : Math.min(cap, fresh));
     perHour.helio3 -= use;
-    helix = use / helixRatio(c.research);
+    helix = use / helixRatioOn(p, c.research);
   }
   const batteries = energy.fromBattery ? -batteryDrainRate(energy, c.speed) : batteryChargeRate(p, energy, c.speed);
   if (!c.state) return { perHour, energy, helix, batteries };

@@ -4,7 +4,7 @@ import {
   canResearch, shortageOf, capacities, createGame, deserialize, energyBalance, enqueueBuild, enqueueResearch, nextLevel,
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
-  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatio, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
+  systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatioOn, MOONS, phalanxRange, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
   homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates, ERAS, ERA_CAPS,
 } from "@nova/engine";
 import { CommandPanel, EraPanel } from "./capital-ui";
@@ -732,7 +732,7 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   },
   { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_menas", "almacen_intermedios", "almacen_refinados", "puerto_comercial"] },
   {
-    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada"],
+    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada", "phalanx_lunar"],
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
@@ -818,9 +818,11 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
       {planet.kind === "luna" && (
         <section className="panel intro">
           <div className="small">
-            Las lunas son puestos de apoyo: minas, defensas, una fábrica de munición pequeña y el <b>Dique lunar</b>, donde tus flotas atracan,
-            repostan hélix y munición y se reparan. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
-            el dique y la fábrica.
+            Las lunas son bases de apoyo: minas, defensas, una fábrica de munición pequeña y el <b>Dique lunar</b>, donde tus flotas atracan,
+            repostan hélix y munición y se reparan (a nivel 6, también naves grandes). La <b>Red Phalanx lunar</b> vigila los sistemas
+            vecinos y adelanta el aviso de incursiones. <b>Refinado lunar:</b> aquí la Planta de hélix y la Refinería sacan un 25 % más de hélix
+            y cada batería gasta un 25 % menos. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
+            el dique, el Phalanx y la fábrica.
           </div>
         </section>
       )}
@@ -978,7 +980,8 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       return `${num(c.proyectil)} proyectiles, ${num(c.misil)} misiles, ${num(c.celda)} celdas · polvorín ${num(magazineCapacity(p))}${energyUse}`;
     }
     case "base_lunar": return `${1 + 3 * level} casillas en la luna`;
-    case "dique_lunar": return `${level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
+    case "dique_lunar": return `${level >= MOONS.dockLargeLevel && moonSizeOf(p) !== "pequena" ? "Muelle avanzado: repara hasta naves grandes" : level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
+    case "phalanx_lunar": return `Vigila ${phalanxRange(level)} ${phalanxRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * MOONS.phalanxPerLevel * 100)} % de aviso de incursiones${energyUse}`;
     case "extractor_raros": {
       const r = rareRates(game, p, 1);
       const parts = (Object.keys(r) as GoodId[]).map((g) => `${num(r[g] ?? 0)} ${ITEM_NAMES[g].toLowerCase()}/h`);
@@ -1000,7 +1003,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     case "planta_baterias": return `Hasta ${num(batteryPlantMax({ ...p, batteryPct: 100 }, game.speed))} baterías/h con energía de sobra`;
     case "planta_helix": {
       const cap = helixPlantCap(p, ctx);
-      return `Refina hasta ${num(cap)} helio-3/h → ${num(cap / helixRatio(game.research))} hélix/h${energyUse}`;
+      return `Refina hasta ${num(cap)} helio-3/h → ${num(cap / helixRatioOn(p, game.research))} hélix/h${p.kind === "luna" ? " (refinado lunar +25 %)" : ""}${energyUse}`;
     }
     case "refineria": {
       const r = refineryRate(game, { ...p, refinery: "helix" }, 1);

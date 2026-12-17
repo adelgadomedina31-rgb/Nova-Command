@@ -4,11 +4,11 @@
  * baterías, y el hélix guardado frente a la capacidad del depósito.
  */
 import {
-  BATTERY, BUILDINGS, SHIP_CLASSES, cellChargeRate, cellChargerMax, setCellPct, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatio, productionRates,
+  BATTERY, BUILDINGS, SHIP_CLASSES, cellChargeRate, cellChargerMax, setCellPct, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatioOn, batteryInputs, productionRates,
   setBatteryPct, setHelixPct, setHelixFromStock, TANKER, type GameState, type Planet,
 } from "@nova/engine";
 import { PctSlider, type Act } from "./common";
-import { duration, num, signed } from "./format";
+import { dec, duration, num, signed } from "./format";
 import { EnergyIcon, GoodIcon } from "./res";
 
 const HOUR = 3_600_000;
@@ -60,12 +60,12 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
   const hxCap = helixCapacity(planet);
   const hxPlant = planet.buildings.planta_helix ?? 0;
   const hxDepot = planet.buildings.deposito_helix ?? 0;
-  const ratio = helixRatio(game.research);
+  const ratio = helixRatioOn(planet, game.research);
   const plantCap = helixPlantCap(planet, ctx) * e.ratio * ((planet.helixPct ?? 100) / 100);
   const fresh = productionRates({ ...planet, buildings: { ...planet.buildings, planta_helix: 0 } }, ctx).perHour.helio3;
 
   let batNote: string;
-  if (rate > 0) batNote = `Cargando ${num(rate)} baterías/h · llenas en ${duration(((cap - bat) / rate) * HOUR)} · gasta ${num(rate * BATTERY.silicio)} de silicio/h`;
+  if (rate > 0) batNote = `Cargando ${num(rate)} baterías/h · llenas en ${duration(((cap - bat) / rate) * HOUR)} · gasta ${num(rate * batteryInputs(planet).silicio)} de silicio/h`;
   else if (rate < 0) batNote = `Cubriendo un déficit: gasta ${num(-rate)} baterías/h · vacías en ${duration((bat / -rate) * HOUR)}`;
   else if (plant === 0) batNote = "Sin Planta de baterías: no se fabrican. Constrúyela en Planeta → Energía.";
   else if (bat >= cap) batNote = "Banco lleno: la planta espera. Amplía el Banco de baterías para guardar más.";
@@ -121,7 +121,7 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
         <div className="etiles">
           <Tile k="Planta de baterías" v={`Nv ${plant}`} sub={plant > 0 ? `hasta ${num(plantMax)}/h a este ritmo` : "sin construir"} />
           <Tile k="Banco de baterías" v={`Nv ${bank}`} sub={`tope ${num(cap)}`} />
-          <Tile k="Coste" v={`${BATTERY.celdas} celda bruta`} sub={`o ${BATTERY.silicio} de silicio sin celdas · + ${BATTERY.energy} de energía cada una`} />
+          <Tile k="Coste" v={`${dec(batteryInputs(planet).celdas)} celda bruta`} sub={`o ${dec(batteryInputs(planet).silicio)} de silicio sin celdas · + ${BATTERY.energy} de energía cada una${planet.kind === "luna" ? " · refinado lunar: −25 %" : ""}`} />
         </div>
         {plant > 0 && (
           <PctSlider

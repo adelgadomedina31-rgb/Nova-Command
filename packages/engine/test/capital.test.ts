@@ -211,8 +211,8 @@ describe("Fase 5: Extractor de menas", () => {
 });
 
 describe("Fase 5: guardado v23", () => {
-  it("la versión del guardado es la 24 (Fase 5b)", () => {
-    expect(SCHEMA_VERSION).toBe(24);
+  it("la versión del guardado es la 25 (Fase 6)", () => {
+    expect(SCHEMA_VERSION).toBe(25);
   });
 
   it("migra una v22 sin penalización: Alto Mando que cubre las colonias, Astillero Capital al nivel del orbital y biomas", () => {
@@ -231,7 +231,7 @@ describe("Fase 5: guardado v23", () => {
     }
     raw.schemaVersion = 22;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(24);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     const mh = homePlanet(m);
     // 5 colonias × 3 + luna = 16 de 10 pedirían Alto Mando 2 (18), pero la Fase 5b
     // lo sube hasta la era de lo que ya tienes: los dreadnought son de la era 7.

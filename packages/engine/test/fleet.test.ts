@@ -234,7 +234,7 @@ describe("piratas", () => {
     expect(p.defenses.centinela! + (p.defenses.enjambre ?? 0)).toBeGreaterThan(0);
   });
 
-  it("los satélites solares caen en cada ataque al planeta, aunque ganes", () => {
+  it("sin flota que los cubra, los satélites solares caen en cada ataque al planeta, aunque ganes", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     const p = g.planets[0]!;
     p.defenses = { centinela: 6, enjambre: 4 };

@@ -33,6 +33,7 @@ import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } fro
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import { stampDetection } from "./sensors";
+import { underPhalanx } from "./moons";
 import { NPC_POWER, fitFleet, fleetRatio, forceValue, playerForce, powerRatio, rewardForRatio, worldPower } from "./power";
 import { siegeTerrainAt, spaceTerrain } from "./terrain";
 import {
@@ -596,9 +597,12 @@ export function eventReachable(state: GameState, e: WorldEvent): boolean {
   return false;
 }
 
-/** Naves de un suceso que conoces: las amigas te las comparten; las demás, solo con una sonda. */
-export const eventShipsKnown = (e: WorldEvent): Record<string, number> | undefined =>
-  e.intel?.ships ?? (WORLD_EVENTS[e.kind].side === "amiga" ? e.ships : undefined);
+/**
+ * Naves de un suceso que conoces: las amigas te las comparten; las demás, solo
+ * con una sonda o (Fase 6, con la partida) si un Phalanx lunar tuyo vigila su sistema.
+ */
+export const eventShipsKnown = (e: WorldEvent, state?: GameState): Record<string, number> | undefined =>
+  e.intel?.ships ?? (WORLD_EVENTS[e.kind].side === "amiga" || (state && e.ships && underPhalanx(state, e.coords)) ? e.ships : undefined);
 
 /**
  * Fase 5c: las flotas piratas de un suceso nuevo se ajustan a tu fuerza (del 60

@@ -490,6 +490,18 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 24, planets, glory: (raw.glory as number) ?? 1000 };
   },
+  // v24 → v25 (Fase 6, bases lunares estratégicas): la Red Phalanx lunar empieza
+  // a 0 en todos los asentamientos. Las lunas de gigantes gaseosos que ya eran
+  // puestos avanzados se quedan como están; el refinado lunar y el muelle
+  // avanzado no guardan nada.
+  24: (raw) => {
+    const planets = ((raw.planets as Raw[]) ?? []).map((p) => {
+      const b = { ...((p.buildings as Raw) ?? {}) } as Record<string, number>;
+      b.phalanx_lunar = b.phalanx_lunar ?? 0;
+      return { ...p, buildings: b };
+    });
+    return { ...raw, schemaVersion: 25, planets };
+  },
 };
 
 /** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */
