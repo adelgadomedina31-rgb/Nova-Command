@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 29;
+export const SCHEMA_VERSION = 30;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el

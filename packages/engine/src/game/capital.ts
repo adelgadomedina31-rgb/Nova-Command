@@ -205,9 +205,10 @@ export function eraBuildingCap(state: GameState | undefined, b: BuildingId): num
   return ERA_CAPS.buildingBase + ERA_CAPS.buildingPerLevel * am;
 }
 
-/** Nivel máximo de una tecnología con el Alto Mando actual. */
-export function eraTechCap(state: GameState): number {
+/** Nivel máximo de una tecnología con el Alto Mando actual (Estado mayor: el del Alto Mando). */
+export function eraTechCap(state: GameState, tech?: TechId): number {
   if (!erasOn(state)) return Infinity;
+  if (tech === "estado_mayor") return altoMandoLevel(state);
   return ERA_CAPS.techBase + ERA_CAPS.techPerLevel * altoMandoLevel(state);
 }
 
@@ -233,9 +234,10 @@ export function buildingEraRequirements(state: GameState | undefined, p: Planet,
 
 /** Requisito de era de una tecnología (tope por el Alto Mando). */
 export function techEraRequirements(state: GameState, tech: TechId, nextLevel: number): Requirement[] {
-  const cap = eraTechCap(state);
+  const cap = eraTechCap(state, tech);
   if (nextLevel <= cap) return [];
-  return [{ kind: "lugar", label: `Tope de tu era: nivel ${cap}. Sube el Alto Mando (ahora ${altoMandoLevel(state)})`, ok: false, have: nextLevel - 1, need: cap }];
+  const what = tech === "estado_mayor" ? `Estado mayor no pasa del nivel de tu Alto Mando (${cap})` : `Tope de tu era: nivel ${cap}`;
+  return [{ kind: "lugar", label: `${what}. Sube el Alto Mando (ahora ${altoMandoLevel(state)})`, ok: false, have: nextLevel - 1, need: cap }];
 }
 
 /** Alto Mando que pide una nave o defensa. */

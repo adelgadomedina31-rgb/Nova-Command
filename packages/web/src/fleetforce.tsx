@@ -1,12 +1,12 @@
 /**
  * Tus fuerzas: la tarjeta de la flota que envías (como la del escaneo
- * enemigo), los puestos por tipo explicados, y las flotas organizadas con
- * nombre y nave insignia.
+ * enemigo), cuántas flotas de combate puedes tener fuera, y las flotas
+ * organizadas con nombre y nave insignia.
  */
 import { useState } from "react";
 import {
-  FAMILIES, FLAGSHIP_BONUS, SHIP_CLASSES, SLOT_PROFILES, SLOT_ROLES, SLOT_ROLE_NAMES, VERDICT_TEXT, deleteFleetGroup, fleetBrief, fleetGroupsOf, fleetLimits,
-  fleetPositions, flagshipBonus, groupMission, groupReady, hullClassOf, missionProfile, missionSlots, saveFleetGroups, slotRole, unassignedShips, fleetAllocation,
+  FAMILIES, FLEET_COMMAND, SHIP_CLASSES, SLOT_ROLES, SLOT_ROLE_NAMES, VERDICT_TEXT, altoMandoLevel, combatFleetsOut, deleteFleetGroup, erasOn, fleetBrief, fleetCap, fleetGroupsOf,
+  fleetPositions, groupMission, groupReady, hullClassOf, saveFleetGroups, slotRole, unassignedShips, usesFleetSlot, fleetAllocation,
   MISSION_NAMES, targetName, FIRE_ORDERS, FIRE_ORDER_TEXT, FLEET_STANCES, FLEET_STANCE_TEXT, type FireOrder, type FleetStance,
   type Doctrine, type FleetGroup, type GameState, type MissionKind, type Planet, type ScanAdvice, type SlotRole, type WeaponFamily,
 } from "@nova/engine";
@@ -29,62 +29,57 @@ export function sortShipIds(ids: string[]): string[] {
 
 const ROLE_ICON: Record<SlotRole, string> = { militar: "⚔", logistico: "⛽", transporte: "📦", minero: "⛏" };
 
-/** Qué son los puestos, en una frase que se entiende sin haber leído nada. */
-export function SlotsExplainer({ planet, game }: { planet: Planet; game: GameState }) {
-  const lim = fleetLimits(planet, game.research);
+/** Cuántas flotas puedes tener, en una frase que se entiende sin haber leído nada. */
+export function SlotsExplainer({ game }: { planet?: Planet; game: GameState }) {
+  const cap = fleetCap(game);
+  const em = game.research.estado_mayor ?? 0;
   return (
     <details className="slot-help">
-      <summary>¿Qué son los puestos?</summary>
+      <summary>¿Cuántas flotas puedo tener?</summary>
       <p className="small">
-        Los <b>puestos</b> son cuántas naves puede llevar <b>una flota</b>: hasta donde llega su mando. Hay cuatro tipos, cada uno con su cupo, así que las naves
-        de apoyo no quitan sitio a las de combate:
+        Una flota lleva <b>las naves que quieras</b>, de cualquier tipo y en cualquier número: no hay puestos. Lo que se limita es cuántas{" "}
+        <b>flotas de combate</b> (ataques y escoltas) tiene tu imperio fuera a la vez: <b>{FLEET_COMMAND.base}</b> de base y <b>+{FLEET_COMMAND.perLevel}</b> por
+        nivel de <b>Estado mayor</b>
+        {erasOn(game) ? <>, que no pasa del nivel de tu <b>Alto Mando</b> (ahora {altoMandoLevel(game)})</> : null}. Ahora: Estado mayor {em} → <b>{cap}</b> flotas.
       </p>
-      <ul className="small">
-        {SLOT_ROLES.map((r) => <li key={r}><b>{ROLE_ICON[r]} {SLOT_ROLE_NAMES[r].name}:</b> {SLOT_ROLE_NAMES[r].text}</li>)}
-        <li><b>Sondas:</b> no ocupan puesto.</li>
-      </ul>
-      <p className="small">
-        Un escuadrón de hasta {lim.squadron} cazas ocupa un solo puesto militar. El reparto cambia con la misión.{" "}
-        <b>{SLOT_PROFILES.combate.name}</b>: {SLOT_PROFILES.combate.text} <b>{SLOT_PROFILES.extraccion.name}</b>: {SLOT_PROFILES.extraccion.text} Desplegar, transportar o
-        explorar no tienen límite. La <b>nave insignia</b> suma puestos de su tipo (casco M +{FLAGSHIP_BONUS.M}, L +{FLAGSHIP_BONUS.L}, XL +{FLAGSHIP_BONUS.XL}). Suben con los astilleros y con Mando de escuadras e Intendencia; Estado mayor deja tener más flotas de combate fuera a la vez
-        (ahora {lim.attackMissions}).
-      </p>
+      <p className="small">Minar, transportar, desplegar, espiar o explorar no gastan flota de combate. Las mineras no van a atacar.</p>
     </details>
   );
 }
 
-/** Puestos de una flota en una misión: barras por tipo, lo usado y el cupo. */
-export function SlotMeters({ game, planet, kind, ships, flagship, compact }: {
-  game: GameState; planet: Planet; kind: MissionKind; ships: Record<string, number>; flagship?: string; compact?: boolean;
+/** Lo que lleva una flota por papel (sin topes) y, en ataques y escoltas, las flotas de combate que quedan. */
+export function SlotMeters({ game, planet, kind, ships, compact }: {
+  game: GameState; planet: Planet; kind?: MissionKind; ships: Record<string, number>; flagship?: string; compact?: boolean;
 }) {
-  const slots = missionSlots(planet, game.research, kind, flagship);
   const used = fleetPositions(planet, ships).roles;
-  const prof = missionProfile(kind);
-  const fb = flagshipBonus(flagship);
-  if (!slots) {
-    return <div className="slot-free small muted">Sin límite de puestos en {MISSION_NAMES[kind].toLowerCase()}: solo cuentan en ataques, escoltas y minería.</div>;
+  const counts: Record<SlotRole, number> = { militar: 0, logistico: 0, transporte: 0, minero: 0 };
+  for (const [id, n] of Object.entries(ships)) {
+    const r = n > 0 ? slotRole(id) : null;
+    if (r) counts[r] += n;
   }
+  const cap = fleetCap(game);
+  const out = combatFleetsOut(game);
+  const fights = kind ? usesFleetSlot(kind) : false;
   return (
     <div className={`slots ${compact ? "compact" : ""}`}>
-      {!compact && prof && <div className="slots-prof small"><b>{SLOT_PROFILES[prof].name}</b> · {SLOT_PROFILES[prof].text}</div>}
+      {!compact && kind && (
+        <div className="slots-prof small">
+          {fights
+            ? <><b>Flotas de combate fuera: {out} / {cap}</b> · esta flota gasta una. Sin tope de naves.</>
+            : <>{MISSION_NAMES[kind]}: no gasta flota de combate y no tiene tope de naves.</>}
+        </div>
+      )}
       <div className="slots-grid">
-        {SLOT_ROLES.map((r) => {
-          const cap = slots[r];
-          const n = used[r];
-          const over = n > cap;
-          const off = cap === 0;
-          return (
-            <div key={r} className={`slot r-${r} ${over ? "over" : ""} ${off ? "off" : ""}`} title={SLOT_ROLE_NAMES[r].text}>
-              <div className="slot-top">
-                <span className="slot-ico" aria-hidden>{ROLE_ICON[r]}</span>
-                <span className="slot-name">{SLOT_ROLE_NAMES[r].name}</span>
-                <span className="slot-n mono">{off ? (n > 0 ? `${n} / 0` : "—") : `${num(n)} / ${cap === Infinity ? "∞" : num(cap)}`}</span>
-              </div>
-              <div className="slot-bar"><span style={{ width: `${off || cap === Infinity ? 0 : Math.min(100, (100 * n) / Math.max(1, cap))}%` }} /></div>
-              {fb && fb.role === r && !off && cap !== Infinity && <span className="slot-flag small">insignia +{fb.n}</span>}
+        {SLOT_ROLES.map((r) => (
+          <div key={r} className={`slot r-${r} ${counts[r] === 0 ? "off" : ""}`} title={SLOT_ROLE_NAMES[r].text}>
+            <div className="slot-top">
+              <span className="slot-ico" aria-hidden>{ROLE_ICON[r]}</span>
+              <span className="slot-name">{SLOT_ROLE_NAMES[r].name}</span>
+              <span className="slot-n mono">{counts[r] > 0 ? num(counts[r]) : "—"}</span>
             </div>
-          );
-        })}
+            {r === "militar" && used.militar !== counts.militar && counts.militar > 0 && <span className="slot-flag small">cazas en {num(used.militar)} grupos</span>}
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -204,14 +199,14 @@ export function ShipChips({ ships, flagship }: { ships: Record<string, number>; 
 export function FleetGroupsPanel({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
   const groups = fleetGroupsOf(game, planet.id);
   const [edit, setEdit] = useState<FleetGroup | "nueva" | null>(null);
-  const lim = fleetLimits(planet, game.research);
-  const out = game.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planet.id).length;
+  const cap = fleetCap(game);
+  const out = combatFleetsOut(game);
   return (
     <section className="panel">
       <div className="card-head">
         <div>
           <div className="lbl">Flotas organizadas de {planet.name}</div>
-          <div className="small muted">Dales nombre y nave insignia y mándalas de un toque, solas o varias a la vez. Flotas de combate fuera: {out} / {lim.attackMissions}.</div>
+          <div className="small muted">Dales nombre y nave insignia y mándalas de un toque, solas o varias a la vez. Flotas de combate fuera en el imperio: {out} / {cap}.</div>
           {groups.length > 0 && <div className="small">Naves sin flota aquí: <b className="mono">{num(Object.values(unassignedShips(game, planet.id)).reduce((a, n) => a + n, 0))}</b></div>}
         </div>
         <button className="btn small pri" onClick={() => setEdit("nueva")}>+ Nueva flota</button>
@@ -399,13 +394,10 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
               <span>Nave insignia</span>
               <select className="sel" value={flag} onChange={(e) => setFlagship(e.target.value)}>
                 <option value="">Sin insignia</option>
-                {flagOptions.map((id) => {
-                  const fb = flagshipBonus(id);
-                  return <option key={id} value={id}>{unitName(id)} · casco {hullClassOf(SHIP_CLASSES[id]!)}{fb ? ` · +${fb.n} ${SLOT_ROLE_NAMES[fb.role].one}` : ""}</option>;
-                })}
+                {flagOptions.map((id) => <option key={id} value={id}>{unitName(id)} · casco {hullClassOf(SHIP_CLASSES[id]!)}</option>)}
               </select>
             </label>
-            <div className="small muted">La insignia lleva el puente de mando: suma puestos de su tipo según su casco.</div>
+            <div className="small muted">La insignia lleva el puente de mando: más moral y puntería mientras aguante; si cae, la flota pierde moral.</div>
             <label className="field">
               <span>Doctrina por defecto</span>
               <select className="sel" value={doctrine} onChange={(e) => setDoctrine(e.target.value as Doctrine)}>
@@ -429,10 +421,8 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
             <div className="field"><span>Formación por defecto</span>
               <FormationPicker game={game} value={formation} onChange={setFormation} act={act} slots={slotsOf(Object.keys(chosen))} />
             </div>
-            <div className="lbl">Puestos en un ataque</div>
-            <SlotMeters game={game} planet={planet} kind="ataque" ships={chosen} flagship={flag || undefined} compact />
-            <div className="lbl">Puestos en minería</div>
-            <SlotMeters game={game} planet={planet} kind="mineria" ships={chosen} flagship={flag || undefined} compact />
+            <div className="lbl">Naves de la flota</div>
+            <SlotMeters game={game} planet={planet} ships={chosen} compact />
             <ForceCard ships={chosen} flagship={flag || undefined} name={name} />
           </div>
         </div>

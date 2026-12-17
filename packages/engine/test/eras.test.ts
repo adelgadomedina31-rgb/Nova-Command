@@ -87,6 +87,22 @@ describe("Fase 5b: eras del Alto Mando", () => {
     expect(eraBuildingCap(createGame({ seed: 5, nowMs: T0, speed: 1 }), "mina_ferrita")).toBe(Infinity);
   });
 
+  it("Estado mayor (flotas de combate a la vez) no pasa del nivel del Alto Mando", () => {
+    const g = real();
+    const h = homePlanet(g);
+    h.buildings.alto_mando = 3;
+    h.buildings.laboratorio = 10;
+    h.resources = { ferrita: 1e8, silicio: 1e8, helio3: 1e8 };
+    Object.assign(g.research, { logistica_flota: 2, electronica: 3, ingenieria_estructural: 2 });
+    expect(eraTechCap(g, "estado_mayor")).toBe(3);
+    g.research.estado_mayor = 3;
+    const r = canResearch(g, h.id, "estado_mayor");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.reason).toContain("Alto Mando");
+    h.buildings.alto_mando = 4;
+    expect(canResearch(g, h.id, "estado_mayor").ok).toBe(true);
+  });
+
   it("la era fija el tope de las tecnologías (2 + 2 por nivel)", () => {
     const g = real();
     const h = homePlanet(g);

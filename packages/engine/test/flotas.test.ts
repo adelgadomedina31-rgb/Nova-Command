@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  advance, createGame, deleteFleetGroup, fleetGroupsOf, fleetLimits, fleetPositions, groupReady, missionSlots, slotsCheck, planMission, resolveBattle,
-  saveFleetGroup, saveFleetGroups, sendFleets, unassignedShips, sendMission, slotRole, type GameState,
+  FLEET_COMMAND, advance, combatFleetsOut, createGame, deleteFleetGroup, fleetCap, fleetGroupsOf, fleetPositions, groupReady, slotsCheck, planMission, resolveBattle,
+  SCHEMA_VERSION, deserialize, serialize, saveFleetGroup, saveFleetGroups, sendFleets, unassignedShips, sendMission, slotRole, type GameState,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -21,8 +21,8 @@ function fleetGame(): GameState {
   return g;
 }
 
-describe("puestos por tipo", () => {
-  it("cada nave ocupa su tipo de puesto: las de apoyo no quitan sitio a las de combate y las sondas no cuentan", () => {
+describe("flotas sin puestos: se limita el número de flotas", () => {
+  it("cada nave tiene su papel (solo para agruparlas) y las sondas no cuentan", () => {
     expect(slotRole("fragata")).toBe("militar");
     expect(slotRole("carguero_ligero")).toBe("transporte");
     expect(slotRole("nave_suministro")).toBe("logistico");
@@ -34,53 +34,58 @@ describe("puestos por tipo", () => {
     expect(pos.roles).toEqual({ militar: 4, logistico: 2, transporte: 3, minero: 0 });
   });
 
-  it("el reparto cambia con la misión: minería no limita mineras, transportes ni logísticas y lleva pocos de escolta", () => {
+  it("una flota lleva las naves que quieras: no hay tope de naves por flota", () => {
     const g = fleetGame();
     const p = g.planets[0]!;
-    const atk = missionSlots(p, g.research, "ataque")!;
-    const min = missionSlots(p, g.research, "mineria")!;
-    expect(atk.minero).toBe(0);
-    expect(min.minero).toBe(Infinity);
-    expect(min.transporte).toBe(Infinity);
-    expect(min.logistico).toBe(Infinity);
-    expect(slotsCheck(p, g.research, "mineria", { nave_minera: 500, carguero_ligero: 300 }).ok).toBe(true);
-    expect(min.militar).toBeLessThan(atk.militar);
-    expect(missionSlots(p, g.research, "despliegue")).toBeNull();
-  });
-
-  it("las investigaciones nuevas suben puestos y flotas a la vez; la nave insignia suma puestos de su tipo", () => {
-    const g = fleetGame();
-    const p = g.planets[0]!;
-    const before = fleetLimits(p, g.research);
-    g.research.mando_escuadras = 2;
-    g.research.intendencia = 1;
-    g.research.coordinacion_minera = 1;
-    g.research.estado_mayor = 2;
-    const after = fleetLimits(p, g.research);
-    expect(after.military).toBe(before.military + 4);
-    expect(after.logistics).toBe(before.logistics + 1);
-    expect(after.transport).toBe(before.transport + 1);
-    expect(after.mining).toBe(before.mining + 3);
-    expect(after.attackMissions).toBe(before.attackMissions + 2);
-    const plain = missionSlots(p, g.research, "ataque")!;
-    const flag = missionSlots(p, g.research, "ataque", "crucero")!;
-    expect(flag.militar).toBe(plain.militar + 1); // crucero: casco M, +1
-  });
-
-  it("los cargueros no gastan puestos militares en un ataque", () => {
-    const g = fleetGame();
-    const p = g.planets[0]!;
-    const lim = fleetLimits(p, g.research);
-    p.ships.fragata = lim.military;
-    p.ships.carguero_ligero = lim.transport;
-    const nest = { type: "nido" as const, nestId: g.nests[0]!.id };
+    p.ships.fragata = 400;
+    p.ships.carguero_ligero = 200;
+    p.ships.nave_suministro = 60;
     g.nests[0]!.seen = true;
-    const ok = planMission(g, "p1", "ataque", nest, { fragata: lim.military, carguero_ligero: lim.transport });
-    expect(ok.ok).toBe(true);
-    if (ok.ok) expect(ok.value.used.militar).toBe(lim.military);
-    p.ships.fragata = lim.military + 1;
-    const tooMany = planMission(g, "p1", "ataque", nest, { fragata: lim.military + 1 });
-    expect(tooMany.ok).toBe(false);
+    const r = planMission(g, "p1", "ataque", { type: "nido", nestId: g.nests[0]!.id }, { fragata: 400, carguero_ligero: 200, nave_suministro: 60 });
+    expect(r.ok).toBe(true);
+    expect(slotsCheck("mineria", { nave_minera: 500, carguero_ligero: 300, fragata: 80 }).ok).toBe(true);
+    expect(slotsCheck("ataque", { nave_minera: 1 }).ok).toBe(false); // las mineras no atacan
+  });
+
+  it("Estado mayor sube las flotas de combate a la vez en todo el imperio", () => {
+    const g = fleetGame();
+    expect(fleetCap(g)).toBe(FLEET_COMMAND.base);
+    g.research.estado_mayor = 3;
+    expect(fleetCap(g)).toBe(FLEET_COMMAND.base + 3 * FLEET_COMMAND.perLevel);
+  });
+
+  it("el límite cuenta todas las flotas de combate fuera del imperio", () => {
+    const g = fleetGame();
+    const p = g.planets[0]!;
+    p.ships.fragata = 30;
+    const target = { type: "nido" as const, nestId: g.nests[0]!.id };
+    g.nests[0]!.seen = true;
+    const cap = fleetCap(g);
+    for (let i = 0; i < cap; i++) expect(sendMission(g, "p1", "ataque", target, { fragata: 1 }, T0).ok).toBe(true);
+    expect(combatFleetsOut(g)).toBe(cap);
+    // Ninguna más, salga de donde salga, hasta que vuelva una.
+    const other = planMission(g, "p1", "ataque", target, { fragata: 1 });
+    expect(other.ok).toBe(false);
+    if (!other.ok) expect(other.reason).toContain(`${cap} de ${cap}`);
+  });
+});
+
+describe("guardado v30", () => {
+  it("Mando de escuadras e Intendencia desaparecen y lo invertido vuelve a la capital", () => {
+    const g = fleetGame();
+    const p = g.planets[0]!;
+    p.resources = { ferrita: 0, silicio: 0, helio3: 0 };
+    const raw = JSON.parse(serialize(g));
+    raw.schemaVersion = 29;
+    raw.research.mando_escuadras = 2; // 2500+5000 / 2000+4000 / 800+1600
+    raw.research.intendencia = 1; // 1500 / 2000 / 1000
+    raw.researchQueue = [{ tech: "intendencia", targetLevel: 2, planetId: "p1", paid: { ferrita: 3000, silicio: 4000, helio3: 2000 }, startedAt: T0, endsAt: T0 + HOUR }];
+    const m = deserialize(JSON.stringify(raw));
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
+    expect("mando_escuadras" in m.research).toBe(false);
+    expect("intendencia" in m.research).toBe(false);
+    expect(m.researchQueue).toHaveLength(0);
+    expect(m.planets[0]!.resources).toEqual({ ferrita: 7500 + 1500 + 3000, silicio: 6000 + 2000 + 4000, helio3: 2400 + 1000 + 2000 });
   });
 });
 
@@ -160,7 +165,7 @@ describe("flotas organizadas", () => {
     p.ships.fragata = 30;
     const target = { type: "nido" as const, nestId: g.nests[0]!.id };
     g.nests[0]!.seen = true;
-    const lim = fleetLimits(p, g.research).attackMissions;
+    const lim = fleetCap(g);
     const fleets = Array.from({ length: lim + 1 }, (_, i) => ({ ships: { fragata: 2 }, orders: { fleetName: `F${i}` } }));
     const tooMany = sendFleets(g, "p1", "ataque", target, fleets, T0, "paralelo");
     expect(tooMany.ok).toBe(false);

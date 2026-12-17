@@ -288,17 +288,6 @@ describe("naves, variantes y defensas", () => {
     expect(fleetSpeed({ destructor: 1 }, g.research)).toBeGreaterThan(before);
     expect(fleetSpeed({ fragata: 1 }, g.research)).toBe(frag);
   });
-
-  it("límites de flota por hitos, con Logística de flota", () => {
-    const g = base();
-    const p = g.planets[0]!;
-    expect(fleetLimits(p, g.research).military).toBe(8); // pequeño 5 sin logística: 10 − 2
-    g.research.logistica_flota = 1;
-    expect(fleetLimits(p, g.research)).toMatchObject({ military: 10, support: 3, attackMissions: 2 });
-    p.buildings.astillero_mediano = 1;
-    g.research.logistica_flota = 2;
-    expect(fleetLimits(p, g.research)).toMatchObject({ military: 15, support: 4, attackMissions: 3 });
-  });
 });
 
 describe("una flota veterana pequeña resiste a una 3 veces mayor", () => {

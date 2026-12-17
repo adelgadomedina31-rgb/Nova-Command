@@ -62,9 +62,11 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   }
   if (p.buildings.hangar === 0) return;
 
-  // 3. Cazas hasta llenar los puestos militares.
+  // 3. Cazas: unos pocos escuadrones al principio, más con hangar y astillero (las flotas ya no tienen puestos).
   const lim = fleetLimits(p);
-  const want = opts.fighters ?? lim.squadron * lim.military;
+  const h = p.buildings.hangar, a = p.buildings.astillero_pequeno;
+  const squads = 2 + (h >= 3 ? 1 : 0) + (a >= 1 ? 1 : 0) + (h >= 5 && a >= 3 ? 2 : 0);
+  const want = opts.fighters ?? lim.squadron * squads;
   const queued = p.production.hangar.reduce((a, q) => a + (q.unitId === "caza_ligero" ? q.count - q.done : 0), 0);
   const have = (p.ships.caza_ligero ?? 0) + p.damaged.filter((d) => d.id === "caza_ligero").length;
   const inFlight = state.missions.reduce((a, m) => a + (m.ships.caza_ligero ?? 0) + m.damaged.length, 0);
@@ -98,10 +100,10 @@ export function militaryStep(state: GameState, planetId: string, opts: CampaignO
   // 5. Ataque cuando la flota está completa.
   if (state.missions.some((m) => m.kind === "ataque")) return;
   const ready = p.ships.caza_ligero ?? 0;
-  if (ready < Math.min(want, lim.squadron * lim.military)) return;
+  if (ready < want) return;
   rearmFleet(state, planetId, 100); // reposta la munición antes de salir
   for (const nest of targets(state, maxTier)) {
-    const ships = { caza_ligero: Math.min(ready, lim.squadron * lim.military) };
+    const ships = { caza_ligero: Math.min(ready, want) };
     if (planMission(state, planetId, "ataque", { type: "nido", nestId: nest.id }, ships).ok) {
       sendMission(state, planetId, "ataque", { type: "nido", nestId: nest.id }, ships, state.now);
       return;

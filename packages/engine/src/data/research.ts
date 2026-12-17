@@ -52,10 +52,8 @@ export type TechId =
   // Fase 3 (industria).
   | "metalurgia"
   | "nano_fabricacion"
-  // Mando de flotas: varias flotas a la vez y puestos por tipo.
+  // Mando de flotas: cuántas flotas de combate a la vez (las flotas no tienen puestos).
   | "estado_mayor"
-  | "mando_escuadras"
-  | "intendencia"
   | "coordinacion_minera"
   // Fase 8: guerra electrónica.
   | "guerra_electronica";
@@ -235,7 +233,7 @@ Object.assign(TECHS, {
     id: "logistica_flota", name: "Logística de flota", branch: "Doctrina y mando",
     baseCost: { ferrita: 2000, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
     requires: { ingenieria_estructural: 2 },
-    effect: "Flotas más grandes. Sin el nivel que pide cada astillero (pequeño 5: 1, mediano: 2, orbital: 3), la flota tiene 2 puestos militares menos por nivel que falte. Abre Mando de escuadras, Intendencia y Estado mayor.",
+    effect: "Doctrina para mover flotas grandes lejos de casa. Abre Estado mayor (más flotas de combate a la vez) y Bombardeo orbital.",
   }),
   bombardeo_orbital: t({
     id: "bombardeo_orbital", name: "Bombardeo orbital", branch: "Doctrina y mando",
@@ -337,25 +335,13 @@ Object.assign(TECHS, {
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
-// Mando de flotas: flotas organizadas, varias a la vez y puestos por tipo.
+// Mando de flotas: cuántas flotas de combate a la vez.
 Object.assign(TECHS, {
   estado_mayor: t({
     id: "estado_mayor", name: "Estado mayor", branch: "Doctrina y mando",
     baseCost: { ferrita: 3000, silicio: 4000, helio3: 1500 }, costGrowth: 2, lab: 4,
     requires: { logistica_flota: 2, electronica: 3 },
-    effect: "+1 flota de combate (ataque o escolta) fuera a la vez por nivel, desde cada asentamiento. Varias flotas pueden atacar juntas el mismo nido.",
-  }),
-  mando_escuadras: t({
-    id: "mando_escuadras", name: "Mando de escuadras", branch: "Doctrina y mando",
-    baseCost: { ferrita: 2500, silicio: 2000, helio3: 800 }, costGrowth: 2, lab: 3,
-    requires: { logistica_flota: 1 },
-    effect: "+2 puestos militares por flota y nivel.",
-  }),
-  intendencia: t({
-    id: "intendencia", name: "Intendencia", branch: "Doctrina y mando",
-    baseCost: { ferrita: 1500, silicio: 2000, helio3: 1000 }, costGrowth: 2, lab: 3,
-    requires: { logistica_flota: 1, propulsion_combustion: 2 },
-    effect: "+1 puesto logístico y +1 de transporte por flota de combate y nivel.",
+    effect: "+1 flota de combate (ataque o escolta) fuera a la vez en todo el imperio por nivel (sin investigarla, 2). Su nivel no pasa del de tu Alto Mando. Las flotas no tienen puestos: llevan las naves que quieras.",
   }),
   coordinacion_minera: t({
     id: "coordinacion_minera", name: "Coordinación minera", branch: "Industria",

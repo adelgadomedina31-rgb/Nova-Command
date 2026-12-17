@@ -15,7 +15,7 @@ Object.assign(p.buildings, {
 });
 Object.assign(g.research, {
   ingenieria_estructural: 4, balistica: 5, propulsion_combustion: 5, quimica: 4, escudos: 3, sensores: 4, electronica: 4, logistica_flota: 3,
-  quimica_municion: 3, laseres: 3, coheteria: 4, mineria_espacial: 3, estado_mayor: 1, mando_escuadras: 1, intendencia: 1,
+  quimica_municion: 3, laseres: 3, coheteria: 4, mineria_espacial: 3, estado_mayor: 1,
 });
 p.resources = { ferrita: 2e6, silicio: 2e6, helio3: 1e6 };
 p.goods = { ...p.goods, helix: 5e5 };
