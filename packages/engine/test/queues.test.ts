@@ -246,7 +246,7 @@ describe("prioridad de pago entre colas", () => {
     const g = base();
     const p = g.planets[0]!;
     p.resources = { ferrita: 3000, silicio: 1000, helio3: 0 };
-    enqueueProduction(g, "p1", "fragata", 1, T0, W); // no alcanza
+    enqueueProduction(g, "p1", "fragata_escolta", 1, T0, W); // no alcanza
     enqueueProduction(g, "p1", "caza_ligero", 1, T0, W); // alcanzaría
     expect(p.production.astillero_pequeno[0]!.nextAt).toBeNull();
     expect(p.production.hangar[0]!.nextAt).toBeNull();

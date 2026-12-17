@@ -71,6 +71,11 @@ export interface ShipClass {
   accuracy?: number;
   /** Variante de una clase de línea: id de la clase base. */
   variantOf?: string;
+  /**
+   * Fase 8B: tipo retirado (ya no se fabrica). Se conserva solo para leer
+   * informes antiguos; las naves que había se repartieron entre los tipos nuevos.
+   */
+  retired?: boolean;
   /** Plazas de hangar para cazas (si no, `HANGAR` o la base). */
   hangar?: number;
   /** Variante: nombre corto (Lince, Muralla…) y en qué se distingue. */
@@ -188,12 +193,15 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     cost: { ferrita: 13000, silicio: 6000, helio3: 1000 }, supplyDays: 5, combatant: true, cargo: 1500, fuel: 40,
   }),
   destructor: ship({
-    id: "destructor", name: "Destructor", tags: ["media"], sizePoints: 2, signature: 5,
+    // Fase 8B: el destructor de combate. Caza fragatas y otros destructores y aún muerde a los cruceros;
+    // los cazas son cosa de la fragata de escolta (solo lleva antiaérea para defenderse).
+    id: "destructor", name: "Destructor de escolta", tags: ["media"], sizePoints: 2, signature: 5,
     hull: 1400, shield: 140, shieldType: "deflector", speed: 9000,
     weapons: [
-      { name: "Láser medio", size: "M", damage: 90, shots: 4, type: "termico", prefers: ["ligera"], rapidFire: { ligera: 2 } },
+      { name: "Láser medio", size: "M", damage: 90, shots: 4, type: "termico", prefers: ["ligera", "media"], rapidFire: { ligera: 2 } },
       { name: "Lanzamisiles ligero", size: "S", damage: 46, shots: 4, type: "explosivo", explosionSize: 4, prefers: ["ligera", "media"] },
-      { name: "Cañón rotativo 20 mm", size: "S", damage: 8, shots: 12, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
+      { name: "Lanzatorpedos", size: "M", damage: 120, shots: 1, type: "explosivo", explosionSize: 8, prefers: ["media", "grande"] },
+      { name: "Cañón rotativo 20 mm", size: "S", damage: 8, shots: 8, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
     ],
     cost: { ferrita: 30000, silicio: 15000, helio3: 3000 }, supplyDays: 8, combatant: true, cargo: 2500, fuel: 90, drive: "fusion",
   }),
@@ -559,6 +567,8 @@ Object.assign(SHIP_CLASSES, {
 export interface VariantSpec {
   id: string;
   name: string;
+  /** Nombre completo si no es «base + nombre» (Fragata Púlsar en vez de «Fragata de escolta Púlsar»). */
+  fullName?: string;
   emphasis: string;
   changes: string;
   atk?: number;
@@ -592,7 +602,7 @@ export function makeVariant(base: ShipClass, v: VariantSpec): ShipClass {
   return {
     ...base,
     id: v.id,
-    name: `${base.name} ${v.name}`,
+    name: v.fullName ?? `${base.name} ${v.name}`,
     hull: Math.round(base.hull * (v.hull ?? 1)),
     shield: Math.round(base.shield * (v.shield ?? 1)),
     speed: Math.round(base.speed * (v.speed ?? 1)),
@@ -634,30 +644,18 @@ const bombas = (shots: number, damage = 200): Weapon => ({
  * cambios de casco, escudo, velocidad o puntería.
  */
 export const VARIANTS: Record<string, VariantSpec[]> = {
-  fragata: [
-    { id: "fragata_lince", name: "Lince", emphasis: "Ataque", changes: "Un cañón de 120 mm y un lanzamisiles más, menos cañones S; casco y escudo −10 %", hull: 0.9, shield: 0.9,
-      weapons: [c120(3, 55), misLig(3), c30(4)] },
-    { id: "fragata_muralla", name: "Muralla", emphasis: "Blindada", changes: "Casco +25 %, velocidad −10 %; sin misiles y cañones algo más flojos", hull: 1.25, speed: 0.9,
-      weapons: [c120(2, 48), c30(5)] },
-    { id: "fragata_zorro", name: "Zorro", emphasis: "Exploración", changes: "Sensores +2 (más puntería) y velocidad +20 %; cañones de 76 mm en vez de 120 mm", accuracy: 0.06, speed: 1.2,
-      weapons: [c76(2, 32), c30(4), misLig(1)] },
-    // Fase 8: guerra electrónica (investigación Guerra electrónica y era del Alto Mando).
-    { id: "fragata_faro", name: "Faro", emphasis: "Pintora de blanco", changes: "Radar de tiro: pinta blancos enemigos para que toda la flota les acierte más (sobre todo las armas pesadas). Cañones de 76 mm y menos misiles; casco −10 %",
+  // Fase 8B: tres tipos de fragata (Escolta, que es la base, y dos de guerra electrónica)
+  // y tres de destructor (Escolta, que es la base, y dos de guerra electrónica).
+  fragata_escolta: [
+    { id: "fragata_faro", name: "Púlsar", fullName: "Fragata Púlsar", emphasis: "Pintora de blanco", changes: "Radar de tiro: pinta blancos enemigos para que toda la flota les acierte más (sobre todo las armas pesadas). Cañones de 76 mm y 30 mm; casco −10 %",
       hull: 0.9, accuracy: 0.04, weapons: [c76(2, 30), c30(4)], ewar: { paint: 4 } },
-    { id: "fragata_cerrojo", name: "Cerrojo", emphasis: "Inhibidora de salto", changes: "Proyector de inhibición: las naves enemigas sujetas no pueden saltar al huir y la persecución las castiga el doble. Sin misiles",
-      hull: 1.1, speed: 0.95, weapons: [c76(2, 30), rot(6)], ewar: { web: 5 } },
+    { id: "fragata_cerrojo", name: "Horizonte", fullName: "Fragata Horizonte", emphasis: "Inhibidora de salto", changes: "Proyector de inhibición: las naves enemigas sujetas no pueden saltar al huir y la persecución las castiga el doble. Sin misiles",
+      hull: 1.05, speed: 0.95, weapons: [c76(2, 30), rot(6)], ewar: { web: 5 } },
   ],
   destructor: [
-    { id: "destructor_lebrel", name: "Lebrel", emphasis: "Caza cazas y naves ligeras", changes: "Cambia láseres medios por armas S: 8 láseres de pulso, 20 cañones rotativos y micromisiles",
-      weapons: [lasM(2), pulso(8), rot(20), micro(6)] },
-    { id: "destructor_daga", name: "Daga", emphasis: "Torpedero", changes: "Cuatro lanzatorpedos M contra cruceros y mayores; pocas armas S",
-      weapons: [lasM(2), { name: "Lanzatorpedos", size: "M", damage: 260, shots: 4, type: "explosivo", explosionSize: 8, prefers: ["media", "grande", "capital"] }, rot(6)] },
-    { id: "destructor_broquel", name: "Broquel", emphasis: "Escolta", changes: "Escudo +30 %, casco +10 %; muchas armas S de defensa de punto y menos láseres", shield: 1.3, hull: 1.1,
-      weapons: [lasM(3, 80), rot(16), pulso(6, 24)] },
-    // Fase 8: guerra electrónica pesada.
-    { id: "destructor_bruma", name: "Bruma", emphasis: "Bloqueadora ECM", changes: "Interfiere el control de tiro de cruceros y naves mayores enemigas (aciertan menos). Menos láseres; escudo +10 %",
+    { id: "destructor_bruma", name: "Eclipse", fullName: "Destructor Eclipse", emphasis: "Bloqueadora ECM", changes: "Interfiere el control de tiro de cruceros y naves mayores enemigas (aciertan menos). Menos láseres y sin torpedo; escudo +10 %",
       shield: 1.1, weapons: [lasM(2, 80), rot(10), micro(2)], ewar: { ecm: 6 } },
-    { id: "destructor_red", name: "Red", emphasis: "Interdicción de área", changes: "Inhibidor de área (sujeta mucho más que un Cerrojo) y control de tiro que acierta un 30 % más a las naves de guerra electrónica enemigas. Casco +15 %, velocidad −10 %",
+    { id: "destructor_red", name: "Singularidad", fullName: "Destructor Singularidad", emphasis: "Interdicción de área", changes: "Inhibidor de área (sujeta mucho más que una Horizonte) y control de tiro que acierta un 30 % más a las naves de guerra electrónica enemigas. Sin torpedo; casco +15 %, velocidad −10 %",
       hull: 1.15, speed: 0.9, weapons: [lasM(3, 80), rot(10)], ewar: { web: 16, interdict: true } },
   ],
   crucero: [
@@ -710,6 +708,41 @@ for (const [baseId, specs] of Object.entries(VARIANTS)) {
   const base = SHIP_CLASSES[baseId]!;
   for (const v of specs) SHIP_CLASSES[v.id] = makeVariant(base, v);
 }
+
+/**
+ * Fase 8B: tipos retirados. Ya no se fabrican; se conservan para leer informes
+ * antiguos. Las naves que había se repartieron a partes iguales entre los tres
+ * tipos nuevos de su familia (migración a la versión 29).
+ */
+const RETIRED_VARIANTS: Record<string, VariantSpec[]> = {
+  fragata: [
+    { id: "fragata_lince", name: "Lince", emphasis: "Ataque", changes: "Retirada", hull: 0.9, shield: 0.9, weapons: [c120(3, 55), misLig(3), c30(4)] },
+    { id: "fragata_muralla", name: "Muralla", emphasis: "Blindada", changes: "Retirada", hull: 1.25, speed: 0.9, weapons: [c120(2, 48), c30(5)] },
+    { id: "fragata_zorro", name: "Zorro", emphasis: "Exploración", changes: "Retirada", accuracy: 0.06, speed: 1.2, weapons: [c76(2, 32), c30(4), misLig(1)] },
+  ],
+  destructor: [
+    { id: "destructor_lebrel", name: "Lebrel", fullName: "Destructor Lebrel", emphasis: "Caza cazas", changes: "Retirado", weapons: [lasM(2), pulso(8), rot(20), micro(6)] },
+    { id: "destructor_daga", name: "Daga", fullName: "Destructor Daga", emphasis: "Torpedero", changes: "Retirado",
+      weapons: [lasM(2), { name: "Lanzatorpedos", size: "M", damage: 260, shots: 4, type: "explosivo", explosionSize: 8, prefers: ["media", "grande", "capital"] }, rot(6)] },
+    { id: "destructor_broquel", name: "Broquel", fullName: "Destructor Broquel", emphasis: "Escolta", changes: "Retirado", shield: 1.3, hull: 1.1, weapons: [lasM(3, 80), rot(16), pulso(6, 24)] },
+  ],
+};
+SHIP_CLASSES.fragata!.retired = true;
+for (const [baseId, specs] of Object.entries(RETIRED_VARIANTS)) {
+  const base = SHIP_CLASSES[baseId]!;
+  for (const v of specs) SHIP_CLASSES[v.id] = { ...makeVariant(base, v), retired: true };
+}
+
+/** Fase 8B: los tres tipos de cada familia (el de combate primero) y a cuál va cada tipo retirado. */
+export const SHIP_FAMILIES: Record<"fragata" | "destructor", readonly string[]> = {
+  fragata: ["fragata_escolta", "fragata_faro", "fragata_cerrojo"],
+  destructor: ["destructor", "destructor_bruma", "destructor_red"],
+};
+/** Tipos que se reparten en la migración a la v29 (el destructor de antes se rediseñó: también se reparte). */
+export const RETIRED_TO_FAMILY: Record<string, "fragata" | "destructor"> = {
+  fragata: "fragata", fragata_lince: "fragata", fragata_muralla: "fragata", fragata_zorro: "fragata",
+  destructor_lebrel: "destructor", destructor_daga: "destructor", destructor_broquel: "destructor",
+};
 
 /**
  * Blindaje por clase (mm equivalentes). Los cazas casi no llevan; una fragata

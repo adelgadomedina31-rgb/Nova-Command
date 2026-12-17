@@ -355,14 +355,14 @@ describe("impuestos, mantenimiento, comerciante y reprocesado", () => {
   it("reprocesar devuelve la mitad del coste (más con la tecnología) y pide refinería", () => {
     const g = trader();
     const p = g.planets[0]!;
-    p.ships = { fragata: 2 };
-    expect(reprocess(g, "p1", "fragata", 1, T0).ok).toBe(false);
+    p.ships = { fragata_escolta: 2 };
+    expect(reprocess(g, "p1", "fragata_escolta", 1, T0).ok).toBe(false);
     p.buildings.refineria = 1;
     const fe0 = p.resources.ferrita;
-    const r = reprocess(g, "p1", "fragata", 2, T0);
+    const r = reprocess(g, "p1", "fragata_escolta", 2, T0);
     expect(r.ok).toBe(true);
-    expect(p.resources.ferrita - fe0).toBeCloseTo(2 * 12000 * 0.5, -1);
-    expect(p.ships.fragata).toBeUndefined();
+    expect(p.resources.ferrita - fe0).toBeCloseTo(2 * 13000 * 0.5, -1);
+    expect(p.ships.fragata_escolta).toBeUndefined();
   });
 
   it("los mineros de profundidad traen raros de un gigante gaseoso", () => {

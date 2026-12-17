@@ -9,7 +9,8 @@ import {
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, reloadSpecial, unloadSpecial, setSpecialToMagazine, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
-  eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendFleets, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
+  eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendTaskForce, reinforceAttack, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
+  TASK_FORCE, TASK_FORCE_MODES, missionFleetName, type TaskForceLaunch, type TaskForceMode,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
@@ -60,7 +61,8 @@ export function ShipList({ ships, empty, planet }: { ships: Record<string, numbe
 
 /* ───────────── Flotas ───────────── */
 
-export type Plan = { kind: MissionKind; target: MissionTarget };
+/** Una misión por preparar. `reinforce`: id del ataque en vuelo al que se suman (Fase 8B). */
+export type Plan = { kind: MissionKind; target: MissionTarget; reinforce?: number };
 
 export function FleetView({ game, planet, act, onPirates }: { game: GameState; planet: Planet; act: Act; onPirates?: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -415,7 +417,10 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const [drafts, setDrafts] = useState<Draft[]>(() => [newDraft(0)]);
   const [cur, setCur] = useState(0);
   const [nextKey, setNextKey] = useState(1);
-  const [mode, setMode] = useState<"juntas" | "paralelo">("juntas");
+  const [mode, setMode] = useState<TaskForceMode>("convoy");
+  /** Fase 8B: flotas organizadas de otros planetas que se suman a la fuerza de tarea. */
+  const [remote, setRemote] = useState<{ groupId: number; fireOrder: FireOrder; stance: FleetStance; protects?: number }[]>([]);
+  const anchor = plan.reinforce != null ? game.missions.find((m) => m.id === plan.reinforce) : undefined;
   const [shared, setShared] = useState<FleetOrders>(() => ({ stance: "huir", objective: plan.kind === "ataque" ? "saqueo" : undefined }));
   const [saved, setSaved] = useState("");
   const d = drafts[Math.min(cur, drafts.length - 1)]!;
@@ -461,7 +466,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? x.officerId : null,
       doctrine: x.doctrine, formation: x.formation,
       fireOrder: x.fireOrder,
-      fleetStance: drafts.length > 1 ? x.stance : undefined,
+      fleetStance: drafts.length > 1 || remote.length > 0 || plan.reinforce != null ? x.stance : undefined,
       protects: drafts.length > 1 && x.stance === "proteger" && x.protects !== undefined ? drafts.findIndex((y) => y.key === x.protects) : undefined,
       ammoLoads: picksToLoads(x.picks, slots, planet, xs),
       cargo: carries && drafts.length === 1 ? cargoRes : undefined,
@@ -484,11 +489,32 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     const xs = shipsOf(x, drafts.filter((o) => o.key !== x.key));
     return { x, ships: xs, ...planOf(x, xs, slotsFor(xs)) };
   });
+  // Fase 8B: flotas organizadas de otros planetas o lunas propias (solo ataques).
+  const remoteGroups = plan.kind === "ataque" ? fleetGroupsOf(game).filter((g) => g.planetId !== planet.id && !groupMission(game, g.id) && Object.values(groupReady(game, g).ships).some((n) => n > 0)) : [];
+  const remoteAll = remote.map((r) => {
+    const g = fleetGroupsOf(game).find((x) => x.id === r.groupId);
+    if (!g) return null;
+    const ships = groupReady(game, g).ships;
+    const officer = g.officerId != null ? game.officers.find((o) => o.id === g.officerId && o.planetId === g.planetId && !officerBusy(game, o)) : undefined;
+    const orders: FleetOrders = {
+      ...shared, officerId: officer?.id ?? null, doctrine: g.doctrine ?? "asalto", formation: g.formation ?? "linea_cerrada",
+      fireOrder: r.fireOrder, fleetStance: r.stance, fleetName: g.name, flagship: g.flagship && ships[g.flagship] ? g.flagship : undefined, groupId: g.id,
+    };
+    return { r, g, ships, orders, check: planMission(game, g.planetId, plan.kind, plan.target, ships, orders) };
+  }).filter((x): x is NonNullable<typeof x> => x !== null);
+  const fleetCount = (remoteAll.length > 0 ? drafts.filter((x) => Object.values(x.sel).some((n) => Number(n) > 0)).length : drafts.length) + remoteAll.length;
   const lim = fleetLimits(planet, game.research);
   const outNow = game.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planet.id).length;
   const tooManyFleets = fights && outNow + drafts.length > lim.attackMissions;
-  const allOk = all.every((r) => r.check.ok) && !tooManyFleets;
-  const arrive = Math.max(...all.map((r) => (r.check.ok ? r.check.value.travelMs : 0)));
+  // Con flotas de otros planetas, una flota local vacía no cuenta (puedes mandar solo las de fuera).
+  const live = remoteAll.length > 0 ? all.filter((r) => Object.values(r.ships).some((n) => n > 0)) : all;
+  const allOk = live.every((r) => r.check.ok) && remoteAll.every((r) => r.check.ok) && !tooManyFleets && live.length + remoteAll.length > 0;
+  const arrive = Math.max(...live.map((r) => (r.check.ok ? r.check.value.travelMs : 0)), ...remoteAll.map((r) => (r.check.ok ? r.check.value.travelMs : 0)));
+  const together = fleetCount > 1 && mode !== "paralelo";
+  // Refuerzo: cuándo es la batalla y si se llega dentro de la ventana.
+  const battleIn = anchor ? Math.max(0, anchor.arriveAt - game.now) : 0;
+  const lateBy = anchor ? arrive - battleIn : 0;
+  const reinforceOk = !anchor || lateBy <= TASK_FORCE.windowMs;
 
   const intel = targetIntel(game, plan.target);
   const targetNest = plan.target.type === "nido" ? game.nests.find((n) => n.id === (plan.target as { nestId: string }).nestId) : undefined;
@@ -527,8 +553,13 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   };
 
   const send = () => {
-    if (drafts.length === 1) act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now, mine.orders));
-    else act((g, now) => sendFleets(g, planet.id, plan.kind, plan.target, all.map((r) => ({ ships: r.ships, orders: r.orders })), now, mode));
+    const launches: TaskForceLaunch[] = [
+      ...live.map((r) => ({ planetId: planet.id, ships: r.ships, orders: r.orders })),
+      ...remoteAll.map((r) => ({ planetId: r.g.planetId, ships: r.ships, orders: { ...r.orders, protects: r.r.stance === "proteger" ? r.r.protects : undefined } })),
+    ];
+    if (plan.reinforce != null) act((g, now) => reinforceAttack(g, plan.reinforce!, launches, now));
+    else if (launches.length === 1 && remoteAll.length === 0) act((g, now) => sendMission(g, planet.id, plan.kind, plan.target, ships, now, mine.orders));
+    else act((g, now) => sendTaskForce(g, plan.kind, plan.target, launches, now, mode));
     props.onClose();
   };
 
@@ -579,18 +610,59 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               </select>
             )}
           </div>
-          {drafts.length > 1 && (
+          {remoteGroups.length > 0 && (
+            <div className="cmp-remote">
+              <div className="lbl">Flotas de otros planetas</div>
+              {remoteAll.map((x) => (
+                <div key={x.g.id} className="cmp-remote-row">
+                  <span className="small"><b>{x.g.name}</b> · {game.planets.find((p) => p.id === x.g.planetId)?.name} · {num(Object.values(x.ships).reduce((a, n) => a + n, 0))} naves
+                    {x.check.ok ? <span className="muted"> · llega en {duration(x.check.value.travelMs)}</span> : <span className="bad"> · {x.check.reason}</span>}
+                  </span>
+                  <select className="sel" value={x.r.fireOrder} aria-label="Orden de fuego" onChange={(e) => setRemote(remote.map((y) => (y.groupId === x.g.id ? { ...y, fireOrder: e.target.value as FireOrder } : y)))}>
+                    {FIRE_ORDERS.map((o) => <option key={o} value={o}>{FIRE_ORDER_TEXT[o].name}</option>)}
+                  </select>
+                  <select className="sel" aria-label="Papel entre flotas" value={x.r.stance === "proteger" ? `p${x.r.protects ?? 0}` : x.r.stance} onChange={(e) => {
+                    const v = e.target.value;
+                    setRemote(remote.map((y) => (y.groupId === x.g.id ? (v.startsWith("p") ? { ...y, stance: "proteger", protects: Number(v.slice(1)) } : { ...y, stance: v as FleetStance, protects: undefined }) : y)));
+                  }}>
+                    <option value="asaltar">{FLEET_STANCE_TEXT.asaltar.name}</option>
+                    <option value="flanquear">{FLEET_STANCE_TEXT.flanquear.name}</option>
+                    {drafts.map((y, i) => <option key={y.key} value={`p${i}`}>Proteger a {y.name || `Flota ${i + 1}`}</option>)}
+                  </select>
+                  <button className="btn ghost small" onClick={() => setRemote(remote.filter((y) => y.groupId !== x.g.id))} aria-label="Quitar flota">×</button>
+                </div>
+              ))}
+              <select className="sel cmp-load" value="" aria-label="Sumar una flota de otro planeta" onChange={(e) => {
+                const g = remoteGroups.find((x) => String(x.id) === e.target.value);
+                if (g) setRemote([...remote, { groupId: g.id, fireOrder: g.fireOrder ?? "equilibrado", stance: g.fleetStance ?? "asaltar" }]);
+              }}>
+                <option value="">+ Sumar flota de otro planeta…</option>
+                {remoteGroups.map((g) => (
+                  <option key={g.id} value={g.id} disabled={remote.some((x) => x.groupId === g.id)}>{g.name} · {game.planets.find((p) => p.id === g.planetId)?.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {anchor && (
+            <div className="cmp-mode">
+              <span className="small">
+                <b>Refuerzo de {missionFleetName(game, anchor)}</b>: la batalla es dentro de {duration(battleIn)}.{" "}
+                {reinforceOk
+                  ? lateBy > 0 ? `Tus flotas llegan ${duration(lateBy)} después, dentro de la ventana: entran en la misma batalla.` : "Las rápidas aflojan para llegar justo a la vez."
+                  : <span className="bad">No llega a tiempo: llegaría {duration(lateBy)} después de la batalla (la ventana es de {duration(TASK_FORCE.windowMs)}).</span>}
+              </span>
+            </div>
+          )}
+          {!anchor && fleetCount > 1 && (
             <div className="cmp-mode">
               <div className="seg">
-                <button className={mode === "juntas" ? "on" : ""} onClick={() => setMode("juntas")}>Llegan juntas</button>
-                <button className={mode === "paralelo" ? "on" : ""} onClick={() => setMode("paralelo")}>Cada una a su ritmo</button>
+                {(Object.keys(TASK_FORCE_MODES) as TaskForceMode[]).map((k) => (
+                  <button key={k} className={mode === k ? "on" : ""} onClick={() => setMode(k)}>{TASK_FORCE_MODES[k].name}</button>
+                ))}
               </div>
               <span className="small muted">
-                {mode === "juntas"
-                  ? plan.kind === "ataque" && plan.target.type === "nido"
-                    ? "Las rápidas aflojan para llegar a la vez y combaten en la misma batalla, cada una con su oficial, doctrina y munición."
-                    : "Las rápidas aflojan para llegar todas a la vez."
-                  : "Cada flota sale y llega a su velocidad: combaten por separado."}
+                {TASK_FORCE_MODES[mode].text}
+                {mode !== "paralelo" && plan.kind !== "ataque" ? " (solo los ataques combaten en la misma batalla)." : ""}
               </span>
             </div>
           )}
@@ -777,7 +849,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 </select>
               </label>
               <div className="small muted">{FIRE_ORDER_TEXT[d.fireOrder].text}</div>
-              {drafts.length > 1 && (
+              {(drafts.length > 1 || remote.length > 0 || anchor) && (
                 <>
                   <label className="field">
                     <span>Papel entre flotas</span>
@@ -789,6 +861,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                       }}>
                       {FLEET_STANCES.filter((x) => x !== "proteger").map((x) => <option key={x} value={x}>{FLEET_STANCE_TEXT[x].name}</option>)}
                       {drafts.filter((y) => y.key !== d.key).map((y) => <option key={y.key} value={`p${y.key}`}>Proteger a {y.name || "otra flota"}</option>)}
+                      {anchor && <option value="p-1">Proteger a {missionFleetName(game, anchor)}</option>}
                     </select>
                   </label>
                   <div className="small muted">{FLEET_STANCE_TEXT[d.stance].text}</div>
@@ -909,7 +982,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           <div className="cmp-send">
             {v ? (
               <div className="small">
-                Llega en {duration(drafts.length > 1 && mode === "juntas" ? arrive : v.travelMs)}
+                Llega en {duration(together ? arrive : v.travelMs)}
                 {plan.kind === "colonizacion" || plan.kind === "puesto"
                   ? ` · la ${SHIP_CLASSES[settlerFor(plan.kind, settleKind(game, plan))]!.name.toLowerCase()} se queda allí`
                   : plan.kind === "terraformacion"
@@ -918,7 +991,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                       ? " · las naves se quedan allí"
                       : plan.kind === "mineria"
                         ? ` · vuelve ${duration(v.backMs)} después de llenar la bodega`
-                        : ` · vuelve en ${duration((drafts.length > 1 && mode === "juntas" ? arrive : v.travelMs) + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
+                        : ` · vuelve en ${duration((together ? arrive : v.travelMs) + v.backMs)}${v.drift ? " (a la deriva)" : ""}`}
                 {" "}· hélix <ItemAmt item="helix" n={v.fuel} />{v.cargo > 0 ? ` · bodega ${num(v.cargo)}` : ""}
                 {v.damaged.length > 0 && <span className="bad"> · {v.damaged.length} van dañadas</span>}
               </div>
@@ -928,8 +1001,8 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             {drafts.length > 1 && all.some((r) => !r.check.ok && r.x.key !== d.key) && (
               <div className="small why">{all.filter((r) => !r.check.ok && r.x.key !== d.key).map((r) => `${r.x.name}: ${r.check.ok ? "" : r.check.reason}`).join(" · ")}</div>
             )}
-            <button className={`btn ${allOk ? "pri" : ""}`} disabled={!allOk} onClick={send}>
-              {drafts.length > 1 ? `Enviar ${drafts.length} flotas${mode === "juntas" ? " juntas" : ""}` : "Enviar flota"}
+            <button className={`btn ${allOk && reinforceOk ? "pri" : ""}`} disabled={!allOk || !reinforceOk} onClick={send}>
+              {anchor ? `Reforzar con ${fleetCount} ${fleetCount === 1 ? "flota" : "flotas"}` : fleetCount > 1 ? `Enviar ${fleetCount} flotas${mode === "convoy" ? " en convoy" : mode === "sincronizada" ? " sincronizadas" : ""}` : "Enviar flota"}
             </button>
           </div>
         </aside>

@@ -31,23 +31,23 @@ export const PIRATE_TIERS: PirateTier[] = [
   },
   {
     tier: 2, name: "Nido", pilots: 0, commander: 1,
-    ships: { caza_ligero: 12, fragata: 2 }, defenses: { centinela: 3, enjambre: 1 },
+    ships: { caza_ligero: 12, fragata_escolta: 2 }, defenses: { centinela: 3, enjambre: 1 },
     loot: { ferrita: 17000, silicio: 11000, helio3: 3600 }, bounty: 3000, raidsFromDay: 14,
   },
   {
     tier: 3, name: "Fortín", pilots: 1, commander: 2,
-    ships: { caza_ligero: 18, fragata: 4, fragata_escolta: 1 }, defenses: { centinela: 5, enjambre: 3, avispa: 2 },
+    ships: { caza_ligero: 18, fragata_escolta: 5 }, defenses: { centinela: 5, enjambre: 3, avispa: 2 },
     loot: { ferrita: 63000, silicio: 39000, helio3: 14000 }, bounty: 9000, raidsFromDay: 21,
   },
   {
     tier: 4, name: "Bastión", pilots: 2, commander: 3,
-    ships: { caza_ligero: 24, interceptor: 8, fragata: 6, fragata_escolta: 3, destructor: 2 },
+    ships: { caza_ligero: 24, interceptor: 8, fragata_escolta: 9, destructor: 2 },
     defenses: { centinela: 6, enjambre: 4, avispa: 4, bastion: 2, abrojo: 10 },
     loot: { ferrita: 180000, silicio: 120000, helio3: 45000 }, bounty: 24000, raidsFromDay: 28,
   },
   {
     tier: 5, name: "Ciudadela", pilots: 3, commander: 4,
-    ships: { caza_ligero: 30, interceptor: 16, fragata: 10, fragata_escolta: 6, destructor: 5, crucero: 2 },
+    ships: { caza_ligero: 30, interceptor: 16, fragata_escolta: 16, destructor: 5, crucero: 2 },
     defenses: { centinela: 8, enjambre: 6, avispa: 6, bastion: 4, halcon: 2, abrojo: 20, egida: 1 },
     loot: { ferrita: 480000, silicio: 320000, helio3: 128000 }, bounty: 65000, raidsFromDay: 35,
   },

@@ -5,7 +5,7 @@
  */
 import { useState, type ReactNode } from "react";
 import {
-  MISSION_NAMES, SHIP_CLASSES, incomingRaids, minedSoFar, missionFleetName, recallMission, targetName,
+  MISSION_NAMES, SHIP_CLASSES, cancelTaskForceFleet, incomingRaids, minedSoFar, missionFleetName, pendingTaskForceFleets, recallMission, targetName,
   type BattleReport, type GameState, type Mission, type MissionKind, type Planet,
   RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho,
 } from "@nova/engine";
@@ -131,7 +131,9 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
   const raids = all ? game.planets.flatMap((p) => incomingRaids(game, p.id)) : incomingRaids(game, planet.id);
   const missions = all ? game.missions : game.missions.filter((m) => m.planetId === planet.id || m.returnTo === planet.id);
   const name = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
-  if (raids.length === 0 && missions.length === 0)
+  // Fase 8B: flotas que esperan atracadas su hora de salida (llegada sincronizada).
+  const waiting = pendingTaskForceFleets(game, all ? undefined : planet.id);
+  if (raids.length === 0 && missions.length === 0 && waiting.length === 0)
     return all ? (
       <section className="panel">
         <div className="lbl">Movimientos</div>
@@ -142,6 +144,19 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
     <div className={`panel moves ${all ? "big" : ""}`}>
       <div className="lbl">Movimientos{all ? " del imperio" : ""} <span className="muted small">· pulsa una flota para ver su ficha</span></div>
       {open && <FleetModal game={game} planet={planet} act={act} at={open} onClose={() => setOpen(null)} />}
+      {waiting.map(({ tf, fleet }) => {
+        const n = Object.values(fleet.ships).reduce((a, k) => a + k, 0);
+        const fname = String(fleet.orders.fleetName ?? "Flota");
+        return (
+          <div key={`tf${tf.id}-${tf.fleets.indexOf(fleet)}`} className="move tf-wait">
+            <div className="small">
+              <b>{fname}</b> · {num(n)} naves en {name(fleet.planetId)} · espera para salir con la fuerza de tarea hacia {targetName(game, tf.target)}:
+              sale en {duration(Math.max(0, fleet.launchAt - game.now))} y llega a la vez que las demás (en {duration(Math.max(0, tf.arriveAt - game.now))}).
+            </div>
+            <button className="btn ghost small" onClick={() => act((g) => cancelTaskForceFleet(g, tf.id, tf.fleets.indexOf(fleet)))}>No salir</button>
+          </div>
+        );
+      })}
       {raids.map((r) => {
         const nest = game.nests.find((n) => n.id === r.nestId);
         const pos = clamp((game.now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));

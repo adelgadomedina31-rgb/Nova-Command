@@ -114,20 +114,20 @@ describe("tripulaciones", () => {
   it("las naves nuevas diluyen la experiencia y un grupo perdido vuelve a reclutas", () => {
     const g = base();
     const p = g.planets[0]!;
-    p.ships.fragata = 2;
-    p.crews.fragata = xpToReach(2);
-    expect(enqueueProduction(g, "p1", "fragata", 2, T0).ok).toBe(true);
+    p.ships.fragata_escolta = 2;
+    p.crews.fragata_escolta = xpToReach(2);
+    expect(enqueueProduction(g, "p1", "fragata_escolta", 2, T0).ok).toBe(true);
     advance(g, T0 + 48 * HOUR);
-    expect(p.ships.fragata).toBe(4);
-    expect(p.crews.fragata).toBeCloseTo(xpToReach(2) / 2, 0);
+    expect(p.ships.fragata_escolta).toBe(4);
+    expect(p.crews.fragata_escolta).toBeCloseTo(xpToReach(2) / 2, 0);
     // Se pierden todas: las siguientes empiezan como reclutas.
-    p.ships.fragata = 0;
-    delete p.ships.fragata;
-    expect(classCount(g, p, "fragata")).toBe(0);
-    expect(enqueueProduction(g, "p1", "fragata", 1, g.now).ok).toBe(true);
+    p.ships.fragata_escolta = 0;
+    delete p.ships.fragata_escolta;
+    expect(classCount(g, p, "fragata_escolta")).toBe(0);
+    expect(enqueueProduction(g, "p1", "fragata_escolta", 1, g.now).ok).toBe(true);
     advance(g, g.now + 24 * HOUR);
-    expect(crewOf(p, "fragata").level).toBe(0);
-    expect(p.crews.fragata ?? 0).toBe(0);
+    expect(crewOf(p, "fragata_escolta").level).toBe(0);
+    expect(p.crews.fragata_escolta ?? 0).toBe(0);
   });
 
   it("una batalla da experiencia a las tripulaciones que sobreviven y al oficial", () => {

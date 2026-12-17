@@ -364,7 +364,7 @@ export function battleSummary(r: BattleReport, fleetNames: { atacante?: string[]
     } else if ((B.missilesFaced ?? 0) > 100 && pdThem >= 0.4) {
       advice = { title: "Ojo para la próxima", text: `Su defensa de punto derribó el **${pct(pdThem)}** de tus misiles: contra esta flota, los misiles rinden poco.` };
     } else if (lost && ewThem && (ewThem.jamMisses >= 50 || ewThem.trapped > 0) && !ewMe) {
-      advice = { title: "Qué te faltó", text: `**Guerra electrónica.** Su flota llevaba ${ewThem.trapped > 0 ? "inhibidores" : "interferencia"} y la tuya nada. Investiga Guerra electrónica y suma fragatas Faro o destructores Bruma; más tecnología también resiste mejor la suya.` };
+      advice = { title: "Qué te faltó", text: `**Guerra electrónica.** Su flota llevaba ${ewThem.trapped > 0 ? "inhibidores" : "interferencia"} y la tuya nada. Investiga Guerra electrónica y suma fragatas Púlsar o destructores Eclipse; más tecnología también resiste mejor la suya.` };
     } else if (me.fleets.length > 1) {
       const worst = [...me.fleets].sort((a, b2) => b2.valueLost / Math.max(1, b2.value) - a.valueLost / Math.max(1, a.value))[0]!;
       if (worst.value > 0 && worst.valueLost / worst.value >= 0.4) advice = { title: "Ojo para la próxima", text: `**${worst.name}** fue la más castigada: perdió el ${pct(worst.valueLost / worst.value)} de su valor.` };

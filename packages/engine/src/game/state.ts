@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 28;
+export const SCHEMA_VERSION = 29;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -450,6 +450,35 @@ export interface Mission {
   escortOf?: number;
   /** Sin cuartel: si tras las rondas hay empate, se reagrupa y vuelve a atacar hasta un resultado definitivo. */
   noQuarter?: boolean;
+  /** Fase 8B: va en convoy con las demás flotas de su ataque conjunto (comparten el hélix tras la batalla). */
+  convoy?: boolean;
+}
+
+/**
+ * Fase 8B: fuerza de tarea con llegada sincronizada. Cada flota sale a su hora
+ * para llegar todas a la vez; mientras espera sigue atracada en su planeta.
+ */
+export interface TaskForce {
+  /** Igual que el `jointId` de sus misiones. */
+  id: number;
+  kind: MissionKind;
+  target: MissionTarget;
+  arriveAt: number;
+  fleets: TaskForceFleet[];
+}
+
+export interface TaskForceFleet {
+  planetId: string;
+  ships: Record<string, number>;
+  /** Órdenes de la flota (como `FleetOrders`, sin `protects`). */
+  orders: Record<string, unknown>;
+  launchAt: number;
+  /** Índice (en `fleets`) de la flota a la que protege. */
+  protects?: number;
+  /** Misión creada al salir. */
+  missionId?: number;
+  /** Por qué no pudo salir. */
+  failed?: string;
 }
 
 /**
@@ -760,6 +789,8 @@ export interface GameState {
   formations?: Formation[];
   /** Flotas organizadas con nombre y nave insignia. */
   fleetGroups?: FleetGroup[];
+  /** Fase 8B: fuerzas de tarea con llegada sincronizada que aún tienen flotas por salir. */
+  taskForces?: TaskForce[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.
@@ -945,7 +976,7 @@ export function nestBase(tier: number, type: NestTypeId = "saqueadores") {
     return out;
   };
   const ships = scale(t.ships, k.ships);
-  if (k.fighters) ships.caza_ligero = (ships.caza_ligero ?? 0) + Math.round((ships.fragata ?? 0) * k.fighters);
+  if (k.fighters) ships.caza_ligero = (ships.caza_ligero ?? 0) + Math.round((ships.fragata_escolta ?? 0) * k.fighters);
   return {
     ships, defenses: scale(t.defenses, k.defenses),
     loot: { ferrita: Math.round(t.loot.ferrita * k.loot), silicio: Math.round(t.loot.silicio * k.loot), helio3: Math.round(t.loot.helio3 * k.loot) } as Resources,

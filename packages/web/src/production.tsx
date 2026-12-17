@@ -144,6 +144,9 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
   );
 }
 
+/** Fase 8B: nombre de la pestaña del tipo base (fragatas y destructores: el de combate). */
+const BASE_TAB: Record<string, string> = { fragata_escolta: "Escolta", destructor: "Escolta" };
+
 export function UnitCard(props: { id: string; role: string; game: GameState; planet: Planet; act: Act; ratio: number }) {
   const { game, planet, act } = props;
   const [qty, setQty] = useState("1");
@@ -172,7 +175,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
       </div>
       {variants && (
         <div className="variants" role="tablist" aria-label="Variantes">
-          <button className={pick === props.id ? "on" : ""} onClick={() => setPick(props.id)}>Base</button>
+          <button className={pick === props.id ? "on" : ""} onClick={() => setPick(props.id)}>{BASE_TAB[props.id] ?? "Base"}</button>
           {variants.map((v) => (
             <button key={v.id} className={pick === v.id ? "on" : ""} onClick={() => setPick(v.id)} title={v.changes}>
               {v.name}

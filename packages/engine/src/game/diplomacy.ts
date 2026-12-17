@@ -25,7 +25,7 @@ import { makeNpcWorld, npcBody, npcGarrison } from "../data/worldgen";
 import type { NpcWorldKind } from "../data/world";
 import { createRng } from "../rng";
 import { advance, capacities } from "./economy";
-import { addReport, battleSeed, count } from "./fleet";
+import { addReport, battleSeed, closeTeam, count, jointPartners, missionFleetName } from "./fleet";
 import { stampDetection } from "./sensors";
 import { homePlanet, pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
 import { fight, freshWorldId, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
@@ -462,7 +462,9 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   const escort = evacuating ? fleeShare(w.ships) : {};
   for (const [id, n] of Object.entries(escort)) w.ships[id] = (w.ships[id] ?? 0) - n;
   const side = npcSideOfWorld(state, w);
-  const r = fight(state, t, m.id * 17 + 3, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: [side], missions: [], doctrine: "defensa" }, { siege: true, coords: w.coords, bodyId: `p${w.coords.position}` });
+  // Fase 8B: las flotas de la misma fuerza de tarea que llegan a la vez atacan juntas.
+  const team = [m, ...jointPartners(state, m, t)];
+  const r = fight(state, t, m.id * 17 + 3, { npc: [], missions: team, doctrine: m.doctrine ?? "asalto" }, { npc: [side], missions: [], doctrine: "defensa" }, { siege: true, coords: w.coords, bodyId: `p${w.coords.position}` });
   const alive = splitDefenses(side, r.npcB[0]?.ships ?? {});
   w.ships = alive.ships;
   w.defenses = alive.defenses;
@@ -471,7 +473,7 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   let loot: Resources | undefined;
   let note2 = "";
   let razed = false;
-  const sv = won ? winGoods([m], r.battle.defensor, m.id * 43 + 7) : {};
+  const sv = won ? winGoods(team, r.battle.defensor, m.id * 43 + 7) : {};
   if (won) {
     const fresh = !(w.raidedUntil && w.raidedUntil > t);
     const base = 1500 * w.level * w.level * (state.speed / 4) * (fresh ? 1 : 0.25) * (objective === "saqueo" ? 1 : 0.4);
@@ -480,7 +482,7 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
       silicio: Math.round(base * 0.6 * (0.8 + 0.4 * rng.next())),
       helio3: Math.round(base * 0.25 * (0.8 + 0.4 * rng.next())),
     };
-    if (objective !== "destruir_defensas") loot = shareLoot([m], want);
+    if (objective !== "destruir_defensas") loot = shareLoot(team, want);
     w.raidedUntil = t + gh(state, 72);
     if (objective === "destruir_defensas") {
       w.defenses = {};
@@ -530,8 +532,10 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   addReport(state, {
     at: t, kind: "ataque", title: `Ataque a ${w.name} · ${c?.name ?? w.group}`, playerSide: "atacante", battle: r.battle,
     outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, note: note2,
+    fleetNames: team.length > 1 ? team.map((x) => missionFleetName(state, x)) : undefined,
   });
   spawnDebris(state, t, w.coords, r.battle.debris, lostOf(r.battle.defensor), m.id * 19 + 5, r.battle.debrisGoods);
+  closeTeam(state, team, t);
 }
 
 /** Mundo NPC destruido del todo: parte de sus fuerzas huye y coloniza otro planeta. */
@@ -951,7 +955,7 @@ function spawnArrival(state: GameState, at: number, rng: ReturnType<typeof creat
     const to: WCoords = { galaxy: home.galaxy, system: s, position: b.position };
     const edge = s > 250 ? Math.min(499, s + 60 + rng.int(40)) : Math.max(1, s - 60 - rng.int(40));
     const fromC: WCoords = { galaxy: home.galaxy, system: edge, position: 1 + rng.int(15) };
-    const ships: Record<string, number> = { colonizadora: 1, carguero_mediano: 1, caza_ligero: 4 + rng.int(5), fragata: 1 + rng.int(2) };
+    const ships: Record<string, number> = { colonizadora: 1, carguero_mediano: 1, caza_ligero: 4 + rng.int(5), fragata_escolta: 1 + rng.int(2) };
     const departAt = at + gh(state, 2);
     const travel = npcTravelMs(state, ships, fromC, to, 1.6);
     const visible = gapToEmpire(state, to) <= DIPLO.visibleGap;

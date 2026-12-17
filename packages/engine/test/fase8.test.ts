@@ -141,13 +141,13 @@ describe("Fase 8 · escombros con bienes y guardado v28", () => {
   });
 
   it("migra una partida v27: Guerra electrónica a 0", () => {
-    expect(SCHEMA_VERSION).toBe(28);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(28);
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
     const raw = JSON.parse(serialize(g));
     raw.schemaVersion = 27;
     delete raw.research.guerra_electronica;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(28);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     expect(m.research.guerra_electronica).toBe(0);
   });
 });

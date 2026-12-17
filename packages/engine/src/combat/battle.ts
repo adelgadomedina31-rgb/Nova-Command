@@ -119,7 +119,7 @@ export const COMBAT = {
      * por moral ni por no hacer daño.
      */
     web: { pursuit: 2, extra: 0.15, holdShare: 0.5 },
-    /** Interdicción (destructor Red): acierta un 30 % más a las naves de guerra electrónica. */
+    /** Interdicción (destructor Singularidad): acierta un 30 % más a las naves de guerra electrónica. */
     interdictHit: 1.3,
     /** Sensores enemigos: nunca quitan más de esto a la interferencia. */
     maxEccm: 0.4,

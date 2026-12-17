@@ -10,6 +10,7 @@ import { findBody, generateSystem, systemKey } from "../data/universe";
 import { BUILDING_ERA, COMMAND, ERAS, biomeOf } from "../data/capital";
 import { altoMandoFor, unitEra } from "./capital";
 import { FACILITIES } from "../data/production";
+import { RETIRED_TO_FAMILY, SHIP_FAMILIES } from "../data/ships";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
 import { rollMoonSize } from "./colonies";
@@ -548,7 +549,97 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     research.guerra_electronica = research.guerra_electronica ?? 0;
     return { ...raw, schemaVersion: 28, research };
   },
+  // v28 → v29 (Fase 8B): tres tipos de fragata y tres de destructor. Las tuyas de
+  // los tipos retirados (y los destructores de antes, rediseñados) se reparten a
+  // partes iguales entre los tres tipos nuevos de su familia; las de piratas y
+  // mundos NPC pasan al tipo de combate. Fuerzas de tarea: lista vacía.
+  28: (raw) => ({ ...redistributeRetired(raw), schemaVersion: 29, taskForces: (raw.taskForces as unknown[]) ?? [] }),
 };
+
+/** Partes de la partida que son tuyas: ahí las naves retiradas se reparten entre los tres tipos. */
+const PLAYER_PARTS = new Set(["planets", "missions", "fleetGroups", "routes", "taskForces"]);
+
+/**
+ * Migración v28 → v29: cambia los tipos retirados de fragata y destructor por
+ * los nuevos. En lo tuyo, cada grupo de naves se reparte a partes iguales entre
+ * los tres tipos de su familia (lo que sobra, primero al de combate); en lo
+ * ajeno, todo va al tipo de combate. Los informes no se tocan.
+ */
+export function redistributeRetired(raw: Raw): Raw {
+  const out: Raw = { ...raw };
+  for (const [k, v] of Object.entries(raw)) {
+    if (k === "reports") continue;
+    out[k] = retireNode(v, PLAYER_PARTS.has(k));
+  }
+  return out;
+}
+
+function familyOf(id: unknown, share: boolean): "fragata" | "destructor" | undefined {
+  if (typeof id !== "string") return undefined;
+  return RETIRED_TO_FAMILY[id] ?? (share && id === "destructor" ? "destructor" : undefined);
+}
+
+function retireNode(node: unknown, share: boolean): unknown {
+  if (Array.isArray(node)) {
+    const turn: Record<string, number> = {};
+    return node.map((x) => {
+      if (x && typeof x === "object" && !Array.isArray(x)) {
+        const o = x as Raw;
+        const fam = familyOf(o.id, share);
+        if (fam && typeof o.hull === "number") {
+          // Una nave dañada: por turnos entre los tres tipos.
+          const types = SHIP_FAMILIES[fam];
+          const i = share ? (turn[fam] = (turn[fam] ?? -1) + 1) % types.length : 0;
+          return retireNode({ ...o, id: types[i] }, share);
+        }
+      }
+      return retireNode(x, share);
+    });
+  }
+  if (!node || typeof node !== "object") return node;
+  const o: Raw = { ...(node as Raw) };
+  for (const key of ["flagship", "unitId", "classId"]) {
+    const fam = familyOf(o[key], share);
+    if (fam && !(key === "flagship" && o[key] === "destructor")) o[key] = SHIP_FAMILIES[fam][0];
+  }
+  if (o.crews && typeof o.crews === "object") o.crews = retireCrews(o.crews as Record<string, number>, share);
+  const pools: Partial<Record<"fragata" | "destructor", number>> = {};
+  for (const [k, v] of Object.entries(o)) {
+    const fam = typeof v === "number" ? familyOf(k, share) : undefined;
+    if (!fam) continue;
+    pools[fam] = (pools[fam] ?? 0) + (v as number);
+    delete o[k];
+  }
+  for (const [fam, pool] of Object.entries(pools) as ["fragata" | "destructor", number][]) {
+    const types = SHIP_FAMILIES[fam];
+    if (!share) {
+      o[types[0]!] = ((o[types[0]!] as number) ?? 0) + pool;
+      continue;
+    }
+    const each = Math.floor(pool / types.length);
+    let rest = pool - each * types.length;
+    for (const t of types) {
+      const n = each + (rest > 0 ? 1 : 0);
+      if (rest > 0) rest--;
+      if (n > 0) o[t] = ((o[t] as number) ?? 0) + n;
+    }
+  }
+  for (const [k, v] of Object.entries(o)) if (k !== "crews" && v && typeof v === "object") o[k] = retireNode(v, share);
+  return o;
+}
+
+/** Tripulaciones: cada tipo nuevo hereda el mejor nivel de los de su familia. */
+function retireCrews(crews: Record<string, number>, share: boolean): Record<string, number> {
+  const out = { ...crews };
+  for (const [fam, types] of Object.entries(SHIP_FAMILIES)) {
+    const ids = Object.keys(crews).filter((id) => familyOf(id, true) === fam);
+    if (ids.length === 0) continue;
+    const best = Math.max(...ids.map((id) => crews[id] ?? 0));
+    for (const t of share ? types : types.slice(0, 1)) out[t] = Math.max(out[t] ?? 0, best);
+    for (const id of ids) if (RETIRED_TO_FAMILY[id]) delete out[id];
+  }
+  return out;
+}
 
 /** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */
 const GOODS_STORE_IDS = ["almacen_menas", "almacen_intermedios", "almacen_refinados"];

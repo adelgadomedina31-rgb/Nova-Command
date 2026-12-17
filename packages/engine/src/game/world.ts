@@ -27,6 +27,7 @@ import { advance } from "./economy";
 import {
   SIEGE_LAYERS, SPACE_APPROACH, addReport, awardXp, battleSeed, burnAmmo, burnFuel, cargoCapacity, count, defenseFleets, distance, fleetSpeed,
   addDebrisGoods, goHome, groups, isWarship, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, raiderCargo, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
+  closeTeam, jointPartners, missionFleetName,
 } from "./fleet";
 import { stations, stationById } from "./market";
 import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
@@ -161,7 +162,7 @@ function convoyShips(rng: Rng, big: boolean): Record<string, number> {
 function patrolShips(rng: Rng, strength: number): Record<string, number> {
   const s: Record<string, number> = {
     caza_ligero: 4 + Math.ceil(strength * 0.35) + rng.int(4),
-    fragata: 2 + Math.ceil(strength * 0.08) + rng.int(2),
+    fragata_escolta: 2 + Math.ceil(strength * 0.08) + rng.int(2),
     destructor: 1 + (strength > 20 ? 1 : 0) + rng.int(2),
   };
   if (strength > 40) s.crucero = 1 + rng.int(2);
@@ -379,7 +380,7 @@ const spawnGuerra: Spawner = (state, rng, t) => {
     `${a.name} quiere el territorio de ${b.name}. La banda que pierda quedará débil unas horas.`, endAt, { nestIds: [a.id, b.id], nestId: b.id });
 };
 
-const WRECKABLE = ["fragata", "fragata_escolta", "carguero_mediano", "destructor", "carguero_pesado", "crucero"];
+const WRECKABLE = ["fragata_escolta", "carguero_mediano", "destructor", "carguero_pesado", "crucero"];
 
 const spawnPecio: Spawner = (state, rng, t) => {
   const c = nearCoords(state, rng, 1, 20);
@@ -399,7 +400,7 @@ const spawnBloqueo: Spawner = (state, rng, t) => {
   if (sts.length === 0) return null;
   const st = sts[rng.int(sts.length)]!;
   const sec = st.security;
-  const ships: Record<string, number> = { caza_ligero: 10 + rng.int(10), fragata: 3 + rng.int(4), destructor: 1 + rng.int(2) };
+  const ships: Record<string, number> = { caza_ligero: 10 + rng.int(10), fragata_escolta: 3 + rng.int(4), destructor: 1 + rng.int(2) };
   if (sec === "sin_ley") ships.crucero = 1;
   const c = { galaxy: st.galaxy, system: st.system, position: st.position };
   return newEvent(state, "bloqueo", t, c, `Bloqueo pirata en ${st.name}`,
@@ -899,7 +900,14 @@ export function fight(
     const fleets: FleetInput[] = [];
     const entries: Record<string, number>[] = [];
     for (const m of s.missions) {
-      fleets.push(playerFleet(state, m, t, s.doctrine));
+      const f = playerFleet(state, m, t, s.doctrine);
+      // Fase 8: «proteger a» otra de tus flotas del mismo bando.
+      if (m.fleetStance === "proteger") {
+        const i = s.missions.findIndex((y) => y.id === m.escortOf);
+        if (i >= 0) f.protects = i;
+        else delete f.stance;
+      }
+      fleets.push(f);
       entries.push(withDamaged(m));
     }
     const npcIdx: [number, number][] = [];
@@ -1122,20 +1130,22 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
   const npc: NpcSide = { name: e.kind === "bloqueo" ? "Flota del bloqueo" : "Mineros", ships: { ...e.ships! }, pilots: e.pilots ?? 0, commander: e.commander ?? 0, pirate: e.kind === "bloqueo" };
   const defenders = [npc, ...joined(state, e, ["escolta"]).length > 0 ? [] : []];
   const escorts = joined(state, e, ["escolta"]);
-  const r = fight(state, t, e.id * 11 + m.id, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: defenders, missions: escorts, doctrine: "defensa" }, { coords: e.coords });
+  // Fase 8B: las flotas de la misma fuerza de tarea que llegan a la vez atacan juntas.
+  const team = [m, ...jointPartners(state, m, t)];
+  const r = fight(state, t, e.id * 11 + m.id, { npc: [], missions: team, doctrine: m.doctrine ?? "asalto" }, { npc: defenders, missions: escorts, doctrine: "defensa" }, { coords: e.coords });
   const won = r.battle.winner === "atacante";
   e.ships = r.npcB[0]?.ships ?? {};
   let note = "";
   let loot: Resources | undefined;
   let bounty: number | undefined;
-  const sv = won ? winGoods([m], r.battle.defensor, e.id * 41 + m.id) : {};
+  const sv = won ? winGoods(team, r.battle.defensor, e.id * 41 + m.id) : {};
   if (won && e.kind === "bloqueo") {
     bounty = e.reward ?? 0;
     state.credits += bounty;
     note = `Bloqueo roto: ${e.placeName} vuelve a comerciar. El mercado te paga ${bounty.toLocaleString("es-ES")} créditos.`;
     finish(state, e, t, "Bloqueo roto por tu flota", true);
   } else if (won) {
-    loot = shareLoot([m], e.loot ?? ZERO());
+    loot = shareLoot(team, e.loot ?? ZERO());
     note = `Mena saqueada.${mark(state, t, e.coords)}`;
     finish(state, e, t, "Saqueados por tu flota", false);
     for (const x of escorts) release(state, x, t, e.coords);
@@ -1143,8 +1153,10 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
   report(state, e, t, {
     kind: "ataque", title: `${e.kind === "bloqueo" ? "Romper el bloqueo" : "Saqueo a mineros"} · ${e.placeName}`, playerSide: "atacante",
     battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, bounty, note,
+    fleetNames: team.length > 1 ? team.map((x) => missionFleetName(state, x)) : undefined,
   });
   spawnDebris(state, t, e.coords, r.battle.debris, lostOf(r.battle.defensor), e.id * 13 + m.id, r.battle.debrisGoods);
+  closeTeam(state, team, t);
 }
 
 // ── Rescate de restos ──
