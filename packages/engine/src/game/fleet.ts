@@ -14,7 +14,8 @@ import { unitGoodsCost } from "../data/materials";
 import { exposedGood, vaultProtected } from "./vault";
 import { aboardOf, depotFree, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
-import { routeLanded, stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
+import { routeLanded } from "./logistics";
+import { stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
   DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
   type FacilityId, FACILITIES, isAmmoLot, unitBaseCost,
@@ -1015,7 +1016,8 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
     case "mineria":
       return isMiner(id) || isWarship(id) || escort;
     case "transporte":
-      return ((!c.combatant || !!c.civil) && hasHold(id) && id !== "colonizadora") || escort;
+      // Fase 7: las naves de guerra pueden ir de escolta armada (no llevan carga).
+      return ((!c.combatant || !!c.civil) && hasHold(id) && id !== "colonizadora") || escort || isWarship(id);
     case "despliegue":
       return true;
     case "comercio":

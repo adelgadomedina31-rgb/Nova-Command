@@ -6,9 +6,9 @@
 import { useState } from "react";
 import {
   GOODS, ITEMS, ITEM_NAMES, RECIPES, RECIPE_IDS, REF_PRICE, SHIP_CLASSES, TRADE, abandonContract, acceptContract, activeContracts, cancelOrder,
-  contractBoard, createRoute, creditRates, distance, estimate, localStation, merchantQuote, merchantTrade, missionAllows, placeOrder, portLock,
-  portTrade, quote, rareRates, recipeLock, refineryRate, reprocess, reprocessQuote, reprocessYield, routeLock, routeLoad, setRecipe, stationById,
-  stationCoords, stations, stockOf, stopRoute, taxRate, unpaid, energyBalance,
+  contractBoard, creditRates, distance, estimate, localStation, merchantQuote, merchantTrade, placeOrder, portLock,
+  portTrade, quote, rareRates, recipeLock, refineryRate, reprocess, reprocessQuote, reprocessYield, setRecipe, stationById,
+  stationCoords, stations, stockOf, taxRate, unpaid, energyBalance,
   type GameState, type ItemId, type Planet, type RecipeId, type Resources, type Station,
 } from "@nova/engine";
 import { NumInput, type Act } from "./common";
@@ -233,7 +233,10 @@ function TradeView({ game, planet, act }: { game: GameState; planet: Planet; act
         </div>
       </section>
       <ContractsPanel game={game} act={act} onDeliver={(stationId) => setPlan({ kind: "comercio", target: { type: "estacion", stationId } })} />
-      <RoutesPanel game={game} planet={planet} act={act} />
+      <section className="panel">
+        <div className="lbl">Rutas automáticas</div>
+        <div className="small muted">Las rutas entre tus asentamientos están ahora en <b>Logística</b> (menú Imperio): reglas de exportar e importar, naves automáticas y escolta.</div>
+      </section>
     </>
   );
 }
@@ -304,86 +307,6 @@ function ContractsPanel({ game, act, onDeliver }: { game: GameState; act: Act; o
           {past.map((c) => (
             <div key={c.id}>{c.status === "cumplido" ? "✓" : "✗"} {c.title} · {c.status} {c.doneAt ? clock(c.doneAt) : ""}</div>
           ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function RoutesPanel({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  const lock = routeLock(game);
-  const dests = game.planets.filter((p) => p.id !== planet.id);
-  const [to, setTo] = useState(dests[0]?.id ?? "");
-  const carriers = Object.keys(planet.ships).filter((id) => missionAllows("transporte", id) && (planet.ships[id] ?? 0) > 0);
-  const [sel, setSel] = useState<Record<string, string>>({});
-  const [keepHe, setKeepHe] = useState("2000");
-  const [goods, setGoods] = useState(true);
-  const ships: Record<string, number> = {};
-  for (const id of carriers) {
-    const n = Math.min(planet.ships[id] ?? 0, Math.floor(Number(sel[id]) || 0));
-    if (n > 0) ships[id] = n;
-  }
-  const keep: Resources = { ferrita: 0, silicio: 0, helio3: Math.max(0, Number(keepHe) || 0) };
-  const name = (id: string) => game.planets.find((p) => p.id === id)?.name ?? "?";
-  return (
-    <section className="panel">
-      <div className="lbl">Rutas automáticas de cargueros</div>
-      <div className="small muted">
-        Los cargueros van y vuelven solos llevando lo que sobra de este asentamiento a otro tuyo (por ejemplo, de un puesto avanzado o una colonia al
-        planeta natal). Si no hay nada que llevar, esperan y lo vuelven a intentar.
-      </div>
-      {game.routes.length > 0 && (
-        <div className="order-list">
-          {game.routes.map((r) => {
-            const m = r.missionId != null ? game.missions.find((x) => x.id === r.missionId) : undefined;
-            return (
-              <div key={r.id} className="order-row">
-                <span className={`pill ${r.active ? "victoria" : "empate"}`}>{r.active ? "Activa" : "Parando"}</span>
-                <span>{name(r.from)} → {name(r.to)}</span>
-                <span className="small muted">
-                  {Object.entries(r.ships).map(([id, n]) => `${n} ${SHIP_CLASSES[id]!.name.toLowerCase()}`).join(", ")} · {r.trips} viajes ·{" "}
-                  {m ? (m.phase === "ida" ? `llega ${clock(m.arriveAt)}` : `vuelve ${clock(m.returnAt)}`) : r.nextTryAt ? `reintenta ${clock(r.nextTryAt)}` : ""}
-                </span>
-                {r.active && <button className="btn ghost small" onClick={() => act((g, now) => stopRoute(g, r.id, now))}>Parar</button>}
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {lock ? (
-        <div className="warn">{lock} para crear rutas.</div>
-      ) : dests.length === 0 ? (
-        <div className="muted small">Necesitas otro asentamiento (colonia, luna o puesto avanzado).</div>
-      ) : carriers.length === 0 ? (
-        <div className="muted small">No hay cargueros atracados en {planet.name}.</div>
-      ) : (
-        <div className="orders">
-          <label className="field">
-            <span>De {planet.name} a</span>
-            <select className="sel" value={to} onChange={(e) => setTo(e.target.value)}>
-              {dests.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <div className="picker">
-            {carriers.map((id) => (
-              <label key={id} className="pick">
-                <span>{SHIP_CLASSES[id]!.name} <span className="muted small">(de {planet.ships[id]})</span></span>
-                <NumInput min={0} placeholder="0" value={sel[id] ?? ""} onChange={(s) => setSel({ ...sel, [id]: s })} />
-              </label>
-            ))}
-          </div>
-          <label className="field">
-            <span>Dejar siempre de helio-3</span>
-            <NumInput min={0} value={keepHe} onChange={(s) => setKeepHe(s)} />
-          </label>
-          <label className="small row nomt"><input type="checkbox" checked={goods} onChange={(e) => setGoods(e.target.checked)} /> Llevar también raros y refinados</label>
-          {Object.keys(ships).length > 0 && (() => {
-            const preview = routeLoad(game, { id: 0, owner: planet.owner, from: planet.id, to, ships, keep, goods, active: true, missionId: null, nextTryAt: null, trips: 0 });
-            return <div className="small">Primer viaje: <Amts res={preview.cargo} /> <GoodsLine goods={preview.goods} /> · bodega {num(preview.capacity)}</div>;
-          })()}
-          <button className="btn pri" disabled={Object.keys(ships).length === 0} onClick={() => act((g, now) => createRoute(g, planet.id, to, ships, keep, goods, now))}>
-            Crear ruta
-          </button>
         </div>
       )}
     </section>

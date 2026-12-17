@@ -10,15 +10,16 @@
  */
 import { depotRoom } from "./army";
 import { RESOURCES, emptyResources, type ResourceId, type Resources } from "../data/buildings";
-import { GOODS, ITEMS, ITEM_NAMES, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, isGood, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
+import { GOODS, ITEMS, ITEM_NAMES, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, isGood, type GoodId, type Goods, type ItemId } from "../data/goods";
 import { PRODUCTION_BY_ID } from "../data/production";
 import { SHIP_CLASSES } from "../data/ships";
 import { GALAXIES, SYSTEMS_PER_GALAXY, region, regionOf, type Security } from "../data/universe";
 import { createRng } from "../rng";
 import { advance } from "./economy";
+import { processRoutesAt, routesNextEvent } from "./logistics";
 import { addStock, freeStock, goodsTotal } from "./industry";
-import { cargoCapacity, distance, fuelCost, holdsOf, launchMission, legOf, loadVolumes, missionAllows, type FleetCheck } from "./fleet";
-import { getPlanet, homePlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet, type Route } from "./state";
+import { distance, holdsOf, loadVolumes, type FleetCheck } from "./fleet";
+import { getPlanet, homePlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet } from "./state";
 
 const HOUR = 3_600_000;
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"];
@@ -493,119 +494,6 @@ export function tradeAtStation(state: GameState, m: Mission, t: number) {
   return { sold, bought, credits, contracts };
 }
 
-// ───────────────────────────── Rutas automáticas ─────────────────────────────
-
-export const ROUTE_TECH = 3;
-const ROUTE_RETRY_H = 2;
-
-export function routeLock(state: GameState): string | null {
-  return (state.research.comercio ?? 0) < ROUTE_TECH ? `Investiga Comercio interestelar ${ROUTE_TECH}` : null;
-}
-
-/** Carga del próximo viaje: lo que sobra sobre lo que se deja en el origen, hasta llenar la bodega. */
-export function routeLoad(state: GameState, r: Route): { cargo: Resources; goods: Goods; fuel: number; capacity: number } {
-  const from = getPlanet(state, r.from);
-  const to = getPlanet(state, r.to);
-  const leg = legOf(state, r.ships, from.coords, to.coords);
-  const fuel = Math.ceil(fuelCost(r.ships, leg.distance, state.research));
-  const holds = holdsOf(r.ships);
-  const capacity = holds.general;
-  const cargo = emptyResources();
-  const goods: Goods = {};
-  for (const res of RESOURCES) cargo[res] = Math.max(0, Math.floor(from.resources[res] - r.keep[res]));
-  if (r.goods) {
-    for (const g of GOODS) {
-      // El hélix del viaje (ida y vuelta) se queda en el origen.
-      const n = Math.floor((from.goods?.[g] ?? 0) - (g === "helix" ? fuel * 2 : 0));
-      if (n > 0 && holds[holdOf(g)] > 0) goods[g] = n;
-    }
-  }
-  // Cada bodega se llena por separado.
-  const vol = loadVolumes(cargo, goods);
-  const k = (h: HoldId) => (vol[h] > holds[h] && vol[h] > 0 ? holds[h] / vol[h] : 1);
-  const kg = k("general");
-  for (const res of RESOURCES) cargo[res] = Math.floor(cargo[res] * kg);
-  for (const g of GOODS) if (goods[g]) goods[g] = Math.floor(goods[g]! * k(holdOf(g)));
-  return { cargo, goods, fuel, capacity };
-}
-
-function launchRoute(state: GameState, r: Route, t: number) {
-  r.nextTryAt = null;
-  if (!r.active) return;
-  const from = state.planets.find((x) => x.id === r.from);
-  const to = state.planets.find((x) => x.id === r.to);
-  if (!from || !to) {
-    r.active = false;
-    return;
-  }
-  const load = routeLoad(state, r);
-  const total = RESOURCES.reduce((a, x) => a + load.cargo[x], 0) + goodsTotal(load.goods);
-  const ready = Object.entries(r.ships).every(([id, n]) => (from.ships[id] ?? 0) >= n);
-  if (!ready || total < Math.min(1000, load.capacity * 0.1)) {
-    r.nextTryAt = t + (ROUTE_RETRY_H * HOUR) / state.speed;
-    return;
-  }
-  const res = launchMission(state, r.from, "transporte", { type: "orbita", planetId: r.to }, r.ships, { cargo: load.cargo, goods: load.goods });
-  if (!res.ok) {
-    r.nextTryAt = t + (ROUTE_RETRY_H * HOUR) / state.speed;
-    return;
-  }
-  res.value.routeId = r.id;
-  r.missionId = res.value.id;
-  r.trips++;
-}
-
-/** Crea una ruta automática de cargueros entre dos asentamientos propios y sale el primer viaje. */
-export function createRoute(
-  state: GameState, from: string, to: string, ships: Record<string, number>, keep: Resources, goods: boolean, nowMs: number,
-): Result<Route> {
-  advance(state, nowMs);
-  const lock = routeLock(state);
-  if (lock) return fail(lock);
-  const a = state.planets.find((x) => x.id === from);
-  const b = state.planets.find((x) => x.id === to);
-  if (!a || !b) return fail("Elige dos asentamientos tuyos");
-  if (a.id === b.id) return fail("El origen y el destino son el mismo");
-  const chosen: Record<string, number> = {};
-  for (const [id, n] of Object.entries(ships)) if (n > 0) chosen[id] = Math.floor(n);
-  if (Object.keys(chosen).length === 0) return fail("Elige los cargueros de la ruta");
-  for (const [id, n] of Object.entries(chosen)) {
-    if (!missionAllows("transporte", id)) return fail(`${SHIP_CLASSES[id]?.name ?? id} no sirve para transportar`);
-    if ((a.ships[id] ?? 0) < n) return fail(`No hay ${n} ${SHIP_CLASSES[id]!.name.toLowerCase()} en ${a.name}`);
-  }
-  if (state.routes.filter((r) => r.active).length >= 5) return fail("Como mucho 5 rutas activas");
-  const r: Route = {
-    id: state.nextId++, owner: a.owner, from, to, ships: chosen, keep: { ...emptyResources(), ...keep }, goods, active: true, missionId: null, nextTryAt: null, trips: 0,
-  };
-  state.routes.push(r);
-  launchRoute(state, r, state.now);
-  return { ok: true, value: r };
-}
-
-/** Para una ruta: el viaje en curso termina y los cargueros se quedan en el origen. */
-export function stopRoute(state: GameState, routeId: number, nowMs: number): boolean {
-  advance(state, nowMs);
-  const r = state.routes.find((x) => x.id === routeId);
-  if (!r) return false;
-  r.active = false;
-  r.nextTryAt = null;
-  if (r.missionId == null) state.routes.splice(state.routes.indexOf(r), 1);
-  return true;
-}
-
-/** Una misión de ruta aterriza: si la ruta sigue activa y volvió al origen, sale otra vez. */
-export function routeLanded(state: GameState, m: Mission, at: number) {
-  if (m.routeId == null) return;
-  const r = state.routes.find((x) => x.id === m.routeId);
-  if (!r || r.missionId !== m.id) return;
-  r.missionId = null;
-  if (!r.active) {
-    state.routes.splice(state.routes.indexOf(r), 1);
-    return;
-  }
-  launchRoute(state, r, at);
-}
-
 // ───────────────────────────── Reloj del mercado ─────────────────────────────
 
 /** Próximo suceso del mercado: hora de cruzar órdenes, reintento de rutas, plazos de contratos. */
@@ -613,7 +501,7 @@ export function marketNextEvent(state: GameState): number {
   if (!state.market) return Infinity;
   let next = Infinity;
   if (state.market.orders.length) next = state.market.lastTick + tickMs(state);
-  for (const r of state.routes) if (r.active && r.nextTryAt != null && r.nextTryAt < next) next = r.nextTryAt;
+  next = Math.min(next, routesNextEvent(state));
   for (const c of state.contracts) if (c.status === "activo" && c.deadline != null && c.deadline < next) next = c.deadline;
   return next;
 }
@@ -633,12 +521,7 @@ export function processMarketAt(state: GameState, t: number): boolean {
       if (!state.market.orders.length) break;
     }
   }
-  for (const r of state.routes) {
-    if (r.active && r.missionId == null && r.nextTryAt != null && r.nextTryAt <= t) {
-      launchRoute(state, r, r.nextTryAt);
-      changed = true;
-    }
-  }
+  if (processRoutesAt(state, t)) changed = true;
   if (processContracts(state, t)) changed = true;
   return changed;
 }

@@ -125,7 +125,7 @@ describe("Fase 6 · bases lunares estratégicas", () => {
     raw.schemaVersion = 24;
     const m = deserialize(JSON.stringify(raw));
     expect(m.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(25);
+    expect(SCHEMA_VERSION).toBe(26);
     for (const p of m.planets) expect(p.buildings.phalanx_lunar).toBe(0);
   });
 });

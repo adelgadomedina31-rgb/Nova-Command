@@ -191,7 +191,7 @@ export function Movements({ game, planet, act, all }: { game: GameState; planet:
         return (
           <div key={m.id} className={`move ${KIND_CLASS[m.kind]} clickable`} {...openable(() => setOpen({ type: "mision", id: m.id }))}>
             <div className="qline">
-              <span className="mv-title"><span className={`mv-ico ${KIND_CLASS[m.kind]}`}>{KIND_ICON[m.kind]}</span>{MISSION_NAMES[m.kind]} · {target}{(m.fleetName || m.jointId != null) && <span className="mv-fleet"> · {missionFleetName(game, m)}{m.jointId != null ? " ⚔" : ""}</span>}</span>
+              <span className="mv-title"><span className={`mv-ico ${KIND_CLASS[m.kind]}`}>{KIND_ICON[m.kind]}</span>{m.routeId != null ? "Ruta logística" : MISSION_NAMES[m.kind]} · {target}{(m.fleetName || m.jointId != null) && <span className="mv-fleet"> · {missionFleetName(game, m)}{m.jointId != null ? " ⚔" : ""}</span>}</span>
               <span className="mono">{Number.isFinite(at) ? `${m.mining && m.phase === "orbita" ? "llena en " : ""}${duration(at - game.now)}` : "—"}</span>
             </div>
             <Track
