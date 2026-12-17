@@ -13,7 +13,9 @@ import {
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
+  seenNest, seenWorld,
 } from "@nova/engine";
+import { PowerTag } from "./galaxy/power-tag";
 import { CostLine, NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
@@ -487,6 +489,8 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         <div>
           <div className="lbl">{missionName(plan.kind, plan.target)}{drafts.length > 1 ? ` · ${drafts.length} flotas` : ""}</div>
           <h2 className="reph">{targetName(game, plan.target)}</h2>
+          {targetNest && !targetNest.gone && targetNest.destroyedAt === null && <PowerTag p={seenNest(game, targetNest)} />}
+          {targetWorld && <PowerTag p={seenWorld(game, targetWorld)} />}
         </div>
         <button className="btn ghost small" onClick={props.onClose}>Cerrar</button>
       </div>

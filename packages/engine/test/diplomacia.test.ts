@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   advance, canBuild, civWorlds, createDeal, createGame, declareWar, deserialize, diplomacyOf, missionAllows, planMission, productionRates, proposePeace,
-  resolveBattle, sendMission, serialize, setDealActive, slotsCheck, groups, type GameState,
+  resolveBattle, sendMission, serialize, setDealActive, slotsCheck, groups, NPC_FLIGHT, fleeShare, rearmFleet, type GameState,
 } from "../src";
 
 const T0 = Date.UTC(2026, 0, 1);
@@ -106,6 +106,43 @@ describe("civilizaciones y diplomacia", () => {
     expect(c.war?.by).toBe("jugador");
     advance(g, (m as { value: { arriveAt: number } }).value.arriveAt + 1000);
     expect(g.reports.some((r) => r.title.startsWith(`Ataque a ${w.name}`))).toBe(true);
+  });
+});
+
+describe("mundo NPC destruido del todo", () => {
+  it("parte de sus fuerzas huye antes del asalto a la superficie y coloniza otro planeta", () => {
+    const g = living(5);
+    advance(g, T0 + HOUR);
+    const c = diplomacyOf(g).civs[0]!;
+    const w = civWorlds(g, c)[0]!;
+    w.level = 2;
+    w.ships = { fragata: 8 };
+    w.defenses = {};
+    const before = new Set(g.world.worlds.map((x) => x.id));
+    const fleet = { crucero: 8, fragata: 6, carguero_pesado: 4, nave_taller: 2 };
+    g.planets[0]!.ships = { ...g.planets[0]!.ships, ...fleet };
+    rearmFleet(g, "p1", 100); // las naves de guerra solo pelean con munición
+    const m = sendMission(g, "p1", "ataque", { type: "mundo", worldId: w.id }, fleet, T0 + HOUR, { objective: "destruccion_total" });
+    expect(m.ok ? "" : m.reason).toBe("");
+    const arrive = (m as { value: { arriveAt: number } }).value.arriveAt;
+    advance(g, arrive + 1000);
+    const r = g.reports.find((x) => x.title.startsWith(`Ataque a ${w.name}`))!;
+    expect(r.outcome).toBe("victoria");
+    // El mundo desaparece…
+    expect(g.world.worlds.some((x) => x.id === w.id)).toBe(false);
+    // …y los que huyeron fundan otro de la misma civilización, con la escolta de la evacuación.
+    const refuge = g.world.worlds.find((x) => !before.has(x.id) && x.group === w.group && x.foundedAt === r.at);
+    expect(refuge).toBeDefined();
+    expect(refuge!.level).toBe(1);
+    expect(refuge!.ships.fragata ?? 0).toBeGreaterThanOrEqual(fleeShare({ fragata: 8 }).fragata!);
+    expect(Math.abs(refuge!.coords.system - w.coords.system)).toBeGreaterThanOrEqual(NPC_FLIGHT.minGap);
+    expect(r.note).toContain(`fundó ${refuge!.name}`);
+    // La civilización sigue viva.
+    expect(c.gone).toBeFalsy();
+  });
+
+  it("si solo vienes a saquear, nadie huye: toda su guarnición combate", () => {
+    expect(fleeShare({ fragata: 12, crucero: 3 })).toEqual({ fragata: 3 });
   });
 });
 

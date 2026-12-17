@@ -28,7 +28,7 @@ import { advance, capacities } from "./economy";
 import { addReport, battleSeed, count } from "./fleet";
 import { stampDetection } from "./sensors";
 import { homePlanet, pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
-import { fight, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
+import { fight, freshWorldId, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
 import { securityAt } from "./fleet";
 
 const H = 3_600_000;
@@ -455,13 +455,18 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   }
   const c = civOfWorld(state, w);
   if (c && !c.war) startWar(state, c, t, "jugador");
+  const objective = m.objective ?? "saqueo";
+  // Si vienes a borrarlo del mapa, una parte de su flota se aparta para escoltar
+  // la evacuación: no entra en la batalla en órbita y huye antes del asalto a la superficie.
+  const evacuating = objective === "destruccion_total" && w.level <= 2;
+  const escort = evacuating ? fleeShare(w.ships) : {};
+  for (const [id, n] of Object.entries(escort)) w.ships[id] = (w.ships[id] ?? 0) - n;
   const side = npcSideOfWorld(state, w);
   const r = fight(state, t, m.id * 17 + 3, { npc: [], missions: [m], doctrine: m.doctrine ?? "asalto" }, { npc: [side], missions: [], doctrine: "defensa" }, { siege: true, coords: w.coords, bodyId: `p${w.coords.position}` });
   const alive = splitDefenses(side, r.npcB[0]?.ships ?? {});
   w.ships = alive.ships;
   w.defenses = alive.defenses;
   const won = r.battle.winner === "atacante";
-  const objective = m.objective ?? "saqueo";
   const rng = createRng(battleSeed(state, m.id * 71 + 9));
   let loot: Resources | undefined;
   let note2 = "";
@@ -496,10 +501,21 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
     if (c.war) c.war.weariness = Math.min(100, c.war.weariness + (won ? (razed ? 35 : 20) : 6));
     c.attitude = clampAtt(c.attitude - 8);
   }
+  if (!razed) for (const [id, n] of Object.entries(escort)) w.ships[id] = (w.ships[id] ?? 0) + n; // la escolta vuelve a su puesto
+  let refuge: NpcWorld | null = null;
   if (razed) {
+    // Huyen la escolta de la evacuación y lo que quedó en pie en órbita, y fundan otro mundo.
+    const fled: Record<string, number> = { ...escort };
+    for (const [id, n] of Object.entries(w.ships)) if (n > 0) fled[id] = (fled[id] ?? 0) + n;
+    refuge = foundRefuge(state, w, fled, t, rng);
+    const saved = count(fled);
     const ws = worldOf(state).worlds;
     ws.splice(ws.indexOf(w), 1);
     note2 = "Sin cuartel: el mundo deja de existir.";
+    if (refuge) {
+      note2 += ` Antes del asalto a la superficie, parte de sus fuerzas huyó${saved > 0 ? ` (${saved} naves)` : ""} con colonos y fundó ${refuge.name} [${refuge.coords.galaxy}:${refuge.coords.system}:${refuge.coords.position}].`;
+      if (c) note(state, c, t, `Los supervivientes de ${w.name} fundaron ${refuge.name} [${refuge.coords.galaxy}:${refuge.coords.system}:${refuge.coords.position}].`, "info");
+    } else if (saved > 0) note2 += " Los que huyeron no encontraron dónde asentarse y se dispersaron.";
     if (c) {
       c.razed = (c.razed ?? 0) + 1;
       note(state, c, t, `Arrasaste ${w.name}.`, "bad");
@@ -516,6 +532,50 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
     outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, note: note2,
   });
   spawnDebris(state, t, w.coords, r.battle.debris, lostOf(r.battle.defensor), m.id * 19 + 5);
+}
+
+/** Mundo NPC destruido del todo: parte de sus fuerzas huye y coloniza otro planeta. */
+export const NPC_FLIGHT = {
+  /** Parte de su flota que se aparta para escoltar la evacuación (no lucha en órbita). */
+  share: 0.25,
+  /** A cuántos sistemas buscan refugio (lejos de ti si pueden). */
+  minGap: 3,
+  maxGap: 12,
+};
+
+/** La escolta de la evacuación: una parte de cada tipo de nave de guerra. */
+export function fleeShare(ships: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(ships)) {
+    const k = Math.floor(n * NPC_FLIGHT.share);
+    if (k > 0) out[id] = k;
+  }
+  return out;
+}
+
+/**
+ * Los que huyen de un mundo arrasado fundan uno nuevo de nivel 1 de la misma
+ * civilización, en un sistema libre cercano (alejándose de tus dominios), con
+ * las naves que salvaron. Sin sitio libre, se dispersan (devuelve null).
+ */
+function foundRefuge(state: GameState, from: NpcWorld, fled: Record<string, number>, t: number, rng: ReturnType<typeof createRng>): NpcWorld | null {
+  const w = worldOf(state);
+  const home = homePlanet(state).coords;
+  const taken = new Set([...w.worlds.map((x) => x.coords.system), ...state.planets.map((p) => p.coords.system), ...state.nests.map((n) => n.coords.system)]);
+  const away = Math.sign(from.coords.system - home.system) || 1;
+  for (let tries = 0; tries < 12; tries++) {
+    const d = NPC_FLIGHT.minGap + rng.int(NPC_FLIGHT.maxGap - NPC_FLIGHT.minGap + 1);
+    const dir = tries < 8 ? away : -away;
+    const system = Math.max(1, Math.min(499, from.coords.system + dir * d));
+    if (taken.has(system)) continue;
+    const body = npcBody(state.seed, from.coords.galaxy, system, rng.next());
+    if (!body) continue;
+    const nw = makeNpcWorld(freshWorldId(state), body.name, from.group, from.kind, { galaxy: from.coords.galaxy, system, position: body.position }, 1, t, state.speed);
+    for (const [id, n] of Object.entries(fled)) if (n > 0) nw.ships[id] = (nw.ships[id] ?? 0) + n;
+    w.worlds.push(nw);
+    return nw;
+  }
+  return null;
 }
 
 /** Una sonda en un mundo vecino: su guarnición. */
@@ -601,7 +661,7 @@ function expand(state: GameState, c: Civ, at: number, rng: ReturnType<typeof cre
     if (taken.has(system)) continue;
     const body = npcBody(state.seed, src.coords.galaxy, system, rng.next());
     if (!body) continue;
-    const nw = makeNpcWorld(`w${state.nextId++}`, body.name, c.name, KINDS[rng.int(KINDS.length)]!, { galaxy: src.coords.galaxy, system, position: body.position }, 1, at, state.speed, src.id);
+    const nw = makeNpcWorld(freshWorldId(state), body.name, c.name, KINDS[rng.int(KINDS.length)]!, { galaxy: src.coords.galaxy, system, position: body.position }, 1, at, state.speed, src.id);
     w.worlds.push(nw);
     const gap = Math.min(...state.planets.map((p) => sysGap(p.coords, nw.coords)));
     note(state, c, at, `Fundaron ${nw.name} [${nw.coords.galaxy}:${nw.coords.system}:${nw.coords.position}], a ${gap} sistemas de tus dominios.`, gap <= 8 && TEMPERS[c.temper].aggression > 0.5 ? "bad" : "info");

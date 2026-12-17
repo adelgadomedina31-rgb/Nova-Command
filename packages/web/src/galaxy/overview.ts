@@ -8,8 +8,8 @@
  * panel del sistema.
  */
 import {
-  distance, habitability, isExplored, npcWorldAt, ownerOf, systemClusters,
-  type Coords, type GameState, type StarSystem,
+  distance, habitability, isExplored, nestVisible, npcWorldAt, ownerOf, seenNest, seenWorld, systemClusters,
+  type Coords, type GameState, type PowerSeen, type StarSystem,
 } from "@nova/engine";
 import { regionMarks } from "./model";
 
@@ -41,7 +41,12 @@ export interface OverviewRow {
   signal: boolean;
   world: boolean;
   event: boolean;
+  /** Poder del nido y del mundo NPC más fuertes del sistema (como los ves). */
+  nestPower: PowerSeen | null;
+  worldPower: PowerSeen | null;
 }
+
+const strongest = (xs: PowerSeen[]) => xs.reduce<PowerSeen | null>((a, x) => (!a || x.value > a.value ? x : a), null);
 
 const BONUS: BonusRes[] = ["ferrita", "silicio", "helio3"];
 
@@ -95,6 +100,8 @@ export function overviewRows(game: GameState, systems: StarSystem[], from: Coord
       clusters: clusters.length,
       clustersScanned: clusters.filter((x) => x.scanned).length,
       nest: !!m?.nest, signal: !!m?.signal, world: !!m?.world, event: !!m?.event,
+      nestPower: m?.nest ? strongest(game.nests.filter((n) => n.coords.galaxy === s.galaxy && n.coords.system === s.system && !n.gone && n.destroyedAt === null && nestVisible(game, n)).map((n) => seenNest(game, n))) : null,
+      worldPower: m?.world ? strongest((game.world?.worlds ?? []).filter((w) => w.coords.galaxy === s.galaxy && w.coords.system === s.system).map((w) => seenWorld(game, w))) : null,
     };
   });
 }

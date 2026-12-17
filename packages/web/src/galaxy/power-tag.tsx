@@ -7,10 +7,12 @@ const TONE: Record<PowerSeen["rel"], string> = {
 
 export function PowerTag({ p, own, unknown }: { p: PowerSeen | null; own?: boolean; unknown?: string }) {
   if (!p) return unknown ? <div className="small muted pw-tag">Poder desconocido · {unknown}</div> : null;
-  const name = p.kind === "poder" ? "Poder" : "Fuerza";
+  const name = p.kind === "fuerza" ? "Fuerza" : "Poder";
   const yours = p.kind === "poder" ? "tu poder" : "la fuerza de toda tu flota y defensas";
+  const what = p.kind === "pirata" ? " (solo flotas y defensas)" : "";
+  const est = p.approx ? (p.kind === "pirata" ? " · estimado: espíalo para el dato exacto" : " · estimado") : "";
   return (
-    <div className="small pw-tag" title={own ? undefined : `${name} ${powerText(p.value)} frente a ${yours}: ${powerText(p.mine)}`}>
+    <div className="small pw-tag" title={own ? undefined : `${name}${what} ${powerText(p.value)} frente a ${yours}: ${powerText(p.mine)}${est}`}>
       {name} <b className="mono">{p.approx ? "≈ " : ""}{powerText(p.value)}</b>
       {!own && <> · <span className={`chip pw-rel t-${TONE[p.rel]}`}>{REL_TEXT[p.rel]}</span></>}
     </div>
