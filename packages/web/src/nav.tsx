@@ -8,7 +8,7 @@ import {
   Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
   Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Truck, Zap, type LucideIcon,
 } from "lucide-react";
-import { visibleRaids, type GameState, type Planet } from "@nova/engine";
+import { OUTPOST_INDUSTRY, visibleRaids, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "energia" | "industria" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
@@ -56,7 +56,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
   return [
     {
       title: "Asentamiento",
-      items: kind === "planeta" ? [home, energy, industry, { id: "investigacion", label: "Investigación", icon: "flask" }] : kind === "luna" ? [home, energy, industry] : [home, energy],
+      items: kind === "planeta" ? [home, energy, industry, { id: "investigacion", label: "Investigación", icon: "flask" }] : kind === "luna" || (kind === "puesto" && !!p.biome && OUTPOST_INDUSTRY[p.biome].length > 0) ? [home, energy, industry] : [home, energy],
     },
     { title: "Producción", items: prod },
     {

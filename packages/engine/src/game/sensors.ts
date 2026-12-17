@@ -16,6 +16,7 @@ import { SHIP_CLASSES } from "../data/ships";
 import type { AttackObjective } from "../data/pirates";
 import { pushLog, type GameState, type Raid } from "./state";
 import { phalanxCover } from "./moons";
+import { radarCover } from "./outposts";
 
 export const SENSORS = {
   /** Parte del vuelo que ves venir sin Sensores. */
@@ -88,7 +89,10 @@ export function stampDetection(state: GameState, raid: Raid, source: string, civ
   const flight = Math.max(0, raid.arriveAt - raid.launchAt);
   const target = state.planets.find((p) => p.id === raid.planetId);
   const phalanx = target ? phalanxCover(state, target.coords, target.owner)?.bonus ?? 0 : 0;
-  const fraction = warningFraction(level, (fleetNear(state, originOf(state, raid)) ? SENSORS.nearbyFleetBonus : 0) + phalanx);
+  // Antena de espacio profundo de un puesto: vigila la zona de la que sale el ataque.
+  const origin = originOf(state, raid);
+  const radar = radarCover(state, origin, target?.owner)?.bonus ?? 0;
+  const fraction = warningFraction(level, (fleetNear(state, origin) ? SENSORS.nearbyFleetBonus : 0) + phalanx + radar);
   let at = raid.arriveAt - flight * fraction;
   at = Math.min(at, raid.arriveAt - SENSORS.minWarningMs);
   raid.detectedAt = Math.round(Math.max(raid.launchAt, at));

@@ -211,8 +211,8 @@ describe("Fase 5: Extractor de menas", () => {
 });
 
 describe("Fase 5: guardado v23", () => {
-  it("la versión del guardado es la 26 (Fase 7)", () => {
-    expect(SCHEMA_VERSION).toBe(26);
+  it("la versión del guardado es la 27 (puestos avanzados)", () => {
+    expect(SCHEMA_VERSION).toBe(27);
   });
 
   it("migra una v22 sin penalización: Alto Mando que cubre las colonias, Astillero Capital al nivel del orbital y biomas", () => {

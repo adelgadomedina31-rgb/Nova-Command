@@ -789,6 +789,9 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [BuildingId, number][]) {
     // Lunas y puestos no tienen laboratorio: la investigación es de todo el imperio.
     if (req === "laboratorio" && (p.kind ?? "planeta") !== "planeta") continue;
+    // En un puesto avanzado no se piden edificios que allí no se pueden construir
+    // (la Fundición de un puesto no necesita Fábrica de robots).
+    if (p.kind === "puesto" && placementLock(p, req, state)) continue;
     const have = p.buildings[req] ?? 0;
     out.push({ kind: "edificio", id: req, label: `${BUILDINGS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }

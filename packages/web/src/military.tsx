@@ -13,7 +13,7 @@ import {
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
-  seenNest, seenWorld, productionRequirements, PRODUCTION_BY_ID,
+  seenNest, seenWorld, productionRequirements, PRODUCTION_BY_ID, settlerFor, outpostCheck, type BodyOwnership,
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
 import { CostLine, NumInput, ReqList, type Act } from "./common";
@@ -180,7 +180,7 @@ const NO_SHIPS: Record<MissionKind, string> = {
   reciclaje: "Necesitas recicladores (Astillero pequeño 4).",
   exploracion: "Necesitas una sonda (Astillero pequeño + Sensores 1).",
   colonizacion: "Necesitas una colonizadora (Astillero pequeño 4, Terraformación 1).",
-  puesto: "Necesitas una colonizadora (Astillero pequeño 4, Terraformación 1).",
+  puesto: "Necesitas una nave de avanzada (Astillero pequeño 2, Ingeniería estructural 1).",
   terraformacion: "Necesitas una terraformadora (Astillero mediano 2, Terraformación 1).",
   mineria: "Necesitas una nave minera (Astillero pequeño 2, Minería espacial 1).",
   despliegue: "No hay naves aquí.",
@@ -189,16 +189,25 @@ const NO_SHIPS: Record<MissionKind, string> = {
   escolta: "No tienes naves de combate atracadas.",
 };
 
-/** Nave imprescindible de las misiones de asentamiento (sin ella no sale nada). */
-const SETTLER: Partial<Record<MissionKind, string>> = { colonizacion: "colonizadora", puesto: "colonizadora", terraformacion: "terraformadora" };
+/** Misiones de asentamiento: sin su nave (colonizadora, nave de avanzada o terraformadora) no sale nada. */
+const SETTLER: Partial<Record<MissionKind, true>> = { colonizacion: true, puesto: true, terraformacion: true };
+
+/** Qué se fundaría en el cuerpo de una misión «puesto» (luna propia o puesto avanzado). */
+function settleKind(game: GameState, plan: Plan): BodyOwnership | undefined {
+  if (plan.kind !== "puesto" || plan.target.type !== "cuerpo") return undefined;
+  const c = outpostCheck(game, plan.target.coords, plan.target.body);
+  return c.ok ? c.kind : undefined;
+}
 
 /**
  * Colonizar, montar un puesto avanzado o terraformar sin la nave que hace
  * falta: se dice claro qué falta, dónde hay una y qué pide fabricarla.
  */
-function SettlerHint({ game, planet, kind, available }: { game: GameState; planet: Planet; kind: MissionKind; available: Record<string, number> }) {
-  const need = SETTLER[kind];
-  if (!need || (available[need] ?? 0) > 0) return null;
+function SettlerHint({ game, planet, plan, available }: { game: GameState; planet: Planet; plan: Plan; available: Record<string, number> }) {
+  const kind = plan.kind;
+  if (!SETTLER[kind]) return null;
+  const need = settlerFor(kind, settleKind(game, plan));
+  if ((available[need] ?? 0) > 0) return null;
   const name = SHIP_CLASSES[need]!.name;
   const elsewhere = game.planets.filter((p) => p.id !== planet.id && ((p.ships[need] ?? 0) > 0 || p.damaged.some((d) => d.id === need)));
   const queued = game.planets.some((p) => Object.values(p.production).some((q) => q.some((it) => it.unitId === need && it.count > it.done)));
@@ -206,7 +215,7 @@ function SettlerHint({ game, planet, kind, available }: { game: GameState; plane
   const locked = reqs.some((r) => !r.ok);
   return (
     <div className="note-hint small">
-      <div><b>Falta una {name.toLowerCase()} en {planet.name}.</b> Es la única nave que puede {kind === "terraformacion" ? "terraformar" : kind === "puesto" ? "fundar un puesto avanzado" : "fundar una colonia"}{kind === "terraformacion" ? "" : ", y se queda allí al llegar"}.</div>
+      <div><b>Falta una {name.toLowerCase()} en {planet.name}.</b> Es la única nave que puede {kind === "terraformacion" ? "terraformar" : need === "nave_avanzada" ? "montar un puesto avanzado" : kind === "puesto" ? "ocupar una luna" : "fundar una colonia"}{kind === "terraformacion" ? "" : ", y se queda allí al llegar"}.</div>
       {elsewhere.length > 0 && <div>Tienes {elsewhere.length === 1 ? "una" : "naves"} en {elsewhere.map((p) => p.name).join(", ")}: envía la misión desde allí.</div>}
       {queued && <div>Ya hay una en fabricación: espera a que salga del astillero.</div>}
       {!elsewhere.length && !queued && (locked ? (
@@ -229,7 +238,8 @@ function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: 
   if (kind === "espionaje") return id === "sonda" ? max : 0;
   if (kind === "exploracion") return id === "sonda" ? Math.min(1, max) : 0;
   if (kind === "reciclaje") return id === "reciclador" ? max : 0;
-  if (kind === "colonizacion" || kind === "puesto") return id === "colonizadora" ? Math.min(1, max) : 0;
+  if (kind === "colonizacion") return id === "colonizadora" ? Math.min(1, max) : 0;
+  if (kind === "puesto") return id === "nave_avanzada" ? Math.min(1, max) : 0;
   if (kind === "terraformacion") return id === "terraformadora" ? Math.min(1, max) : 0;
   if (kind === "despliegue") return max;
   if (kind === "mineria") return SHIP_CLASSES[id]?.mining ? max : 0;
@@ -602,7 +612,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           )}
           <div className="cmp-sec">
             <div className="lbl">Naves de {multi ? d.name || "la flota" : "la misión"}</div>
-            <SettlerHint game={game} planet={planet} kind={plan.kind} available={available} />
+            <SettlerHint game={game} planet={planet} plan={plan} available={available} />
             {ids.length === 0 ? (
               !SETTLER[plan.kind] && <div className="muted small">{NO_SHIPS[plan.kind]}</div>
             ) : (
@@ -869,7 +879,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               <div className="small">
                 Llega en {duration(drafts.length > 1 && mode === "juntas" ? arrive : v.travelMs)}
                 {plan.kind === "colonizacion" || plan.kind === "puesto"
-                  ? " · la colonizadora se queda allí"
+                  ? ` · la ${SHIP_CLASSES[settlerFor(plan.kind, settleKind(game, plan))]!.name.toLowerCase()} se queda allí`
                   : plan.kind === "terraformacion"
                     ? " · se queda en órbita hasta llegar a 100"
                     : plan.kind === "despliegue"

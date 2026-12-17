@@ -15,7 +15,7 @@ function ready(seed = 1): GameState {
   const g = createGame({ seed, nowMs: T0, speed: 1 });
   const p = g.planets[0]!;
   Object.assign(g.research, { terraformacion: 1, quimica: 3 });
-  Object.assign(p.ships, { sonda: 3, colonizadora: 4, terraformadora: 1 });
+  Object.assign(p.ships, { sonda: 3, colonizadora: 4, nave_avanzada: 2, terraformadora: 1 });
   p.resources = { ferrita: 500_000, silicio: 500_000, helio3: 200_000 };
   p.goods = { ...p.goods, helix: 1e6 };
   return g;
@@ -141,7 +141,7 @@ describe("exploración y colonización", () => {
     const a = bigAsteroid(g);
     const target = { type: "cuerpo" as const, coords: { ...home(g), position: a.position }, body: a.id };
     expect(colonyCheck(g, target.coords, a.id).ok).toBe(false);
-    const m = sendMission(g, "p1", "puesto", target, { colonizadora: 1 }, T0);
+    const m = sendMission(g, "p1", "puesto", target, { nave_avanzada: 1 }, T0);
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     advance(g, m.value.arriveAt + 1);

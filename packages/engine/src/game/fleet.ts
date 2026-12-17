@@ -5,7 +5,7 @@
  * batalla. `advance` (economy.ts) llama a `fleetNextEvent` y
  * `processFleetEventsAt`, así que todo funciona igual sin conexión.
  */
-import { BUILDINGS, RESOURCES, type BuildingId, type Resources } from "../data/buildings";
+import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
 import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, rareYieldOf, type GoodId, type Goods, type HoldId, type ItemId } from "../data/goods";
 import { addGoods, addStock, freeStock, goodsShort, goodsTotal, refundGoods, stockOf } from "./industry";
 import { bankCluster, clusterAt, clusterEnd, clusterKey, clusterMinedAt, deepShare, defaultOrder, markScanned, scanMs, touchCluster } from "./asteroids";
@@ -55,8 +55,9 @@ import {
   type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
+import { OUTPOSTS, loseOutpost } from "./outposts";
 import { NPC_POWER, capFleet, nestRatio, nestRewardFactor, playerPower } from "./power";
-import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, unitCostFactor, unitEraRequirements } from "./capital";
+import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, settleCapLock, unitCostFactor, unitEraRequirements } from "./capital";
 
 const HOUR = 3_600_000;
 const ZERO = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
@@ -452,7 +453,7 @@ const isSupport = (id: string) => (isMiner(id) || !SHIP_CLASSES[id]!.combatant |
 /** Nave logística (suministros de munición y combustible). */
 export const isLogistics = (id: string) => !!SHIP_CLASSES[id]?.logistics;
 /** Las que no son transportes aunque tengan bodega. */
-const NOT_FREIGHTERS = new Set(["sonda", "reciclador", "colonizadora", "terraformadora"]);
+const NOT_FREIGHTERS = new Set(["sonda", "reciclador", "colonizadora", "nave_avanzada", "terraformadora"]);
 /**
  * Transporte: nave civil con bodega de carga general, de cualquier clase
  * (cargueros S a XL, transportes rápido y blindado, granelero, mercante armado).
@@ -1009,8 +1010,10 @@ export function missionAllows(kind: MissionKind, id: string): boolean {
     case "reciclaje":
       return id === "reciclador" || escort;
     case "colonizacion":
-    case "puesto":
       return id === "colonizadora" || escort;
+    case "puesto":
+      // Puesto avanzado: la nave de avanzada; ocupar una luna (base lunar) sigue pidiendo colonizadora.
+      return id === "nave_avanzada" || id === "colonizadora" || escort;
     case "terraformacion":
       return id === "terraformadora" || escort;
     case "mineria":
@@ -1120,11 +1123,21 @@ export function planMission(
     if (isExplored(state, target.coords)) return { ok: false, reason: "Ese sistema ya está explorado" };
   } else if (kind === "colonizacion" || kind === "puesto" || kind === "terraformacion") {
     if (target.type !== "cuerpo") return { ok: false, reason: "Elige un planeta, una luna o un asteroide" };
-    const need = kind === "terraformacion" ? "terraformadora" : "colonizadora";
-    if (!chosen[need]) return { ok: false, reason: `Hace falta una ${SHIP_CLASSES[need]!.name.toLowerCase()}` };
     if (!isExplored(state, target.coords)) return { ok: false, reason: "Explora antes el sistema con una sonda" };
     const check = kind === "colonizacion" ? colonyCheck(state, target.coords, target.body) : kind === "puesto" ? outpostCheck(state, target.coords, target.body) : terraformCheck(state, target.coords, target.body);
     if (!check.ok) return check;
+    const need = settlerFor(kind, kind === "terraformacion" ? undefined : (check as { kind?: BodyOwnership }).kind);
+    if (!chosen[need]) return { ok: false, reason: `Hace falta una ${SHIP_CLASSES[need]!.name.toLowerCase()}` };
+    // Cupo por era: cuentan también las naves que ya van a fundar.
+    if (kind !== "terraformacion") {
+      const settles = (check as { kind?: BodyOwnership }).kind;
+      const slot = settles === "planeta" ? "colonias" : "puestos";
+      const home = homePlanet(state);
+      const capitalMoon = settles === "luna" && target.coords.galaxy === home.coords.galaxy && target.coords.system === home.coords.system && target.body.startsWith(`${home.body}l`);
+      const flying = state.missions.filter((m) => (slot === "colonias" ? m.kind === "colonizacion" : m.kind === "puesto")).length;
+      const cap = capitalMoon ? null : settleCapLock(state, slot, flying);
+      if (cap) return { ok: false, reason: cap };
+    }
     const busy = state.missions.some((m) => m.kind === kind && m.target.type === "cuerpo" && m.target.body === target.body && m.target.coords.galaxy === target.coords.galaxy && m.target.coords.system === target.coords.system);
     if (busy) return { ok: false, reason: "Ya hay una nave tuya de camino a ese cuerpo" };
   } else if (kind === "mineria" && target.type === "cumulo") {
@@ -1148,7 +1161,7 @@ export function planMission(
     if (!dest) return { ok: false, reason: "Ese asentamiento no existe" };
     if (dest.id === p.id) return { ok: false, reason: "La flota ya está ahí" };
     if (kind === "despliegue" && !canHostFleet(dest))
-      return { ok: false, reason: dest.kind === "luna" ? "La luna necesita un dique lunar para recibir flotas" : "Un puesto avanzado no puede recibir flotas" };
+      return { ok: false, reason: dest.kind === "luna" ? "La luna necesita un dique lunar para recibir flotas" : "El puesto avanzado necesita un Muelle de atraque para recibir naves" };
   } else if (kind === "comercio") {
     if (target.type !== "estacion") return { ok: false, reason: "Elige un mercado o un centro de Vanguardia" };
     if (!stationById(state, target.stationId)) return { ok: false, reason: "Ese mercado no existe" };
@@ -1252,7 +1265,7 @@ export function planMission(
   if (orders.returnTo && orders.returnTo !== p.id && kind !== "despliegue" && kind !== "colonizacion" && kind !== "puesto") {
     const r = state.planets.find((x) => x.id === orders.returnTo);
     if (!r) return { ok: false, reason: "Ese asentamiento no existe" };
-    if (!canHostFleet(r)) return { ok: false, reason: r.kind === "luna" ? "Para volver a una luna hace falta un dique lunar" : "Un puesto avanzado no puede recibir flotas" };
+    if (!canHostFleet(r)) return { ok: false, reason: r.kind === "luna" ? "Para volver a una luna hace falta un dique lunar" : "Para volver a un puesto avanzado hace falta un Muelle de atraque" };
     home = r;
   }
 
@@ -2189,7 +2202,18 @@ function explore(state: GameState, m: Mission, c: Coords, t: number) {
   void m;
 }
 
-/** La colonizadora llega: funda la colonia o el puesto (y se queda), o vuelve si ya no se puede. */
+/**
+ * Nave que funda cada misión de asentamiento: la colonizadora para colonias y
+ * lunas propias (bases lunares), la nave de avanzada para puestos avanzados y
+ * la terraformadora para terraformar.
+ */
+export function settlerFor(kind: MissionKind, settles?: BodyOwnership): string {
+  if (kind === "terraformacion") return "terraformadora";
+  if (kind === "puesto" && settles !== "luna") return "nave_avanzada";
+  return "colonizadora";
+}
+
+/** La colonizadora (o la nave de avanzada) llega: funda la colonia o el puesto (y se queda), o vuelve si ya no se puede. */
 function settle(state: GameState, m: Mission, t: number) {
   const target = m.target as { type: "cuerpo"; coords: Coords; body: string };
   const check = m.kind === "colonizacion" ? colonyCheck(state, target.coords, target.body) : outpostCheck(state, target.coords, target.body);
@@ -2199,8 +2223,15 @@ function settle(state: GameState, m: Mission, t: number) {
     addReport(state, { at: t, kind: "colonizacion", title: `No se pudo fundar en ${name}`, outcome: "informe", note: check.reason, body: { coords: target.coords, body: target.body, name } });
     return;
   }
+  // Se queda la nave que toca; las misiones de antes de la v27 llevaban colonizadora.
+  const need = settlerFor(m.kind, check.kind);
+  const used = (m.ships[need] ?? 0) > 0 ? need : (m.ships.nave_avanzada ?? 0) > 0 && check.kind === "puesto" ? "nave_avanzada" : "colonizadora";
+  if ((m.ships[used] ?? 0) <= 0) {
+    addReport(state, { at: t, kind: "colonizacion", title: `No se pudo fundar en ${name}`, outcome: "informe", note: `Hace falta una ${SHIP_CLASSES[need]!.name.toLowerCase()}` });
+    return;
+  }
   const p = foundSettlement(state, target.coords, check.body, check.kind, t);
-  add(m.ships, "colonizadora", -1);
+  add(m.ships, used, -1);
   // Lo que traen los cargueros se queda en la nueva colonia.
   for (const r of RESOURCES) p.resources[r] += m.cargo[r];
   unloadGoods(p, m.goods);
@@ -2858,8 +2889,9 @@ function launchRaid(state: GameState, nest: PirateNest) {
   for (const id of Object.keys(ships)) if (!capped[id]) delete ships[id];
   Object.assign(ships, capped);
   if (count(ships) === 0) return;
-  // Atacan el planeta (no lunas ni puestos) más cercano.
-  const targets = state.planets.filter((x) => x.kind === "planeta");
+  // Atacan el planeta o el puesto avanzado (no las lunas) más cercano: los
+  // puestos en el espacio profundo suelen ser los primeros en caer.
+  const targets = state.planets.filter((x) => x.kind === "planeta" || x.kind === "puesto");
   const p = (targets.length > 0 ? targets : state.planets).reduce((a, b) => (distance(nest.coords, b.coords) < distance(nest.coords, a.coords) ? b : a));
   for (const [id, n] of Object.entries(ships)) add(nest.ships, id, -n);
   const travel = travelTimeMs(distance(nest.coords, p.coords), fleetSpeed(ships), state.speed);
@@ -3539,6 +3571,10 @@ function raidArrives(state: GameState, raidIdx: number) {
     recovered = nonEmpty(found);
   }
   const stolen = loot || stolenGoods ? nonEmpty<Partial<Record<ItemId, number>>>({ ...(loot ?? {}), ...(stolenGoods ?? {}) }) : undefined;
+  // Un puesto avanzado bombardeado sin defensas que lo paren se pierde (salvo recién fundado).
+  const outpostLost = p.kind === "puesto" && breached && objective === "bombardeo" && t - (p.foundedAt ?? 0) >= OUTPOSTS.graceMs;
+  if (outpostLost) notes.push(`El puesto avanzado ${p.name} quedó arrasado: se pierde con todo lo que guardaba.`);
+  else if (p.kind === "puesto" && breached && objective === "bombardeo") notes.push("El puesto es recién fundado: aguanta el bombardeo, pero el próximo podría arrasarlo.");
   addReport(state, {
     at: t, kind: "defensa", title, playerSide: "defensor", planetId: p.id, battle, outcome, loot, ammoUsed: defenseAmmo, stolen, salvage: recovered, salvageFound: recovered,
     satellitesLost: satellitesLost > 0 ? satellitesLost : undefined,
@@ -3553,6 +3589,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   });
   if (raid.civId) civRaidResolved(state, raid, outcome, pirateSurvivors);
   onRaidResolved(state, raid, outcome, loot);
+  if (outpostLost) loseOutpost(state, p, t);
 }
 
 const num0 = (n: number) => Math.round(n).toLocaleString("es-ES");

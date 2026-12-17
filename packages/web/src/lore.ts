@@ -97,7 +97,9 @@ export const LORE: Record<string, string> = {
   reciclador:
     "Recoge los restos de las batallas y los convierte en ferrita y silicio. Tras un combate grande, una flota de recicladores puede pagar las pérdidas.",
   colonizadora:
-    "Lleva colonos, maquinaria y una base prefabricada. Funda una colonia en un planeta habitable o un puesto avanzado en un yacimiento. No vuelve: la nave se desmonta para levantar la base.",
+    "Lleva colonos, maquinaria y una base prefabricada. Funda una colonia en un planeta habitable u ocupa una luna. No vuelve: la nave se desmonta para levantar la base.",
+  nave_avanzada:
+    "Una nave pequeña cargada de módulos: perforadoras, antenas y un muelle desplegable. Monta un puesto avanzado en un asteroide, una luna ajena o un planeta inhóspito. No vuelve: se desmonta para levantar el puesto.",
   terraformadora:
     "Una fábrica atmosférica en órbita. Cambia poco a poco el clima de un planeta hasta hacerlo habitable. El trabajo dura semanas y la nave se queda allí hasta terminarlo.",
 
@@ -188,6 +190,8 @@ export const LORE: Record<string, string> = {
   academia: "Forma oficiales y entrena tripulaciones. Una flota veterana vale el doble que una recién salida del astillero.",
   base_lunar: "Excavaciones bajo la superficie lunar que abren espacio para nuevas instalaciones.",
   dique_lunar: "Atraque para flotas en la luna: reabastece hélix y munición y repara naves.",
+  antena_espacio: "Platos gigantes orientados al vacío: escuchan los motores de las flotas mucho antes de que lleguen a tus mundos.",
+  muelle_atraque: "Pasarelas y amarres en órbita del puesto: tus flotas pueden quedarse aquí y salir en convoyes hacia la capital.",
   extractor_raros: "Taladros especializados que buscan iridio, xenón y cristal de plasma en los cuerpos que los tienen.",
   refineria: "Química de combustible: convierte en hélix el helio-3 guardado en los tanques. También desmonta naves y defensas para recuperar materiales.",
   fundicion: "Hornos de arco que funden la mena en lingotes y mezclan ferrita y silicio en aleación bruta. Aquí empieza toda la industria.",

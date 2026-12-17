@@ -36,6 +36,7 @@ import { stampDetection } from "./sensors";
 import { underPhalanx } from "./moons";
 import { NPC_POWER, fitFleet, fleetRatio, forceValue, playerForce, powerRatio, rewardForRatio, worldPower } from "./power";
 import { siegeTerrainAt, spaceTerrain } from "./terrain";
+import { underRadar } from "./outposts";
 import {
   getPlanet, homePlanet, makeNest, nestBase, pushLog,
   type BattleReport, type Coords, type DamagedShip, type GameState, type Mission, type MissionKind, type MissionTarget, type PirateNest, type Planet, type Raid,
@@ -94,6 +95,7 @@ export const sensorRange = (state: GameState) => WORLD.sensorBase + WORLD.sensor
 export function nestVisible(state: GameState, n: PirateNest): boolean {
   if (n.seen) return true;
   if (isExplored(state, n.coords)) return true;
+  if (underRadar(state, n.coords)) return true;
   return gapToEmpire(state, n.coords) <= sensorRange(state);
 }
 
