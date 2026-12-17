@@ -27,6 +27,8 @@ import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./
 import { ScanPanel, TerrainLine } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
+import { TacticalBoard, type BoardPatch } from "./tactical-board";
+import { buildBoard, type BoardFleetInput } from "./tactical";
 import { BattleDetails, BattleSummaryView } from "./report-battle";
 import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, ammoSlotsOf, picksToLoads, useAmmoSlots, type AmmoPicks } from "./ammo-ui";
 import { ForceCard, FleetGroupsPanel, SlotMeters, SlotsExplainer } from "./fleetforce";
@@ -368,25 +370,25 @@ interface Draft {
 const MULTI: MissionKind[] = ["ataque", "escolta", "mineria"];
 
 /** Lo que sabes del objetivo: el escaneo de la sonda (nidos y flotas NPC espiadas). */
-function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnType<typeof scanAdvice>; at: number; title: string } | null {
+function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnType<typeof scanAdvice>; at: number; title: string; ships: Record<string, number>; defenses?: Record<string, number> } | null {
   if (target.type === "nido") {
     const nest = game.nests.find((n) => n.id === target.nestId);
-    if (nest?.intel) return { advice: scanAdvice(nest.intel.ships, nest.intel.defenses), at: nest.intel.at, title: `Base enemiga · ${nest.name}` };
+    if (nest?.intel) return { advice: scanAdvice(nest.intel.ships, nest.intel.defenses), at: nest.intel.at, title: `Base enemiga · ${nest.name}`, ships: nest.intel.ships, defenses: nest.intel.defenses };
   }
   if (target.type === "suceso") {
     const e = eventById(game, target.eventId);
-    if (e?.intel) return { advice: scanAdvice(e.intel.ships), at: e.intel.at, title: e.title };
+    if (e?.intel) return { advice: scanAdvice(e.intel.ships), at: e.intel.at, title: e.title, ships: e.intel.ships };
   }
   // Incursiones: tus sensores ya las han escaneado.
   if (target.type === "incursion") {
     const r = visibleRaids(game).find((x) => x.id === target.raidId);
     const ships = r ? raidIntel(r).ships : undefined;
-    if (r && ships) return { advice: scanAdvice(ships), at: game.now, title: raidTitle(r) };
+    if (r && ships) return { advice: scanAdvice(ships), at: game.now, title: raidTitle(r), ships };
   }
   // Mundos vecinos: con Inteligencia en la Embajada se conoce su guarnición.
   if (target.type === "mundo" && embassyLevel(game) >= EMBASSY.intelLevel) {
     const w = worldById(game, target.worldId);
-    if (w) return { advice: scanAdvice(w.ships, w.defenses), at: game.now, title: `${w.name} · guarnición (Embajada)` };
+    if (w) return { advice: scanAdvice(w.ships, w.defenses), at: game.now, title: `${w.name} · guarnición (Embajada)`, ships: w.ships, defenses: w.defenses };
   }
   return null;
 }
@@ -527,6 +529,47 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const targetCiv = targetWorld ? civOfWorld(game, targetWorld) : undefined;
   const canProbe = (plan.kind === "ataque" || plan.kind === "escolta") && probes > 0 && (targetNest || targetWorld || plan.target.type === "suceso");
   const flagOptions = Object.keys(ships).filter((id) => ships[id]! > 0 && slotRole(id));
+  // Fase 8C: pizarra táctica (solo ataques): tus flotas, el objetivo y las órdenes entre ellas.
+  const multiFleet = drafts.length > 1 || remote.length > 0 || !!anchor;
+  const anchorTeam = anchor ? game.missions.filter((m) => m.id === anchor.id || (anchor.jointId !== undefined && m.jointId === anchor.jointId && m.kind === "ataque")) : [];
+  const boardFleets: BoardFleetInput[] = [
+    ...anchorTeam.map((m) => ({
+      id: `a${m.id}`, name: missionFleetName(game, m), ships: m.ships, fireOrder: m.fireOrder ?? "equilibrado", stance: m.fleetStance ?? "asaltar",
+      protects: m.escortOf !== undefined ? `a${m.escortOf}` : undefined, flagship: m.flagship, editable: false,
+    })),
+    ...all.map((r, i) => ({
+      id: `d${r.x.key}`, name: r.x.name || `Flota ${i + 1}`, ships: r.ships, fireOrder: r.x.fireOrder, stance: multiFleet ? r.x.stance : "asaltar" as FleetStance,
+      protects: r.x.stance === "proteger" && r.x.protects !== undefined ? (r.x.protects === -1 ? (anchor ? `a${anchor.id}` : undefined) : `d${r.x.protects}`) : undefined,
+      flagship: r.orders.flagship, editable: true,
+    })),
+    ...remoteAll.map((x) => {
+      const guarded = x.r.stance === "proteger" ? drafts[x.r.protects ?? 0] : undefined;
+      return {
+        id: `r${x.g.id}`, name: x.g.name, origin: game.planets.find((p) => p.id === x.g.planetId)?.name, ships: x.ships, fireOrder: x.r.fireOrder, stance: x.r.stance,
+        protects: guarded ? `d${guarded.key}` : undefined, flagship: x.orders.flagship, editable: true,
+      };
+    }),
+  ];
+  const board = plan.kind === "ataque" && ids.length + remoteGroups.length > 0
+    ? buildBoard(boardFleets, { title: intel?.title ?? targetName(game, plan.target), ships: intel?.ships, defenses: intel?.defenses, at: intel?.at })
+    : null;
+  const boardChange = (id: string, p: BoardPatch) => {
+    if (id.startsWith("d")) {
+      const key = Number(id.slice(1));
+      const protects = p.protects === undefined ? undefined : p.protects.startsWith("a") ? -1 : Number(p.protects.slice(1));
+      setDrafts(drafts.map((x) => (x.key !== key ? x : { ...x, ...(p.fireOrder ? { fireOrder: p.fireOrder } : {}), ...(p.stance ? { stance: p.stance, protects: p.stance === "proteger" ? protects : undefined } : {}) })));
+    } else if (id.startsWith("r")) {
+      const gid = Number(id.slice(1));
+      const protects = p.protects === undefined ? undefined : drafts.findIndex((y) => `d${y.key}` === p.protects);
+      setRemote(remote.map((y) => (y.groupId !== gid ? y : { ...y, ...(p.fireOrder ? { fireOrder: p.fireOrder } : {}), ...(p.stance ? { stance: p.stance, protects: p.stance === "proteger" ? protects : undefined } : {}) })));
+    }
+  };
+  const protectOptions = (id: string) => {
+    const locals = all.filter((r) => Object.values(r.ships).some((n) => n > 0)).map((r, i) => ({ id: `d${r.x.key}`, name: r.x.name || `Flota ${i + 1}` }));
+    if (id.startsWith("d")) return [...locals.filter((o) => o.id !== id), ...(anchor ? [{ id: `a${anchor.id}`, name: missionFleetName(game, anchor) }] : [])];
+    if (id.startsWith("r")) return locals;
+    return [];
+  };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
     window.addEventListener("keydown", onKey);
@@ -670,6 +713,9 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
         </div>
       )}
 
+      {board && (board.fleets.length > 0 || board.enemy.known) && (
+        <TacticalBoard board={board} now={game.now} showStance={multiFleet} protectOptions={protectOptions} onChange={boardChange} />
+      )}
       <div className="cmp-grid">
         <div className="cmp-main">
           {multi && (
