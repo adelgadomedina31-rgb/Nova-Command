@@ -304,18 +304,18 @@ describe("reparación", () => {
   it("las naves dañadas vuelan con menos casco y se reparan pagando", () => {
     const g = armed();
     const p = g.planets[0]!;
-    p.damaged = [{ id: "fragata", hull: 0.5 }, { id: "fragata", hull: 0.25 }];
+    p.damaged = [{ id: "fragata_escolta", hull: 0.5 }, { id: "fragata_escolta", hull: 0.25 }];
     const before = p.resources.ferrita;
-    const r = enqueueRepair(g, "p1", "fragata", T0);
+    const r = enqueueRepair(g, "p1", "fragata_escolta", T0);
     expect(r.ok).toBe(true);
-    // 30 % del coste por cada 100 % de casco perdido: 12000 · 0,3 · (0,5 + 0,75)
-    expect(r.ok && r.value.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5) + Math.ceil(12000 * 0.3 * 0.75));
+    // 30 % del coste por cada 100 % de casco perdido: 13000 · 0,3 · (0,5 + 0,75)
+    expect(r.ok && r.value.ferrita).toBe(Math.ceil(13000 * 0.3 * 0.5) + Math.ceil(13000 * 0.3 * 0.75));
     // Cada reparación se paga al empezarla: primero la menos dañada.
-    expect(before - p.resources.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5));
+    expect(before - p.resources.ferrita).toBe(Math.ceil(13000 * 0.3 * 0.5));
     expect(p.damaged).toHaveLength(0);
     advance(g, T0 + 2 * DAY);
-    expect(p.ships.fragata).toBe(2);
-    expect(before - p.resources.ferrita).toBe(Math.ceil(12000 * 0.3 * 0.5) + Math.ceil(12000 * 0.3 * 0.75));
+    expect(p.ships.fragata_escolta).toBe(2);
+    expect(before - p.resources.ferrita).toBe(Math.ceil(13000 * 0.3 * 0.5) + Math.ceil(13000 * 0.3 * 0.75));
   });
 });
 

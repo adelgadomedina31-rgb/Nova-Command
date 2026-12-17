@@ -15,7 +15,7 @@ const KINDS: NpcWorldKind[] = ["minera", "comercial", "agricola", "industrial", 
 export function npcGarrison(kind: NpcWorldKind, level: number): { ships: Record<string, number>; defenses: Record<string, number> } {
   const k = kind === "fortaleza" ? 2.2 : kind === "industrial" ? 1.3 : kind === "agricola" ? 0.6 : 1;
   const n = (x: number) => Math.max(0, Math.round(x * k * level));
-  const ships: Record<string, number> = { caza_ligero: n(4), fragata: n(0.8) };
+  const ships: Record<string, number> = { caza_ligero: n(4), fragata_escolta: n(0.8) };
   if (level >= 3) ships.destructor = n(0.35);
   if (level >= 4) ships.crucero = n(0.2);
   const defenses: Record<string, number> = { centinela: n(2), enjambre: n(1) };

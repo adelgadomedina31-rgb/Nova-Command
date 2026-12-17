@@ -222,7 +222,7 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 
 ## Combate 8A: guerra electrónica, órdenes de fuego y papeles entre flotas (Fase 8, save v28)
 
-- **Guerra electrónica** (`ShipClass.ewar`, variantes `fragata_faro` pintado, `fragata_cerrojo` inhibidor, `destructor_bruma` interferencia, `destructor_red` red e interdictor; tecnología `guerra_electronica`). La cobertura escala con el volumen: `ewarReach` = 1 − e^(−potencia/puntos del grupo) y la intensidad sube con la potencia (`COMBAT.ewar.minIntensity`): una nave ya cubre algo, nunca toda una flota grande, y contra una flota pequeña sí llega a todas. Se centra en el grupo de la orden de fuego (`inOrderGroup`). La tecnología suma potencia (`bonus.ewar`) y resistencia (`bonus.eccm`, máx. 40 %).
+- **Guerra electrónica** (`ShipClass.ewar`, variantes `fragata_faro` (Púlsar) pintado, `fragata_cerrojo` (Horizonte) inhibidor, `destructor_bruma` (Eclipse) interferencia, `destructor_red` (Singularidad) red e interdictor; tecnología `guerra_electronica`). La cobertura escala con el volumen: `ewarReach` = 1 − e^(−potencia/puntos del grupo) y la intensidad sube con la potencia (`COMBAT.ewar.minIntensity`): una nave ya cubre algo, nunca toda una flota grande, y contra una flota pequeña sí llega a todas. Se centra en el grupo de la orden de fuego (`inOrderGroup`). La tecnología suma potencia (`bonus.ewar`) y resistencia (`bonus.eccm`, máx. 40 %).
 - **Orden de fuego** (`FireOrder`: equilibrado, concentrado, cazar_escoltas, atacar_logistica) por flota (`FleetInput.fireOrder`, `Mission.fireOrder`, `FleetGroup.fireOrder`, `PlanetGuard.fireOrder`). Concentrar remata dañados y deja huecos: las demás amenazas siguen libres.
 - **Papel entre flotas** (`FleetStance`: asaltar, proteger con `protects`, flanquear desde la ronda 2 si es tan rápida como el enemigo). `teamFleets` en `game/fleet.ts`. Nave insignia: moral y puntería; si cae, la flota pierde moral (`flagshipLostRound`).
 - **Fin de la bola de capitales**: antiaéreo de capitales recortado, torpedo ligero en el caza bombardero, cazas sin ocupar frente en asteroides (`COMBAT.fighterFrontage`), monocultivo penalizado (`COMBAT.mono`). Criterio: `tools/sim/fase8-bola.ts`.
@@ -230,6 +230,16 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - **Botines**: `scaleLoot` en `game/world.ts`: el botín crece con √(crecimiento del valor) y los convoyes de botín pirata llenan el 50–85 % de sus bodegas (`LOOT_FILL`).
 - **Informe**: razones y momentos de guerra electrónica, insignia y flanqueo; aporte por flota (`SideResult.fleetStats`).
 - Migración v27 → v28: `research.guerra_electronica = 0`.
+
+## Fuerzas de tarea y tres tipos de fragata y destructor (Fase 8B, save v29)
+
+- **Tipos**: `SHIP_FAMILIES` en `data/ships.ts`. Fragatas: Escolta (`fragata_escolta`, base de combate, la de entrada en astillero pequeño 1), Púlsar y Horizonte (variantes de la Escolta). Destructores: Escolta (`destructor`, rediseñado: caza fragatas y destructores, torpedo contra cruceros, poca antiaérea), Eclipse y Singularidad. Los ids internos de las de guerra electrónica no cambian (`fragata_faro`…).
+- **Retirados** (`ShipClass.retired`, fuera de `PRODUCTION`): `fragata`, Lince, Muralla, Zorro, Lebrel, Daga, Broquel. Se conservan para leer informes viejos.
+- **Migración v28 → v29** (`redistributeRetired` en `game/save.ts`): en lo tuyo (`planets`, `missions`, `fleetGroups`, `routes`) cada grupo de naves retiradas (y los destructores de antes) se reparte a partes iguales entre los tres tipos (lo que sobra, primero al de combate); dañadas por turnos; insignias y colas al de combate; tripulaciones heredan el mejor nivel. En lo ajeno (piratas, mundos, sucesos) todo va al de combate. Los informes no se tocan.
+- **Fuerzas de tarea** (`game/fleet.ts`): `sendTaskForce(state, kind, target, launches, now, mode)` con flotas de varios asentamientos. Modos `TASK_FORCE_MODES`: convoy (salen ya, llegan con la más lenta, `Mission.convoy`: tras la batalla `shareConvoyFuel` reparte el hélix), sincronizada (`state.taskForces`: la flota que tarda menos espera atracada y sale a su hora en `launchTaskForceFleets`; si no quedan naves, informe), paralelo. `sendFleets` es un atajo de un solo planeta.
+- **Refuerzo**: `reinforceAttack(state, missionId, launches, now)`: afloja si llega antes; si llega después pero dentro de `TASK_FORCE.windowMs` (2 min), entra igual; si no, no sale.
+- **Ataque conjunto contra cualquier objetivo**: `jointPartners` (mismo `jointId` y `targetKey`, dentro de la ventana, de cualquier planeta) en nidos, mundos NPC (`attackWorld`), intercepciones y asaltos de sucesos; `closeTeam` devuelve a casa a las compañeras. `fight()` traduce «proteger a» entre misiones.
+- Web: envío con modos, «Sumar flota de otro planeta» (flotas organizadas), botón Reforzar en la ficha de una flota que va a atacar y flotas en espera en Movimientos (con «No salir»).
 
 ## Próximas fases
 

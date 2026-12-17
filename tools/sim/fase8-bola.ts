@@ -7,11 +7,11 @@ const fleet=(name:string,g:G,extra:any={})=>({name,commander:com,doctrine:"asalt
 const bola:G={dreadnought:4,titan:1,acorazado:4};
 const C=cost(bola);
 const scale=(gs:G[])=>{const k=C/gs.reduce((a,g)=>a+cost(g),0);return gs.map(g=>Object.fromEntries(Object.entries(g).map(([a,b])=>[a,Math.max(1,Math.round(b*k))])))};
-const [mixA]=scale([{acorazado:2,crucero_batalla:2,crucero_pesado:3,crucero:3,destructor:6,destructor_daga:4,fragata_escolta:6,fragata:6,caza_bombardero:60,interceptor:30}]);
-const [mixE]=scale([{acorazado:2,crucero_batalla:2,crucero_pesado:3,crucero:3,destructor:4,destructor_daga:4,destructor_bruma:3,fragata_escolta:6,fragata_faro:4,fragata_cerrojo:3,caza_bombardero:60,interceptor:30}]);
+const [mixA]=scale([{acorazado:2,crucero_batalla:2,crucero_pesado:3,crucero:3,destructor:10,fragata_escolta:12,caza_bombardero:60,interceptor:30}]);
+const [mixE]=scale([{acorazado:2,crucero_batalla:2,crucero_pesado:3,crucero:3,destructor:8,destructor_bruma:3,fragata_escolta:6,fragata_faro:4,fragata_cerrojo:3,caza_bombardero:60,interceptor:30}]);
 const tf=scale([
  {interceptor:30,caza_bombardero:60,fragata_escolta:6,fragata_faro:4},
- {destructor:4,destructor_daga:4,destructor_bruma:3,crucero:3,fragata_cerrojo:3},
+ {destructor:8,destructor_bruma:3,crucero:3,fragata_cerrojo:3},
  {acorazado:2,crucero_batalla:2,crucero_pesado:3,nave_taller:1}]);
 const sides:Record<string,any>={
  bola:{name:"bola",fleets:[fleet("bola",bola)]},

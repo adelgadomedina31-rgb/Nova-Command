@@ -233,7 +233,8 @@ describe("Fase 5b: guardado v24", () => {
     // Lo que pasa del tope se conserva (solo deja de subir).
     expect(mh.buildings.mina_ferrita).toBe(20);
     expect(m.research.ingenieria_energetica).toBe(12);
-    expect(mh.ships).toMatchObject({ destructor: 3, caza_ligero: 10 });
+    // v29: los destructores de antes se reparten entre los tres tipos.
+    expect(mh.ships).toMatchObject({ destructor: 1, destructor_bruma: 1, destructor_red: 1, caza_ligero: 10 });
     expect(m.glory).toBe(1000);
   });
 });

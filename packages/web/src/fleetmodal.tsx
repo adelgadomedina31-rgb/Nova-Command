@@ -17,7 +17,7 @@ import { clock, duration, num } from "./format";
 import { Amts, GoodsLine, ItemAmt } from "./res";
 import { ForceCard, ShipChips } from "./fleetforce";
 import { RaidIntelBlock, ScanPanel } from "./defense";
-import { DOCTRINE_TEXT } from "./military";
+import { DOCTRINE_TEXT, MissionComposer } from "./military";
 import { AmmoIcon } from "./ammo-ui";
 
 export type FleetRef = { type: "mision"; id: number } | { type: "raid"; id: number } | { type: "npc"; id: number };
@@ -73,6 +73,7 @@ function ProbeOffer({ game, planet, act, target, what }: { game: GameState; plan
 export function FleetModal({ game, planet, act, at, onClose }: { game: GameState; planet: Planet; act: Act; at: FleetRef; onClose: () => void }) {
   const name = (id: string) => game.planets.find((p) => p.id === id)?.name ?? id;
   const [prio, setPrio] = useState(false);
+  const [reinforce, setReinforce] = useState(false);
 
   if (at.type === "mision") {
     const m = game.missions.find((x) => x.id === at.id);
@@ -125,8 +126,14 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
         {enemy && <ScanPanel advice={enemy} title={`Objetivo · escaneo ${clock(nest?.intel?.at ?? ev?.intel?.at ?? game.now)}`} />}
         {!enemy && nest && m.kind === "ataque" && <ProbeOffer game={game} planet={planet} act={act} target={{ type: "nido", nestId: nest.id }} what={nest.name} />}
         {prio && <MiningPriorityModal game={game} m={m} act={act} onClose={() => setPrio(false)} />}
+        {reinforce && <MissionComposer game={game} planet={planet} plan={{ kind: "ataque", target: m.target, reinforce: m.id }} act={act} onClose={() => { setReinforce(false); onClose(); }} />}
         {m.phase !== "vuelta" && (
           <div className="row">
+            {m.kind === "ataque" && m.phase === "ida" && (
+              <button className="btn pri" onClick={() => setReinforce(true)} title={`Manda más flotas desde ${planet.name} (o flotas organizadas de otros planetas) para que lleguen a la misma batalla.`}>
+                Reforzar
+              </button>
+            )}
             {m.kind === "mineria" && m.mining?.cluster && (
               <button className="btn pri" onClick={() => setPrio(true)}>Prioridades de minado</button>
             )}

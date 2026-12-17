@@ -2407,3 +2407,10 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
   .rule-row { grid-template-columns: 1fr 1fr; }
   .rule-row > .small { grid-column: 1 / -1; }
 }
+
+/* Fase 8B: flotas de otros planetas en una fuerza de tarea y flotas que esperan su hora. */
+.cmp-remote { display: grid; gap: 6px; margin-top: 8px; }
+.cmp-remote-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cmp-remote-row > span { flex: 1 1 220px; }
+.cmp-remote-row .sel { max-width: 180px; }
+.move.tf-wait { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 3px dashed var(--accent, #6cf); padding-left: 8px; }

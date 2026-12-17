@@ -52,7 +52,7 @@ import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
   type BattleReport, type DockedOrder, type FleetGroup, type PlanetGuard, type SiegeReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
-  type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
+  type PirateNest, type Planet, type ProductionItem, type Raid, type TaskForce, type TaskForceFleet, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
 import { OUTPOSTS, loseOutpost } from "./outposts";
@@ -943,8 +943,10 @@ export interface FleetOrders {
   flagship?: string;
   /** Llegar a esta hora de la partida (para que varias flotas lleguen juntas). */
   arriveAt?: number;
-  /** Ataque conjunto (lo pone `sendFleets`). */
+  /** Ataque conjunto (lo pone `sendTaskForce`). */
   jointId?: number;
+  /** Va en convoy con las demás del ataque conjunto (lo pone `sendTaskForce`). */
+  convoy?: boolean;
   /** Fase 8: orden de fuego y papel entre flotas. */
   fireOrder?: FireOrder;
   fleetStance?: FleetStance;
@@ -1420,6 +1422,7 @@ export function launchMission(
   if (orders.fleetName?.trim()) m.fleetName = orders.fleetName.trim().slice(0, 40);
   if (orders.flagship && ((v.ships[orders.flagship] ?? 0) > 0 || v.damaged.some((d) => d.id === orders.flagship))) m.flagship = orders.flagship;
   if (orders.jointId != null) m.jointId = orders.jointId;
+  if (orders.convoy && orders.jointId != null) m.convoy = true;
   if (orders.fireOrder && orders.fireOrder !== "equilibrado") m.fireOrder = orders.fireOrder;
   if (orders.fleetStance && orders.fleetStance !== "asaltar") m.fleetStance = orders.fleetStance;
   if (kind === "comercio") m.trade = { sellAll: orders.trade?.sellAll ?? true, buy: { ...(orders.trade?.buy ?? {}) } };
@@ -1470,46 +1473,266 @@ export interface FleetLaunch {
 }
 
 /**
- * Envía varias flotas al mismo objetivo. «juntas»: todas llegan a la vez (las
- * rápidas aflojan) y, si atacan un nido, combaten en la misma batalla, cada
- * una con su oficial, doctrina, munición y hélix. «paralelo»: cada una a su
- * ritmo. Comprueba todas antes de mandar ninguna.
+ * Envía varias flotas del mismo planeta al mismo objetivo. «juntas»: van en
+ * convoy (las rápidas aflojan para llegar a la vez) y, si atacan, combaten en
+ * la misma batalla, cada una con su oficial, doctrina, munición y hélix.
+ * «paralelo»: cada una a su ritmo. Comprueba todas antes de mandar ninguna.
  */
 export function sendFleets(
   state: GameState, planetId: string, kind: MissionKind, target: MissionTarget, fleets: FleetLaunch[], nowMs: number, mode: "juntas" | "paralelo" = "juntas",
 ): FleetCheck<Mission[]> {
+  return sendTaskForce(state, kind, target, fleets.map((f) => ({ ...f, planetId })), nowMs, mode === "juntas" ? "convoy" : "paralelo");
+}
+
+// ───────────────────────────── Fase 8B: fuerzas de tarea ─────────────────────────────
+
+/** Fuerzas de tarea: ventana de llegada (lo que llega después combate en otra batalla). */
+export const TASK_FORCE = { windowMs: 2 * 60_000 };
+
+export type TaskForceMode = "convoy" | "sincronizada" | "paralelo";
+export const TASK_FORCE_MODES: Record<TaskForceMode, { name: string; text: string }> = {
+  convoy: { name: "Convoy", text: "Salen todas ya y viajan al ritmo de la más lenta. Combaten juntas y, tras la batalla, se reparten el hélix para volver." },
+  sincronizada: { name: "Llegada sincronizada", text: "Cada flota sale a su hora para llegar todas a la vez; mientras espera sigue atracada (y defendiendo) en su planeta. Cada una viaja a su velocidad y gasta su hélix." },
+  paralelo: { name: "Cada una a su ritmo", text: "Cada flota sale ya y llega a su velocidad: combaten por separado." },
+};
+
+/** Una flota de una fuerza de tarea: de cualquier planeta o luna propia. */
+export interface TaskForceLaunch extends FleetLaunch {
+  planetId: string;
+}
+
+const isJoint = (kind: MissionKind) => kind === "ataque";
+
+/**
+ * Fase 8B: lanza una fuerza de tarea (una o varias flotas, de uno o varios
+ * asentamientos propios) contra un mismo objetivo. Con «convoy» y
+ * «sincronizada» todas llegan a la vez y, si atacan, combaten en la misma
+ * batalla. Comprueba todas antes de mandar ninguna.
+ */
+export function sendTaskForce(
+  state: GameState, kind: MissionKind, target: MissionTarget, fleets: TaskForceLaunch[], nowMs: number, mode: TaskForceMode = "convoy",
+): FleetCheck<Mission[]> {
   advance(state, nowMs);
   if (fleets.length === 0) return { ok: false, reason: "Elige al menos una flota" };
   if (fleets.length === 1) {
-    const one = launchMission(state, planetId, kind, target, fleets[0]!.ships, fleets[0]!.orders);
+    const f = fleets[0]!;
+    const one = launchMission(state, f.planetId, kind, target, f.ships, f.orders);
     return one.ok ? { ok: true, value: [one.value] } : one;
   }
   // Primero, en una copia: cada flota se comprueba con las anteriores ya enviadas.
   const trial = structuredClone(state);
-  let arriveAt = 0;
+  const travel: number[] = [];
   for (const [i, f] of fleets.entries()) {
-    const r = launchMission(trial, planetId, kind, target, f.ships, f.orders);
+    const r = launchMission(trial, f.planetId, kind, target, f.ships, { ...f.orders, arriveAt: undefined });
     if (!r.ok) return { ok: false, reason: `${f.orders?.fleetName ?? `Flota ${i + 1}`}: ${r.reason}` };
-    arriveAt = Math.max(arriveAt, r.value.arriveAt);
+    travel.push(r.value.arriveAt - trial.now);
   }
-  const joint = mode === "juntas" && kind === "ataque" && target.type === "nido" ? state.nextId++ : undefined;
+  const arriveAt = state.now + Math.max(...travel);
+  const joint = mode !== "paralelo" && isJoint(kind) ? state.nextId++ : undefined;
+  const ordersOf = (f: TaskForceLaunch): FleetOrders => {
+    const o: FleetOrders = { ...f.orders };
+    delete o.protects;
+    if (mode !== "paralelo") o.arriveAt = arriveAt;
+    if (joint !== undefined) o.jointId = joint;
+    return o;
+  };
   const out: Mission[] = [];
-  for (const f of fleets) {
-    const orders: FleetOrders = { ...f.orders };
-    if (mode === "juntas") orders.arriveAt = arriveAt;
-    if (joint !== undefined) orders.jointId = joint;
-    const r = launchMission(state, planetId, kind, target, f.ships, orders);
+  const tf: TaskForce | undefined = mode === "sincronizada" && joint !== undefined
+    ? { id: joint, kind, target: structuredClone(target), arriveAt, fleets: [] }
+    : undefined;
+  for (const [i, f] of fleets.entries()) {
+    const launchAt = arriveAt - travel[i]!;
+    // Llegada sincronizada: la que tarda menos espera atracada hasta su hora.
+    if (tf && launchAt > state.now + 1000) {
+      tf.fleets.push({ planetId: f.planetId, ships: { ...f.ships }, orders: ordersOf(f) as Record<string, unknown>, launchAt, ...(f.orders?.protects !== undefined ? { protects: f.orders.protects } : {}) });
+      continue;
+    }
+    const orders = ordersOf(f);
+    if (mode === "convoy" && joint !== undefined) orders.convoy = true;
+    const r = launchMission(state, f.planetId, kind, target, f.ships, orders);
     if (!r.ok) return out.length === 0 ? r : { ok: true, value: out };
     out.push(r.value);
+    tf?.fleets.push({ planetId: f.planetId, ships: { ...f.ships }, orders: {}, launchAt: state.now, missionId: r.value.id, ...(f.orders?.protects !== undefined ? { protects: f.orders.protects } : {}) });
   }
-  // Fase 8: «proteger a» otra flota del mismo envío.
-  fleets.forEach((f, i) => {
-    const pi = f.orders?.protects;
-    const m = out[i];
-    if (!m || pi === undefined || pi === i || !out[pi] || f.orders?.fleetStance !== "proteger") return;
-    m.escortOf = out[pi]!.id;
-  });
+  if (tf) {
+    linkEscorts(state, tf.fleets);
+    if (tf.fleets.some((x) => x.missionId === undefined && !x.failed)) (state.taskForces ??= []).push(tf);
+  } else {
+    // «Proteger a» otra flota del mismo envío.
+    fleets.forEach((f, i) => {
+      const pi = f.orders?.protects;
+      const m = out[i];
+      if (!m || pi === undefined || pi === i || !out[pi] || f.orders?.fleetStance !== "proteger") return;
+      m.escortOf = out[pi]!.id;
+    });
+  }
   return { ok: true, value: out };
+}
+
+/** «Proteger a» entre las flotas de una fuerza de tarea que ya salieron. */
+function linkEscorts(state: GameState, fleets: TaskForceFleet[]) {
+  fleets.forEach((f, i) => {
+    if (f.protects === undefined || f.protects === i || f.missionId === undefined) return;
+    const to = fleets[f.protects]?.missionId;
+    const m = state.missions.find((x) => x.id === f.missionId);
+    if (m && to !== undefined && m.fleetStance === "proteger") m.escortOf = to;
+  });
+}
+
+/** Próxima salida de una flota que espera su hora en una fuerza de tarea. */
+function taskForceNext(state: GameState): number {
+  let next = Infinity;
+  for (const tf of state.taskForces ?? []) for (const f of tf.fleets) if (f.missionId === undefined && !f.failed && f.launchAt < next) next = f.launchAt;
+  return next;
+}
+
+/**
+ * Sale a su hora una flota de una fuerza de tarea sincronizada. Si ya no están
+ * todas sus naves, sale con las que queden; si no puede salir, avisa.
+ */
+function launchTaskForceFleets(state: GameState, t: number): boolean {
+  let changed = false;
+  for (const tf of [...(state.taskForces ?? [])]) {
+    for (const f of tf.fleets) {
+      if (f.missionId !== undefined || f.failed || f.launchAt > t) continue;
+      changed = true;
+      const p = state.planets.find((x) => x.id === f.planetId);
+      const ships: Record<string, number> = {};
+      if (p) {
+        const docked = dockedShips(p);
+        for (const [id, n] of Object.entries(f.ships)) {
+          const k = Math.min(n, docked[id] ?? 0);
+          if (k > 0) ships[id] = k;
+        }
+      }
+      const orders = { ...(f.orders as FleetOrders) };
+      if (orders.flagship && !ships[orders.flagship]) delete orders.flagship;
+      const r = p && count(ships) > 0
+        ? launchMission(state, f.planetId, tf.kind, tf.target, ships, orders)
+        : { ok: false as const, reason: "no quedaban naves en el planeta" };
+      if (r.ok) f.missionId = r.value.id;
+      else {
+        f.failed = r.reason;
+        addReport(state, {
+          at: t, kind: "ataque", title: `${orders.fleetName ?? "Una flota"} no salió con la fuerza de tarea`, outcome: "informe",
+          note: `Le tocaba salir para llegar a la vez que las demás, pero no pudo: ${r.reason}. Las demás siguen su camino.`,
+        });
+      }
+    }
+    linkEscorts(state, tf.fleets);
+    if (tf.fleets.every((x) => x.missionId !== undefined || x.failed)) state.taskForces!.splice(state.taskForces!.indexOf(tf), 1);
+  }
+  return changed;
+}
+
+/** Flotas que esperan su hora para salir con una fuerza de tarea (para la interfaz). */
+export function pendingTaskForceFleets(state: GameState, planetId?: string): { tf: TaskForce; fleet: TaskForceFleet }[] {
+  const out: { tf: TaskForce; fleet: TaskForceFleet }[] = [];
+  for (const tf of state.taskForces ?? []) for (const f of tf.fleets) {
+    if (f.missionId === undefined && !f.failed && (!planetId || f.planetId === planetId)) out.push({ tf, fleet: f });
+  }
+  return out;
+}
+
+/** Cancela la salida de una flota que esperaba su hora (las demás siguen). */
+export function cancelTaskForceFleet(state: GameState, tfId: number, index: number): boolean {
+  const tf = state.taskForces?.find((x) => x.id === tfId);
+  const f = tf?.fleets[index];
+  if (!tf || !f || f.missionId !== undefined || f.failed) return false;
+  f.failed = "cancelada";
+  if (tf.fleets.every((x) => x.missionId !== undefined || x.failed)) state.taskForces!.splice(state.taskForces!.indexOf(tf), 1);
+  return true;
+}
+
+/**
+ * Fase 8B: refuerzo. Manda flotas a sumarse a un ataque propio que ya va de
+ * camino: si llegan antes, aflojan para llegar a la vez; si llegan después pero
+ * dentro de la ventana, se unen igual a la batalla. Si no llegan a tiempo, no salen.
+ */
+export function reinforceAttack(state: GameState, missionId: number, fleets: TaskForceLaunch[], nowMs: number): FleetCheck<Mission[]> {
+  advance(state, nowMs);
+  const a = state.missions.find((x) => x.id === missionId);
+  if (!a || a.kind !== "ataque" || a.phase !== "ida") return { ok: false, reason: "Esa flota ya no va de camino a su ataque" };
+  if (fleets.length === 0) return { ok: false, reason: "Elige al menos una flota" };
+  const trial = structuredClone(state);
+  const natural: number[] = [];
+  for (const [i, f] of fleets.entries()) {
+    const r = launchMission(trial, f.planetId, "ataque", a.target, f.ships, { ...f.orders, arriveAt: undefined });
+    if (!r.ok) return { ok: false, reason: `${f.orders?.fleetName ?? `Flota ${i + 1}`}: ${r.reason}` };
+    if (r.value.arriveAt > a.arriveAt + TASK_FORCE.windowMs)
+      return { ok: false, reason: `${f.orders?.fleetName ?? `Flota ${i + 1}`}: no llega a tiempo (llegaría ${Math.ceil((r.value.arriveAt - a.arriveAt) / 60_000)} min después de la batalla)` };
+    natural.push(r.value.arriveAt);
+  }
+  const joint = a.jointId ?? state.nextId++;
+  a.jointId = joint;
+  const out: Mission[] = [];
+  for (const [i, f] of fleets.entries()) {
+    const orders: FleetOrders = { ...f.orders, jointId: joint, arriveAt: natural[i]! < a.arriveAt ? a.arriveAt : undefined };
+    delete orders.protects;
+    if (a.convoy) orders.convoy = true;
+    const r = launchMission(state, f.planetId, "ataque", a.target, f.ships, orders);
+    if (!r.ok) return out.length === 0 ? r : { ok: true, value: out };
+    // «Proteger a» la flota reforzada.
+    if (r.value.fleetStance === "proteger") r.value.escortOf = a.id;
+    out.push(r.value);
+  }
+  return { ok: true, value: out };
+}
+
+/** Clave de un objetivo (para saber si dos misiones van al mismo sitio). */
+export function targetKey(t: MissionTarget): string {
+  if (t.type === "nido") return `nido:${t.nestId}`;
+  if (t.type === "mundo") return `mundo:${t.worldId}`;
+  if (t.type === "suceso") return `suceso:${t.eventId}:${"role" in t ? (t as { role?: string }).role ?? "" : ""}`;
+  if (t.type === "incursion") return `incursion:${t.raidId}`;
+  return JSON.stringify(t);
+}
+
+/**
+ * Flotas del mismo ataque conjunto que llegan a la vez (dentro de la ventana)
+ * al mismo objetivo: combaten en la misma batalla. Vengan del planeta que vengan.
+ */
+export function jointPartners(state: GameState, m: Mission, t: number): Mission[] {
+  if (m.jointId == null) return [];
+  const key = targetKey(m.target);
+  const out = state.missions.filter((x) => x !== m && x.jointId === m.jointId && x.phase === "ida" && x.kind === "ataque"
+    && x.arriveAt <= t + TASK_FORCE.windowMs && targetKey(x.target) === key);
+  // Las que llegan un poco después se unen ya: cuentan como llegadas.
+  for (const x of out) x.arriveAt = Math.min(x.arriveAt, t);
+  return out;
+}
+
+/**
+ * Cierra un ataque conjunto: en convoy, las flotas se reparten el hélix que les
+ * queda para volver (las cisternas de una sirven a todas); las compañeras
+ * vuelven a casa (la primera la devuelve quien la llamó).
+ */
+export function closeTeam(state: GameState, team: Mission[], t: number) {
+  if (team.length > 1 && team.some((x) => x.convoy)) shareConvoyFuel(state, team.filter((x) => state.missions.includes(x)), t);
+  for (const x of team.slice(1)) if (state.missions.includes(x) && x.phase === "ida") dropDead(state, x, t);
+}
+
+/** Reparte el hélix sobrante de un convoy hacia las flotas que no llegan a casa. */
+export function shareConvoyFuel(state: GameState, team: Mission[], t: number) {
+  const list = team.filter((x) => x.fuelLoaded !== undefined && count(x.ships) + x.damaged.length > 0);
+  const spare = list.map((x) => Math.max(0, x.fuelLoaded! - (x.fuelNeed ?? 0)));
+  const want = list.map((x) => Math.max(0, Math.min(x.fuelNeed ?? 0, fuelTank(x.ships, x.damaged)) - x.fuelLoaded!));
+  const give = spare.reduce((a, b) => a + b, 0);
+  const need = want.reduce((a, b) => a + b, 0);
+  if (give <= 0 || need <= 0) return;
+  const k = Math.min(1, give / need);
+  const moved = need * k;
+  list.forEach((x, i) => {
+    const before = x.drift;
+    x.fuelLoaded = x.fuelLoaded! + want[i]! * k - (give > 0 ? (spare[i]! / give) * moved : 0);
+    const n = x.fuelNeed ?? 0;
+    if (n > 0 && x.fuelLoaded < n - 1e-6) x.drift = driftMs(1e6, x.fuelLoaded, x.fuelOneWay ?? n / 2, n) / 1e6;
+    else delete x.drift;
+    if (before !== x.drift && x.phase === "ida") {
+      // La vuelta se recalcula desde ahora con la nueva deriva.
+      x.returnAt = Math.max(t, x.arriveAt) + backLegMs(state, x);
+    }
+  });
 }
 
 /** Mena que lleva extraída una flota minera en el instante `t`. */
@@ -1662,9 +1885,10 @@ export function missionFleet(state: GameState, m: Mission, p: Planet, name: stri
 }
 
 /** Fase 8: flotas de un ataque conjunto, con «proteger a» traducido al índice de la flota protegida. */
-export function teamFleets(state: GameState, team: Mission[], p: Planet, t: number): FleetInput[] {
+export function teamFleets(state: GameState, team: Mission[], _p: Planet | undefined, t: number): FleetInput[] {
   return team.map((x) => {
-    const f = missionFleet(state, x, p, missionFleetName(state, x), missionCommander(state, x), x.doctrine ?? "asalto", t);
+    // Fase 8B: cada flota con la tripulación de su propio planeta.
+    const f = missionFleet(state, x, getPlanet(state, x.planetId), missionFleetName(state, x), missionCommander(state, x), x.doctrine ?? "asalto", t);
     if (x.fleetStance === "proteger") {
       const i = team.findIndex((y) => y.id === x.escortOf);
       if (i >= 0) f.protects = i;
@@ -2135,15 +2359,8 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
     formations: { atacante: formationById(state, m.formation ?? "linea_cerrada")?.name, defensor: pirateFormationName(nest) },
     fleetNames: team.length > 1 ? team.map((x) => missionFleetName(state, x)) : undefined,
   });
-  // Las compañeras vuelven con la que llegó primero.
-  for (const x of team.slice(1)) dropDead(state, x, t);
-}
-
-/** Flotas del mismo ataque conjunto que llegan a la vez al mismo nido. */
-function jointPartners(state: GameState, m: Mission, t: number): Mission[] {
-  if (m.jointId == null) return [];
-  return state.missions.filter((x) => x !== m && x.jointId === m.jointId && x.phase === "ida" && x.kind === "ataque" && x.arriveAt <= t
-    && x.target.type === "nido" && m.target.type === "nido" && x.target.nestId === m.target.nestId && x.planetId === m.planetId);
+  // Las compañeras vuelven a casa (en convoy, con el hélix repartido).
+  closeTeam(state, team, t);
 }
 
 /** Mando de una flota en combate: el nivel de su oficial (o 0). */
@@ -2347,8 +2564,8 @@ function terraformTick(state: GameState, m: Mission) {
 /** Piratas que aparecen junto a una flota minera, según la seguridad de la región. */
 export function miningRaiders(security: Security, rng: ReturnType<typeof createRng>): { ships: Record<string, number>; pilots: number } {
   if (security === "alta") return { ships: { caza_ligero: 3 + rng.int(4) }, pilots: 1 };
-  if (security === "baja") return { ships: { caza_ligero: 6 + rng.int(6), fragata: 1 + rng.int(2) }, pilots: 2 };
-  const ships: Record<string, number> = { caza_ligero: 10 + rng.int(8), fragata: 2 + rng.int(3) };
+  if (security === "baja") return { ships: { caza_ligero: 6 + rng.int(6), fragata_escolta: 1 + rng.int(2) }, pilots: 2 };
+  const ships: Record<string, number> = { caza_ligero: 10 + rng.int(8), fragata_escolta: 2 + rng.int(3) };
   const d = rng.int(2);
   if (d > 0) ships.destructor = d;
   return { ships, pilots: 3 };
@@ -3053,26 +3270,30 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
   }
   const raid = state.raids[idx]!;
   const nest = raid.civId ? civRaidNest(state, raid) : state.nests.find((n) => n.id === raid.nestId)!;
+  // Fase 8B: las flotas de la misma fuerza de tarea que llegan a la vez interceptan juntas.
+  const team = [m, ...jointPartners(state, m, t)];
   const attacker: SideInput = {
     name: p.name,
-    fleets: [missionFleet(state, m, p, missionFleetName(state, m), missionCommander(state, m), m.doctrine ?? "asalto", t)],
+    fleets: teamFleets(state, team, p, t),
     bonus: playerBonus(state.research),
     ambushReady: canAmbush(state),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
   // Fase 2: el terreno del encuentro depende de la seguridad de la región del planeta defendido.
   const terrainId = spaceTerrain(state, getPlanet(state, raid.planetId).coords, m.id * 41 + raid.id);
-  const battle = resolveBattle({ attacker, defender, terrainId, seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: m.noQuarter });
-  const ammoUsed = burnAmmo(m, battle.atacante);
-  burnFuel(state, m, battle.atacante, 0, t);
-  const mine = survivors(battle.atacante);
-  m.ships = mine.ships;
-  m.damaged = mine.damaged;
+  const battle = resolveBattle({ attacker, defender, terrainId, seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: team.some((x) => x.noQuarter) });
+  const ammoUsed = mergeAmmoUsed(team.map((x, i) => burnAmmo(x, battle.atacante, i)));
+  team.forEach((x, i) => {
+    burnFuel(state, x, battle.atacante, i, t);
+    const mine = survivors(team.length > 1 ? battle.atacante.perFleet?.[i] ?? battle.atacante : battle.atacante);
+    x.ships = mine.ships;
+    x.damaged = mine.damaged;
+  });
   const pirates = survivors(battle.defensor).ships;
   for (const d of battle.defensor.damaged) add(pirates, d.classId, 1);
   const won = battle.winner === "atacante";
   const outcome: BattleReport["outcome"] = won ? "victoria" : battle.winner === "defensor" ? "derrota" : "empate";
-  awardXp(state, p, battle.atacante, battle.defensor, outcome, t, m.officerId);
+  awardXp(state, p, battle.atacante, battle.defensor, outcome, t, team.map((x) => x.officerId));
   const target2 = getPlanet(state, raid.planetId);
   const notes: string[] = [];
   let stopped = false;
@@ -3089,13 +3310,15 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     raid.ships = pirates;
     notes.push(`Tu flota no pudo frenarla: lo que queda de la incursión sigue hacia ${target2.name} (${num0(count(pirates))} naves): allí la esperan tu flota defensora y tus defensas.`);
   }
-  const got = won ? salvageInto([m], salvageFrom(battle.defensor, battleSeed(state, m.id * 43 + 7))) : {};
+  const got = won ? salvageInto(team, salvageFrom(battle.defensor, battleSeed(state, m.id * 43 + 7))) : {};
   addReport(state, {
-    at: t, kind: "ataque", title: `Intercepción · ${raidSourceName(state, raid)}`, playerSide: "atacante", battle, outcome, ammoUsed, fuelSpent: m.fuelNeed,
+    at: t, kind: "ataque", title: `Intercepción · ${raidSourceName(state, raid)}`, playerSide: "atacante", battle, outcome, ammoUsed, fuelSpent: team.reduce((a, x) => a + (x.fuelNeed ?? 0), 0) || undefined,
+    fleetNames: team.length > 1 ? team.map((x) => missionFleetName(state, x)) : undefined,
     salvage: got.salvage, salvageFound: got.salvageFound, nestId: raid.civId ? undefined : nest.id,
     siege: { objective: "destruccion_total", layers: [], breached: stopped, notes },
     formations: { atacante: formationById(state, m.formation ?? "linea_cerrada")?.name, defensor: pirateFormationName(nest) },
   });
+  closeTeam(state, team, t);
 }
 
 // ───────────────────────────── Defensa del planeta ─────────────────────────────
@@ -3719,6 +3942,8 @@ export function fleetNextEvent(state: GameState): number {
     if (at < next) next = at;
   }
   for (const r of state.raids ?? []) if (r.arriveAt < next) next = r.arriveAt;
+  const tf = taskForceNext(state);
+  if (tf < next) next = tf;
   const s = sensorsNextEvent(state);
   if (s < next) next = s;
   for (const n of state.nests ?? []) {
@@ -3739,6 +3964,7 @@ export function processFleetEventsAt(state: GameState, t: number): boolean {
   let changed = processArmyAt(state, t);
   for (const p of state.planets) if (processProduction(state, p, t)) changed = true;
 
+  if (launchTaskForceFleets(state, t)) changed = true;
   for (const m of [...state.missions].sort((a, b) => missionTime(a) - missionTime(b))) {
     if (m.phase === "ida" && m.arriveAt <= t) {
       arrive(state, m);

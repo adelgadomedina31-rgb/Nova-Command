@@ -38,8 +38,7 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "caza_ligero", facility: "hangar", level: 1, tech: { ingenieria_estructural: 1, balistica: 1, propulsion_combustion: 1 }, role: "Barato y rápido; enjambre contra cazas y naves de apoyo." },
   { id: "interceptor", facility: "hangar", level: 3, tech: { ingenieria_estructural: 2, balistica: 2, propulsion_combustion: 4, electronica: 2 }, role: "Caza veloz con disparo encadenado contra cazas y cargueros." },
   { id: "caza_bombardero", facility: "hangar", level: 5, tech: { ingenieria_estructural: 3, coheteria: 3, quimica_municion: 2, escudos: 1, propulsion_combustion: 3 }, role: "Torpedos ligeros contra defensas y fragatas." },
-  { id: "fragata", facility: "astillero_pequeno", level: 1, tech: { ingenieria_estructural: 2, balistica: 2, escudos: 1, propulsion_combustion: 3 }, role: "Línea básica y barata. Fuerte contra cazas." },
-  { id: "fragata_escolta", facility: "astillero_pequeno", level: 3, tech: { ingenieria_estructural: 3, balistica: 3, escudos: 2, electronica: 2 }, role: "Antiaérea: protege a la flota de cazas y bombarderos." },
+  { id: "fragata_escolta", facility: "astillero_pequeno", level: 1, tech: { ingenieria_estructural: 2, balistica: 2, escudos: 1, propulsion_combustion: 3 }, role: "La fragata de combate: caza cazas y bombarderos y protege a la flota de ellos." },
   { id: "satelite_solar", facility: "astillero_pequeno", level: 1, tech: {}, role: "Energía sin límite: cada uno da 30. Se queda en órbita baja: cae una parte si se pelea en órbita baja o si el enemigo vence a tu flota y llega a la órbita." },
   { id: "sonda", facility: "astillero_pequeno", level: 1, tech: { sensores: 1 }, role: "Espía nidos piratas y planetas." },
   { id: "sonda_minera", facility: "astillero_pequeno", level: 1, tech: { sensores: 1, mineria_espacial: 1 }, role: "Prospecta un cúmulo de asteroides: vuelve con qué mena lleva cada asteroide y cuánta, para elegir el orden de minado antes de mandar la flota." },
@@ -76,7 +75,7 @@ export const PRODUCTION: ProductionDef[] = [
   { id: "avispa", facility: "centro_defensa", level: 3, tech: { coheteria: 2 }, role: "Salvas de misiles contra fragatas." },
 
   // ── Fase 4: naves de línea (documento: "Requisitos de las naves de combate") ──
-  { id: "destructor", facility: "astillero_pequeno", level: 5, tech: { ingenieria_estructural: 4, materiales_compuestos: 1, laseres: 2, escudos: 3, motor_fusion: 1 }, role: "Láseres contra fragatas y antiaérea. El primer barco de verdad." },
+  { id: "destructor", facility: "astillero_pequeno", level: 5, tech: { ingenieria_estructural: 4, materiales_compuestos: 1, laseres: 2, escudos: 3, motor_fusion: 1 }, role: "El destructor de combate: caza fragatas y otros destructores, y su torpedo daña cruceros. Contra cazas, mejor fragatas de escolta." },
   { id: "crucero", facility: "astillero_mediano", level: 1, tech: { ingenieria_estructural: 5, materiales_compuestos: 3, laseres: 4, escudos: 4, motor_fusion: 3 }, role: "Centurión: equilibrado, el más barato de su clase. Láser pesado y misiles." },
   { id: "crucero_pesado", facility: "astillero_mediano", level: 4, tech: { materiales_compuestos: 5, canones_riel: 3, escudos: 5, motor_fusion: 4 }, role: "Cañones de riel de largo alcance contra cruceros y naves grandes." },
   { id: "crucero_batalla", facility: "astillero_orbital", level: 1, tech: { aleaciones_avanzadas: 3, materiales_compuestos: 6, canones_riel: 5, escudos: 7, impulso_plasma: 2 }, role: "Gladiador: riel pesado con disparo encadenado contra naves medianas. El más fiable." },
@@ -115,8 +114,6 @@ export const PRODUCTION: ProductionDef[] = [
  * (documento: "Variantes de las naves de línea").
  */
 const VARIANT_TECH: Record<string, TechId> = {
-  fragata_lince: "balistica", fragata_muralla: "ingenieria_estructural", fragata_zorro: "sensores",
-  destructor_lebrel: "laseres", destructor_daga: "laseres", destructor_broquel: "escudos",
   crucero_vigia: "electronica", crucero_paladin: "materiales_compuestos",
   crucero_pesado_pretor: "canones_riel", crucero_pesado_templario: "materiales_compuestos", crucero_pesado_hostigador: "coheteria",
   crucero_batalla_corsario: "canones_riel", crucero_batalla_vendaval: "coheteria",

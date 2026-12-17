@@ -367,7 +367,7 @@ Object.assign(TECHS, {
     id: "guerra_electronica", name: "Guerra electrónica", branch: "Sensores y guerra electrónica",
     baseCost: { ferrita: 2000, silicio: 6000, helio3: 2000 }, costGrowth: 2, lab: 5,
     requires: { sensores: 3, electronica: 4 },
-    effect: "Naves de guerra electrónica: nivel 1 fragata Faro (pinta blancos), nivel 2 fragata Cerrojo (inhibe el salto), nivel 3 destructor Bruma (ECM), nivel 5 destructor Red (interdicción de área). +5 % de potencia de tu guerra electrónica por nivel. Cada nivel de Sensores resta un 4 % a la interferencia enemiga (hasta −40 %).",
+    effect: "Naves de guerra electrónica: nivel 1 fragata Púlsar (pinta blancos), nivel 2 fragata Horizonte (inhibe el salto), nivel 3 destructor Eclipse (ECM), nivel 5 destructor Singularidad (interdicción de área). +5 % de potencia de tu guerra electrónica por nivel. Cada nivel de Sensores resta un 4 % a la interferencia enemiga (hasta −40 %).",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 
