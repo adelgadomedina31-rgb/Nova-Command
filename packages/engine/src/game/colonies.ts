@@ -9,7 +9,8 @@
  *   grande. Sin límite de número, pocas casillas, solo extracción, almacenes,
  *   energía y defensas ligeras. Su yacimiento se agota.
  * - Luna: la del planeta natal es tuya desde el principio; las de tus
- *   colonias se ocupan con una colonizadora y forman parte de la colonia.
+ *   colonias y (Fase 6) las de cualquier gigante gaseoso libre se ocupan con
+ *   una colonizadora como base lunar completa.
  *   Tienen 1 casilla y la Base lunar da 3 más por nivel.
  * - Terraformación: una nave terraformadora en órbita sube la habitabilidad
  *   un punto cada cierto tiempo y gasta recursos del planeta de origen.
@@ -17,6 +18,7 @@
 import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
 import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
+import { MOONS } from "./moons";
 import { emptyBuildings, emptyMilitary, getPlanet, homePlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
 
 const HOUR = 3_600_000;
@@ -101,13 +103,20 @@ export function outpostCheck(state: GameState, c: Coords, bodyId: string): Settl
   const npc = npcOwner(state, c, body.position, body.kind);
   if (npc) return { ok: false, reason: npc };
   if (body.kind === "luna") {
-    // Las lunas de tus planetas forman parte de la colonia.
+    // Las lunas de tus planetas forman parte de la colonia; las de un gigante
+    // gaseoso (Fase 6) son bases lunares aunque el gigante no sea tuyo.
     const parentOwned = !!ownerOf(state, c, body.parent!);
-    return { ok: true, kind: parentOwned ? "luna" : "puesto", body };
+    return { ok: true, kind: parentOwned || moonOfGasGiant(sys, body) ? "luna" : "puesto", body };
   }
   if (body.kind === "asteroide") return { ok: true, kind: "puesto", body };
   if (habitability(state, c, body) >= COLONIES.minHabitability) return { ok: false, reason: "Este planeta es habitable: mejor una colonia" };
   return { ok: true, kind: "puesto", body };
+}
+
+/** ¿Orbita esa luna a un gigante gaseoso? */
+export function moonOfGasGiant(sys: StarSystem, body: Body): boolean {
+  if (body.kind !== "luna" || !body.parent) return false;
+  return findBody(sys, body.parent)?.type === "gaseoso";
 }
 
 /** ¿Puede trabajar ahí una terraformadora? */
@@ -171,12 +180,17 @@ export function maxLevelOn(p: Planet, b: BuildingId): number {
   return caps[SIZE_INDEX[moonSizeOf(p)]]!;
 }
 
-/** El dique lunar puede reparar esa nave (nivel 2: cazas y fragatas; nivel 4 en lunas medianas o grandes: destructores y cruceros). */
+/**
+ * El dique lunar puede reparar esa nave (nivel 2: cazas y fragatas; nivel 4 en
+ * lunas medianas o grandes: destructores y cruceros; nivel 6, muelle avanzado:
+ * también naves grandes). Las capitales nunca.
+ */
 export function dockCanRepair(p: Planet, classId: string): boolean {
   const lvl = p.buildings.dique_lunar ?? 0;
   const c = SHIP_CLASSES[classId];
   if (p.kind !== "luna" || !c || c.immobile || lvl < 2) return false;
-  if (c.tags.includes("grande") || c.tags.includes("capital")) return false;
+  if (c.tags.includes("capital")) return false;
+  if (c.tags.includes("grande")) return lvl >= MOONS.dockLargeLevel && moonSizeOf(p) !== "pequena";
   if (c.tags.includes("media")) return lvl >= 4 && moonSizeOf(p) !== "pequena";
   return true; // cazas, fragatas y naves de apoyo
 }

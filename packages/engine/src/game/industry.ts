@@ -10,6 +10,7 @@
  * producen bajan al ritmo al que se gasta. Que un bien se agote o se llene es
  * un suceso de `advance`, así que avanzar de golpe o a pasos da lo mismo.
  */
+import { refineYieldOn } from "./moons";
 import { BUILDINGS, type ResourceId, type Resources } from "../data/buildings";
 import { GOODS, ITEM_NAMES, MUNITION_LINE, RARE_FACTOR, RECIPES, STORE_CATS, STORE_CAT_GOODS, TRADE, isGood, rareYieldOf, storeCatOf, type GoodId, type Goods, type ItemId, type RecipeId, type StoreCat } from "../data/goods";
 import { CHAIN, CHAIN_LINES, LINE_IDS, OVERLOAD, PLANTS, linesOf, type LineId, type PlantId } from "../data/chains";
@@ -271,7 +272,8 @@ export function industryFlows(state: GameState, p: Planet, energyRatio: number, 
   const ref = p.refinery ? refineryRate(state, p, energyRatio) : 0;
   if (ref > 0) {
     const r = RECIPES[p.refinery!];
-    flows.push({ kind: "refineria", inputs: r.inputs, output: r.id, rate: ref, yield: 1, boosted: false });
+    // Fase 6: en una luna la Refinería saca más hélix del mismo helio-3.
+    flows.push({ kind: "refineria", inputs: r.inputs, output: r.id, rate: ref, yield: r.id === "helix" ? refineYieldOn(p) : 1, boosted: false });
   }
   if (helix > 0) flows.push({ kind: "planta_helix", inputs: {}, output: "helix", rate: helix, yield: 1, boosted: false });
   const boostable = flows.some((f) => f.boosted);

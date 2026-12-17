@@ -239,7 +239,7 @@ describe("Fase 4: guardado v22", () => {
     raw.planets[0]!.buildingDamage = { almacen_bienes: 0.5 };
     raw.schemaVersion = 21;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(24);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     const q = m.planets[0]!;
     expect((q.buildings as Record<string, number>).almacen_bienes).toBeUndefined();
     for (const id of ["almacen_menas", "almacen_intermedios", "almacen_refinados"] as const) expect(q.buildings[id]).toBe(5);

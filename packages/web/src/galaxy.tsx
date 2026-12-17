@@ -469,7 +469,7 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
       {events.map((e) => (
         <div key={e.id} className="uv-life-row gold">
           <span className="uv-life-ico">{EV_ICON[e.kind]}</span>
-          <span><b>{e.title}</b> <span className="small muted">{WORLD_EVENTS[e.kind].name}</span>{eventShipsKnown(e) && <PowerTag p={seenFleet(game, eventShipsKnown(e)!)} />}</span>
+          <span><b>{e.title}</b> <span className="small muted">{WORLD_EVENTS[e.kind].name}</span>{eventShipsKnown(e, game) && <PowerTag p={seenFleet(game, eventShipsKnown(e, game)!)} />}</span>
           <span className="row nomt">
             {eventRoles(e).filter((r) => r.at.system === sys.system).map((r) => (
               <button key={r.role} className="btn small" disabled={game.now > r.by} onClick={() => onPlan({ kind: r.kind, target: eventTarget(e, r.role) })}>{r.label}</button>

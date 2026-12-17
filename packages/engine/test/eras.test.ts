@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  SCHEMA_VERSION,
   BUILDINGS, ERAS, ERA_CAPS, HULL_COST_FACTOR, POWER, POWER_TIERS, PVP, SHIP_CLASSES,
   buildCost, buildCredits, buildGoods, buildTimeMs, canAttackPlayer, canBuild, canProduce, canResearch, capFleet,
   createGame, deserialize, enqueueBuild, eraBuildingCap, eraMilestones, eraTechCap, fleetPower, gloryAfter, homePlanet,
@@ -225,7 +226,7 @@ describe("Fase 5b: guardado v24", () => {
     delete raw.power;
     raw.schemaVersion = 23;
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(24);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     const mh = homePlanet(m);
     // El astillero mediano y los destructores son de la era 3.
     expect(mh.buildings.alto_mando).toBe(3);
