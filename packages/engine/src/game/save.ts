@@ -502,6 +502,20 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 25, planets };
   },
+  // v25 → v26 (Fase 7, rutas logísticas v2): cada ruta pasa a tener reglas.
+  // Lo que dejaba en el origen (`keep`) es el umbral de una regla de
+  // «exportar» por recurso, y si llevaba bienes, una regla «exportar todos los
+  // bienes». Las naves siguen siendo las mismas (fijas).
+  25: (raw) => {
+    const routes = ((raw.routes as Raw[]) ?? []).map((r) => {
+      const keep = (r.keep as Record<string, number>) ?? {};
+      const rules: Raw[] = ["ferrita", "silicio", "helio3"].map((item) => ({ item, mode: "exportar", level: Math.max(0, Math.floor(keep[item] ?? 0)) }));
+      if (r.goods) rules.push({ item: "bienes", mode: "exportar", level: 0 });
+      const { keep: _k, goods: _g, ...rest } = r;
+      return { ...rest, rules, assign: "fijas", ships: (r.ships as Raw) ?? {}, pause: null, sent: 0 };
+    });
+    return { ...raw, schemaVersion: 26, routes };
+  },
 };
 
 /** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */

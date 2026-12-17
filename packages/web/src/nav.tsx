@@ -6,13 +6,13 @@
  */
 import {
   Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
-  Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Zap, type LucideIcon,
+  Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Truck, Zap, type LucideIcon,
 } from "lucide-react";
 import { visibleRaids, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "energia" | "industria" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
-  | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "informes" | "partida"
+  | "flotas" | "guardia" | "galaxia" | "movimientos" | "mercado" | "logistica" | "informes" | "partida"
   | "piratas" | "sucesos" | "mundos" | "diplomacia";
 
 type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
@@ -20,7 +20,7 @@ type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 const ICONS = {
   planet: Orbit, moon: Moon, flask: FlaskConical, ship: Rocket, shield: ShieldHalf, guard: ShieldCheck, ammo: Bomb, dock: Anchor,
   cap: GraduationCap, fleet: Navigation, galaxy: Sparkles, moves: ArrowLeftRight, report: FileText, gear: Settings, market: Store,
-  bolt: Zap, factory: Factory, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
+  bolt: Zap, factory: Factory, truck: Truck, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
 } satisfies Record<string, LucideIcon>;
 
 /** Icono del menú y la cabecera (lucide-react, trazo técnico uniforme). */
@@ -81,6 +81,7 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
       title: "Imperio",
       items: [
         { id: "mercado", label: "Mercado", icon: "market" },
+        { id: "logistica", label: "Logística", icon: "truck" },
         { id: "informes", label: "Informes", icon: "report" },
         { id: "partida", label: "Partida", icon: "gear" },
       ],
@@ -116,6 +117,10 @@ export function SideNav(props: {
     }
     if (id === "guardia" && visibleRaids(game).some((r) => r.planetId === planet.id)) return { kind: "alert" };
     if (id === "movimientos" && game.missions.length > 0) return { kind: "count", n: game.missions.length };
+    if (id === "logistica") {
+      const paused = game.routes.filter((r) => r.active && r.missionId == null && r.pause && r.pause.reason !== "nada").length;
+      return paused > 0 ? { kind: "alert" } : null;
+    }
     if (id === "informes" && unread > 0) return { kind: "count", n: unread };
     if (id === "mercado" && (game.market?.orders.length || game.contracts?.some((c) => c.status === "activo"))) return { kind: "dot" };
     return null;

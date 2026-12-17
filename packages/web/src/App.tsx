@@ -20,6 +20,7 @@ import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "
 import { Movements } from "./movements";
 import { MarketView } from "./market";
 import { IndustryScreen } from "./industry-ui";
+import { LogisticsView } from "./logistics-ui";
 import { QueueFab, QueueModal, queueSummary } from "./orders";
 import { TreeBtn, TreeProvider } from "./tree";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
@@ -574,6 +575,7 @@ function Game(props: {
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} planet={planet} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
+          {view === "logistica" && <LogisticsView game={g} planet={planet} act={act} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
         </m.div>
         {view !== "movimientos" && view !== "galaxia" && (

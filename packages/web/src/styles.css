@@ -2383,3 +2383,27 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
   .rb-tiles { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { .rb-caret { transition: none; } }
+
+/* ───────────── Fase 7: Logística ───────────── */
+.log-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 6px 0 10px; flex-wrap: wrap; }
+.log-head .big { font-size: 26px; font-weight: 800; }
+.route-list { display: grid; gap: 10px; }
+.route-card { border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px; display: grid; gap: 6px; background: #0b1222; }
+.route-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.route-rules { display: flex; flex-wrap: wrap; gap: 6px; }
+.rule-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line2); }
+.rule-chip.exportar { border-color: #3d7bd9; color: #9cc3ff; }
+.rule-chip.importar { border-color: #2fa36b; color: #8ee0b5; }
+.rule-edit { display: grid; gap: 8px; margin: 6px 0 12px; }
+.rule-row { display: grid; grid-template-columns: minmax(150px, 1.2fr) minmax(170px, 1fr) auto minmax(120px, 1fr) auto; gap: 8px; align-items: center; }
+.rule-row .seg button { padding: 6px 8px; font-size: 13px; }
+.route-preview { padding: 8px 10px; border-radius: 8px; background: #0b1222; border: 1px dashed var(--line2); }
+.convoy-row { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line2); }
+.convoy-row:last-child { border-bottom: 0; }
+.convoy-bar { height: 6px; border-radius: 999px; background: #0b1222; border: 1px solid var(--line2); overflow: hidden; }
+.convoy-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3d7bd9, #8ee0b5); }
+.convoy-ship { display: inline-flex; align-items: center; gap: 3px; margin-right: 8px; }
+@media (max-width: 700px) {
+  .rule-row { grid-template-columns: 1fr 1fr; }
+  .rule-row > .small { grid-column: 1 / -1; }
+}
