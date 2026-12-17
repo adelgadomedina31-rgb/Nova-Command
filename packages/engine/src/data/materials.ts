@@ -100,6 +100,7 @@ export function unitGoodsCost(unitId: string, cost: Resources): Goods {
 export const TECH_MATERIALS: Partial<Record<TechId, { from: number; goods: Partial<Record<MaterialId, number>> }>> = {
   electronica: { from: 4, goods: { componentes: 0.04 } },
   sensores: { from: 4, goods: { componentes: 0.04 } },
+  guerra_electronica: { from: 2, goods: { componentes: 0.05 } },
   escudos: { from: 4, goods: { componentes: 0.03 } },
   ingenieria_estructural: { from: 5, goods: { placas_titanio: 0.04 } },
   materiales_compuestos: { from: 3, goods: { placas_titanio: 0.04 } },

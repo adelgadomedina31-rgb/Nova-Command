@@ -56,7 +56,9 @@ export type TechId =
   | "estado_mayor"
   | "mando_escuadras"
   | "intendencia"
-  | "coordinacion_minera";
+  | "coordinacion_minera"
+  // Fase 8: guerra electrónica.
+  | "guerra_electronica";
 
 export type TechBranch =
   | "Industria"
@@ -360,6 +362,12 @@ Object.assign(TECHS, {
     baseCost: { ferrita: 1500, silicio: 1500, helio3: 800 }, costGrowth: 2, lab: 3,
     requires: { mineria_espacial: 2 },
     effect: "+5 % de extracción de las flotas de minería por nivel, coordinando los turnos de las naves mineras.",
+  }),
+  guerra_electronica: t({
+    id: "guerra_electronica", name: "Guerra electrónica", branch: "Sensores y guerra electrónica",
+    baseCost: { ferrita: 2000, silicio: 6000, helio3: 2000 }, costGrowth: 2, lab: 5,
+    requires: { sensores: 3, electronica: 4 },
+    effect: "Naves de guerra electrónica: nivel 1 fragata Faro (pinta blancos), nivel 2 fragata Cerrojo (inhibe el salto), nivel 3 destructor Bruma (ECM), nivel 5 destructor Red (interdicción de área). +5 % de potencia de tu guerra electrónica por nivel. Cada nivel de Sensores resta un 4 % a la interferencia enemiga (hasta −40 %).",
   }),
 } satisfies Partial<Record<TechId, TechDef>>);
 

@@ -10,7 +10,8 @@ import { APPROACH_STEPS, EVASION, FAMILIES, RANGE_NAMES, SIZES, armorFactor, bur
 import { SHIP_CLASSES, armorOf, combatBurnOf, hullClassOf, type ShipClass, type ShipTag, type Weapon } from "../data/ships";
 import { ROWS, type Row } from "../data/formations";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
-import type { BattleInput, BattleResult, ClassLosses, FireStats, FleetInput, SideInput, SideKey, SideResult } from "./types";
+import { unitGoodsCost, type MaterialId } from "../data/materials";
+import type { BattleInput, BattleResult, ClassLosses, EwarStats, FireOrder, FireStats, FleetInput, FleetStats, SideInput, SideKey, SideResult } from "./types";
 
 /** Constantes de equilibrio (todas en un sitio para ajustarlas con el simulador). */
 export const COMBAT = {
@@ -22,7 +23,13 @@ export const COMBAT = {
   /** Armas caras (M, L, torpedos y bombas) no disparan a blancos con menos de esta probabilidad de acierto. */
   holdFireBelow: 0.2,
   /** Lo que conservan de su puntería contra cazas: torpedos y bombas, armas L y armas M. */
-  vsFighter: { torpedo: 0.12, L: 0.4, M: 0.75 },
+  vsFighter: { torpedo: 0.12, L: 0.2, M: 0.75 },
+  /**
+   * Fase 8: sitio que ocupa cada punto de tamaño en un frente limitado
+   * (asteroides): los cazas y las fragatas se cuelan entre las rocas; las
+   * naves grandes necesitan mucho espacio para maniobrar.
+   */
+  frontRoom: { caza: 0.25, S: 0.75, M: 1, L: 1.25, XL: 1.5 } as Record<"caza" | "S" | "M" | "L" | "XL", number>,
   /** Munición con esta puntería extra o más cuenta como guiada (recupera la mitad contra cazas). */
   guidedAccuracy: 0.12,
   baseAccuracy: 0.65,
@@ -95,6 +102,48 @@ export const COMBAT = {
    * sentido.
    */
   stalemateRounds: 3,
+  /**
+   * Fase 8: guerra electrónica. La potencia de las naves de un tipo (suma de
+   * `ewar`) frente a los puntos de tamaño del grupo enemigo al que apuntan da
+   * la cobertura: 1 − e^(−potencia/puntos). Una sola nave ya cubre algo;
+   * con más, la cobertura crece cada vez más despacio y nunca llega a toda
+   * una flota grande, pero 50 contra 10 naves las cubren casi todas. La
+   * intensidad sobre cada nave cubierta va de `minIntensity` a 1 según esa
+   * misma proporción (hasta 1 con tanta potencia como puntos).
+   */
+  ewar: {
+    minIntensity: 0.6,
+    /** Pintor: el blanco esquiva hasta un 50 % menos, se le acierta +8 % y todo el bando le tira antes (peso ×(1 + 1,5)). */
+    paint: { evasionCut: 0.5, accuracy: 0.08, weight: 1.5 },
+    /** ECM: las naves M, L y XL interferidas aciertan hasta un 35 % menos. */
+    ecm: { accuracyCut: 0.35 },
+    /**
+     * Inhibidor: las naves sujetas sufren el doble de persecución (+15 %) y,
+     * con al menos la mitad de la flota sujeta, no puede saltar: ni retirada
+     * por moral ni por no hacer daño.
+     */
+    web: { pursuit: 2, extra: 0.15, holdShare: 0.5 },
+    /** Interdicción (destructor Red): acierta un 30 % más a las naves de guerra electrónica. */
+    interdictHit: 1.3,
+    /** Sensores enemigos: nunca quitan más de esto a la interferencia. */
+    maxEccm: 0.4,
+  },
+  /** Fase 8: nave insignia en pie: +5 de moral al empezar y +3 % de acierto a su flota; si cae, −10 de moral al bando. */
+  flagship: { morale: 5, accuracy: 0.03, lossMorale: 10 },
+  /** Fase 8: flanqueo desde la ronda 2: alcanza la retaguardia, pero recibe un 30 % más de fuego. */
+  flank: { fromRound: 2, exposure: 1.3 },
+  /** Fase 8: escolta: desvía hacia sí hasta el 40 % del fuego dirigido a la flota protegida (la mitad de la proporción de puntos). */
+  protect: { max: 0.4, perRatio: 0.5 },
+  /** Fase 8: orden de fuego: peso ×3 al grupo elegido; el fuego concentrado remata aún más lo dañado. */
+  fireOrder: { group: 3, focusDamagedExtra: 2 },
+  /**
+   * Fase 8: si una clase pasa del 60 % del valor de las naves de combate de
+   * una flota (de 12 puntos o más), esa clase rinde un 10 % menos: sin naves
+   * de otros tamaños que la cubran y le marquen blancos, su tiro se coordina peor.
+   */
+  mono: { share: 0.6, minPoints: 12, damage: 0.9 },
+  /** Fase 8: parte de los materiales manufacturados (placas, componentes, imanes) que queda en los escombros. */
+  debrisGoods: 0.15,
 };
 
 /** Idoneidad de un arma por tamaño contra cada tipo de blanco (control de tiro). */
@@ -143,6 +192,20 @@ interface Unit {
   projected: number;
   /** Blindaje (con la tecnología). */
   armor: number;
+  /** Fase 8: intensidad (0–1) de lo que le hace la guerra electrónica enemiga esta ronda. */
+  paint: number;
+  jam: number;
+  web: number;
+  /** Pintada al caer (para el informe). */
+  paintedOnDeath?: boolean;
+  /** Es la nave insignia de su flota. */
+  flag: boolean;
+  /** Puntería extra esta ronda (insignia en pie). */
+  accBonus: number;
+  /** Fuego que atrae esta ronda (flanqueando, ×1,3). */
+  exposure: number;
+  /** Rendimiento por flota de una sola clase (0,9) o 1. */
+  mono: number;
 }
 
 interface FleetState {
@@ -162,6 +225,7 @@ interface FleetState {
   fuelUsed: number;
   fled: boolean;
   stranded: boolean;
+  stats: FleetStats;
 }
 
 interface SideState {
@@ -193,6 +257,46 @@ interface SideState {
   repaired: { hull: number; shield: number };
   roundRepaired: { hull: number; shield: number };
   subsystems: Record<string, { motores: number; armas: number; escudos: number }>;
+  /** Fase 8: efectos de su guerra electrónica sobre el enemigo. */
+  ewar: EwarStats;
+  hasEwar: boolean;
+  flagLostRound?: number;
+}
+
+const emptyEwar = (): EwarStats => ({ painted: 0, paintedKilled: 0, jammed: 0, jamMisses: 0, webbed: 0, trapped: 0, heldRetreat: 0, coverage: { paint: 0, ecm: 0, web: 0 } });
+
+/** Fase 8: cobertura e intensidad de una guerra electrónica de esta potencia contra un grupo de estos puntos. */
+export function ewarReach(power: number, groupPoints: number): { coverage: number; intensity: number } {
+  if (power <= 0 || groupPoints <= 0) return { coverage: 0, intensity: 0 };
+  const d = power / groupPoints;
+  const m = COMBAT.ewar.minIntensity;
+  return { coverage: 1 - Math.exp(-d), intensity: m + (1 - m) * Math.min(1, d) };
+}
+
+/** Puntos de tamaño que cuenta una nave para la guerra electrónica (las de apoyo, como mínimo medio punto). */
+const ewarSize = (c: ShipClass) => (c.tags.includes("caza") ? Math.max(0.1, c.sizePoints) : Math.max(0.5, c.sizePoints));
+
+const COL_ORDER = ["caza", "S", "M", "L", "XL"] as const;
+
+/** ¿Está este blanco en el grupo que prioriza una orden de fuego? */
+function inOrderGroup(order: FireOrder, u: Unit, heaviest: number): boolean {
+  switch (order) {
+    case "concentrado": return COL_ORDER.indexOf(suitCol(u.cls)) >= heaviest;
+    case "cazar_escoltas": {
+      if (u.cls.ewar) return true;
+      const col = suitCol(u.cls);
+      return u.cls.combatant && !u.cls.immobile && (col === "S" || col === "M");
+    }
+    case "atacar_logistica": return !u.cls.combatant || !!u.cls.repair || !!u.cls.logistics || u.flag;
+    default: return true;
+  }
+}
+
+/** Clase de tamaño más pesada (índice en COL_ORDER) entre estos blancos. */
+function heaviestCol(units: Unit[]): number {
+  let h = 0;
+  for (const u of units) h = Math.max(h, COL_ORDER.indexOf(suitCol(u.cls)));
+  return h;
 }
 
 /** Escudo extra de una unidad con los bonos de su bando (general, por tipo y de defensas). */
@@ -244,6 +348,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
           hull: maxHull * (g.hullFraction ?? 1), maxHull, shield: cls.shield,
           dead: false, disabled: false, lostInRetreat: false, escaped: false, layer: f.layer ?? 0, engaged: false, waiting: false, spentOnce: false,
           row: f.rows?.[g.classId] ?? (cls.combatant || cls.immobile ? "linea" : "retaguardia"), sub: {}, projected: 0, armor,
+          paint: 0, jam: 0, web: 0, flag: false, accBonus: 0, exposure: 1, mono: 1,
         });
       }
     }
@@ -252,15 +357,41 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     input: f, nc: level(f.commander), multiplier: 1,
     supply: f.supply ? { ...emptySupplies(), ...f.supply } : undefined,
     special: typeof f.specialCharges === "object" ? { ...f.specialCharges } : f.specialCharges, used: emptySupplies(), specialUsed: 0, specialByType: {},
-    fuel: f.fuel, fuelUsed: 0, fled: false, stranded: false,
+    fuel: f.fuel, fuelUsed: 0, fled: false, stranded: false, stats: { dealt: 0, taken: 0, screened: 0 },
   }));
+  // Fase 8: nave insignia (la primera de su clase en la flota) y flotas de una sola clase.
+  let flags = 0;
+  input.fleets.forEach((f, fi) => {
+    if (f.flagship) {
+      const u = units.find((x) => x.fleet === fi && x.cls.id === f.flagship);
+      if (u) {
+        u.flag = true;
+        flags++;
+      }
+    }
+    const mine = units.filter((x) => x.fleet === fi && x.cls.combatant && !x.cls.immobile);
+    if (points(mine) < COMBAT.mono.minPoints) return;
+    const value: Record<string, number> = {};
+    let total = 0;
+    for (const x of mine) {
+      const k = x.cls.variantOf ?? x.cls.id;
+      const v = x.cls.cost.ferrita + x.cls.cost.silicio + x.cls.cost.helio3;
+      value[k] = (value[k] ?? 0) + v;
+      total += v;
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (v / total <= COMBAT.mono.share) continue;
+      for (const x of mine) if ((x.cls.variantOf ?? x.cls.id) === k) x.mono = COMBAT.mono.damage;
+    }
+  });
   const maxNc = Math.max(0, ...fleets.map((f) => f.nc));
   const side: SideState = {
     key, input, fleets, units,
-    morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
-    initialMorale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc,
+    morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc + (flags > 0 ? COMBAT.flagship.morale : 0),
+    initialMorale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc + (flags > 0 ? COMBAT.flagship.morale : 0),
     retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
     pd: 0, intercepted: 0, missilesFaced: 0, heldFire: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
+    ewar: emptyEwar(), hasEwar: units.some((u) => !!u.cls.ewar),
   };
   side.startPoints = points(units);
   return side;
@@ -272,24 +403,40 @@ export function xlCap(frontage: number, xlEvery?: number): number {
 }
 
 /**
- * Elige las naves que caben en el frente (en orden de la flota; las ya
- * enfrentadas primero). Con `xlEvery` (asteroides), como mucho una nave XL por
- * cada tantos puntos de frente: las demás no encuentran hueco para disparar.
+ * Elige las naves que caben en el frente. Si cabe todo, entran todas. Si no
+ * (asteroides), entra una muestra proporcional de cada clase (Fase 8: antes
+ * entraban por orden de la flota y las primeras clases tapaban a las demás).
+ * Con `xlEvery`, como mucho una
+ * nave XL por cada tantos puntos de frente: las demás no encuentran hueco.
+ * Cada nave ocupa según su tamaño (`frontRoom`): los cazas y las fragatas se
+ * cuelan entre las rocas, las grandes necesitan sitio para maniobrar.
  */
 function engaged(side: SideState, frontage: number, layer?: number, xlEvery?: number): Unit[] {
+  const roomOf = (u: Unit) => (u.cls.immobile ? u.cls.sizePoints : u.cls.sizePoints * COMBAT.frontRoom[suitCol(u.cls)]);
+  let list = side.units.filter((u) => active(u) && u.cls.combatant && (layer === undefined || u.layer === layer));
+  if (Number.isFinite(frontage) && list.reduce((a, u) => a + roomOf(u), 0) > frontage + 1e-9) {
+    const count: Record<string, number> = {};
+    for (const u of list) count[u.cls.id] = (count[u.cls.id] ?? 0) + 1;
+    const seen: Record<string, number> = {};
+    const key = new Map<Unit, number>();
+    for (const u of list) {
+      const i = (seen[u.cls.id] = (seen[u.cls.id] ?? 0) + 1) - 1;
+      key.set(u, (i + 0.5) / count[u.cls.id]!);
+    }
+    list = [...list].sort((x, y) => key.get(x)! - key.get(y)! || x.id - y.id);
+  }
   const out: Unit[] = [];
   let used = 0;
   const xlMax = xlCap(frontage, xlEvery);
   let xl = 0;
-  for (const u of side.units) {
-    if (!active(u) || !u.cls.combatant) continue;
-    if (layer !== undefined && u.layer !== layer) continue;
-    if (used + u.cls.sizePoints > frontage + 1e-9) continue;
+  for (const u of list) {
+    const room = roomOf(u);
+    if (used + room > frontage + 1e-9) continue;
     if (xlMax < Infinity && !u.cls.immobile && hullClassOf(u.cls) === "XL") {
       if (xl >= xlMax) continue;
       xl++;
     }
-    used += u.cls.sizePoints;
+    used += room;
     out.push(u);
   }
   return out;
@@ -302,8 +449,11 @@ function suitCol(c: ShipClass): "caza" | "S" | "M" | "L" | "XL" {
   return hullClassOf(c);
 }
 
-/** Peso de un blanco para un arma: idoneidad por tamaño, preferencias, fila expuesta y daño acumulado. */
-function targetWeight(w: Weapon, t: Unit, frontAlive: boolean): number {
+/** Orden de fuego de quien apunta (con el grupo más pesado a la vista, para el fuego concentrado). */
+interface AimOrder { order: FireOrder; heaviest: number }
+
+/** Peso de un blanco para un arma: idoneidad por tamaño, preferencias, fila expuesta, daño acumulado, orden de fuego y guerra electrónica. */
+function targetWeight(w: Weapon, t: Unit, frontAlive: boolean, ord?: AimOrder): number {
   const fam = weaponFamily(w);
   let wt = SUIT[sizeOf(w)][suitCol(t.cls)];
   if (isAntiFighter(w) && t.cls.tags.includes("caza")) wt *= 2;
@@ -311,19 +461,25 @@ function targetWeight(w: Weapon, t: Unit, frontAlive: boolean): number {
   if (w.prefers && t.cls.tags.some((x) => w.prefers!.includes(x))) wt *= COMBAT.preferredTargetWeight;
   if (t.row === "retaguardia") wt *= frontAlive ? ROWS.retaguardia.exposure : 1;
   else wt *= ROWS[t.row].exposure;
-  wt *= 1 + COMBAT.focusDamaged * (1 - Math.max(0, t.hull) / t.maxHull);
+  const hurt = 1 - Math.max(0, t.hull) / t.maxHull;
+  wt *= 1 + COMBAT.focusDamaged * hurt;
+  wt *= t.exposure;
+  const order = ord?.order ?? "equilibrado";
+  if (t.paint > 0) wt *= 1 + COMBAT.ewar.paint.weight * t.paint * (order === "concentrado" ? 2 : 1);
+  if (order !== "equilibrado" && inOrderGroup(order, t, ord!.heaviest)) wt *= COMBAT.fireOrder.group;
+  if (order === "concentrado") wt *= 1 + COMBAT.fireOrder.focusDamagedExtra * hurt;
   return wt;
 }
 
 interface Aim { units: Unit[]; cum: number[]; total: number }
 
-function aimFor(cache: Map<Weapon, Aim>, candidates: Unit[], w: Weapon, frontAlive: boolean): Aim {
+function aimFor(cache: Map<Weapon, Aim>, candidates: Unit[], w: Weapon, frontAlive: boolean, ord?: AimOrder): Aim {
   let a = cache.get(w);
   if (a) return a;
   const cum: number[] = [];
   let total = 0;
   for (const c of candidates) {
-    total += targetWeight(w, c, frontAlive);
+    total += targetWeight(w, c, frontAlive, ord);
     cum.push(total);
   }
   a = { units: candidates, cum, total };
@@ -489,11 +645,15 @@ export function terrainHitFactor(terrain: Terrain, w: Weapon, fam: WeaponFamily)
 function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, target: Unit, terrain: Terrain): number {
   const tAcc = terrainAccuracy(terrain, w, fam);
   const tMul = terrainHitFactor(terrain, w, fam);
+  const jam = 1 - COMBAT.ewar.ecm.accuracyCut * shooter.jam;
+  const interdict = shooter.cls.ewar?.interdict && target.cls.ewar ? COMBAT.ewar.interdictHit : 1;
   if (target.cls.immobile) {
-    return tMul * fixedHitChance(COMBAT.accuracyPerLevel * (shooter.ep - target.ep) + ammo.accuracy + (shooter.cls.accuracy ?? 0) + tAcc);
+    return jam * tMul * fixedHitChance(COMBAT.accuracyPerLevel * (shooter.ep - target.ep) + ammo.accuracy + (shooter.cls.accuracy ?? 0) + shooter.accBonus + tAcc);
   }
-  const base = tMul * hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0), tAcc);
-  return base * (1 - evasionOf(target.cls) * (1 - trackingOf(w))) * vsFighterFactor(w, fam, ammo, target.cls);
+  const paint = target.paint;
+  const base = tMul * hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0) + shooter.accBonus + COMBAT.ewar.paint.accuracy * paint, tAcc);
+  const p = jam * base * (1 - evasionOf(target.cls) * (1 - trackingOf(w)) * (1 - COMBAT.ewar.paint.evasionCut * paint)) * vsFighterFactor(w, fam, ammo, target.cls) * interdict;
+  return Math.min(COMBAT.maxAccuracy, p);
 }
 
 /** ¿Es un arma cara que no se dispara en vano? (las M y L, torpedos y bombas; las S antiaéreas disparan siempre). */
@@ -815,6 +975,42 @@ export function resolveBattle(input: BattleInput): BattleResult {
       return [...front.defensor, ...extra];
     };
 
+    // 3b. Fase 8: insignia, flanqueo, escoltas y guerra electrónica de la ronda.
+    const flanking: Record<SideKey, boolean[]> = { atacante: [], defensor: [] };
+    for (const s of sides) {
+      const e = enemyOf(s);
+      const enemySpeed = avgSpeed(e.units.filter((u) => fighting(u) && u.cls.combatant && !u.cls.immobile));
+      s.fleets.forEach((f, fi) => {
+        const mine = s.units.filter((u) => u.fleet === fi && active(u));
+        const flagUp = mine.some((u) => u.flag);
+        const flank = f.input.stance === "flanquear" && round >= COMBAT.flank.fromRound && mine.length > 0
+          && avgSpeed(mine.filter((u) => !u.cls.immobile && !u.waiting)) >= enemySpeed;
+        flanking[s.key][fi] = flank;
+        if (flank && f.stats.flankedFrom === undefined) f.stats.flankedFrom = round;
+        for (const u of mine) {
+          u.accBonus = flagUp ? COMBAT.flagship.accuracy : 0;
+          u.exposure = flank ? COMBAT.flank.exposure : 1;
+        }
+      });
+    }
+    for (const s of sides) applyEwar(rng, s, enemyOf(s), targetsFor(s));
+    /** Escoltas: por flota protegida, la probabilidad de desviar un disparo y las flotas que la protegen. */
+    const guards: Record<SideKey, Map<number, { q: number; fleets: number[] }>> = { atacante: new Map(), defensor: new Map() };
+    for (const s of sides) {
+      s.fleets.forEach((f, fi) => {
+        const pi = f.input.protects;
+        if (f.input.stance !== "proteger" || pi === undefined || pi === fi || !s.fleets[pi]) return;
+        const g = guards[s.key].get(pi) ?? { q: 0, fleets: [] };
+        g.fleets.push(fi);
+        guards[s.key].set(pi, g);
+      });
+      for (const [pi, g] of guards[s.key]) {
+        const own = points(s.units.filter((u) => u.fleet === pi && fighting(u)));
+        const esc = points(s.units.filter((u) => g.fleets.includes(u.fleet) && fighting(u)));
+        g.q = own > 0 && esc > 0 ? Math.min(COMBAT.protect.max, COMBAT.protect.perRatio * esc / own) : 0;
+      }
+    }
+
     const startPts = { atacante: fightPoints(att), defensor: fightPoints(def) };
 
     // 4. Disparos. Simultáneos (las bajas se retiran al final de la ronda), salvo
@@ -832,12 +1028,22 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const deep = deepFor(s).filter(alive);
       const targetIsDefender = s === att;
       const enemy = enemyOf(s);
-      const aim = new Map<Weapon, Aim>();
-      const worthAim = new Map<Weapon, { key: string; aim: Aim }>();
+      // Fase 8: cada flota apunta con su orden de fuego (y las que flanquean alcanzan la retaguardia).
+      const aims = new Map<number, Map<Weapon, Aim>>();
+      const worthAims = new Map<number, Map<Weapon, { key: string; aim: Aim }>>();
+      const heaviest = heaviestCol(candidates);
+      const ords = s.fleets.map((f): AimOrder => ({ order: f.input.fireOrder ?? "equilibrado", heaviest }));
+      const flankCands = (() => {
+        if (!flanking[s.key].some(Boolean)) return candidates;
+        const extra = enemy.units.filter((u) => active(u) && !u.cls.combatant && alive(u) && (!layered || enemy !== def || u.layer <= frontLayer) && !candidates.includes(u));
+        return [...candidates, ...extra];
+      })();
+      const escorts = guards[enemy.key];
+      const escortAims = new Map<string, { pool: Unit[]; aims: Map<Weapon, Aim> }>();
       // Armas que solo tiran a ciertos blancos (bombas: defensas, en cualquier capa).
       const onlyCache = new Map<string, Unit[]>();
-      const candidatesFor = (w: Weapon): Unit[] => {
-        if (!w.onlyTags) return candidates;
+      const candidatesFor = (w: Weapon, flank = false): Unit[] => {
+        if (!w.onlyTags) return flank ? flankCands : candidates;
         const key = w.onlyTags.join(",");
         let list = onlyCache.get(key);
         if (!list) {
@@ -848,7 +1054,15 @@ export function resolveBattle(input: BattleInput): BattleResult {
       };
       for (const shooter of shootersOf(s)) {
         if (initiative && s !== order[0] && shooter.hull <= 0) continue; // cayó antes de poder disparar
-        const mult = s.fleets[shooter.fleet]!.multiplier * ROWS[shooter.row].damage * (shooter.sub.armas ? 0.5 : 1);
+        const mult = s.fleets[shooter.fleet]!.multiplier * ROWS[shooter.row].damage * (shooter.sub.armas ? 0.5 : 1) * shooter.mono;
+        const fs = s.fleets[shooter.fleet]!;
+        const flank = flanking[s.key][shooter.fleet] === true;
+        const ord = ords[shooter.fleet]!;
+        let aim = aims.get(shooter.fleet);
+        if (!aim) aims.set(shooter.fleet, (aim = new Map()));
+        let worthAim = worthAims.get(shooter.fleet);
+        if (!worthAim) worthAims.set(shooter.fleet, (worthAim = new Map()));
+        const enemyFront = flank ? false : frontAlive[enemy.key];
         let usedOnce = false;
         for (const w of shooter.cls.weapons) {
           if (step && !step.includes(rangeOf(w))) continue; // aún fuera de alcance
@@ -868,8 +1082,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
             let again = true;
             while (again && chain < COMBAT.maxChain) {
               again = false;
-              const cands = candidatesFor(w);
-              let target = pickTarget(rng, aimFor(aim, cands, w, frontAlive[enemy.key]));
+              const cands = candidatesFor(w, flank);
+              let target = pickTarget(rng, aimFor(aim, cands, w, enemyFront, ord));
               if (!target) {
                 if (w.onlyTags) s.heldFire++;
                 break;
@@ -884,7 +1098,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
                     let ok = cands.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
                     // Sin blanco al que acertar en la flota defensora: cañonea las defensas fijas de detrás.
                     if (ok.length === 0 && !w.onlyTags) ok = deep.filter((c) => hitP(shooter, w, fam, peek, c, terrain) >= COMBAT.holdFireBelow);
-                    worth = { key, aim: aimFor(new Map(), ok, w, frontAlive[enemy.key]) };
+                    worth = { key, aim: aimFor(new Map(), ok, w, enemyFront, ord) };
                     worthAim.set(w, worth);
                   }
                   target = pickTarget(rng, worth.aim);
@@ -894,12 +1108,32 @@ export function resolveBattle(input: BattleInput): BattleResult {
                   }
                 }
               }
+              // Fase 8: las escoltas se interponen y reciben parte del fuego dirigido a la flota que protegen.
+              let screened = false;
+              const guard = !target.cls.immobile ? escorts.get(target.fleet) : undefined;
+              if (guard && guard.q > 0 && rng.chance(guard.q)) {
+                const key = `${guard.fleets.join(",")}|${flank}|${shooter.fleet}`;
+                let cache = escortAims.get(key);
+                if (!cache) escortAims.set(key, (cache = { pool: cands.filter((u) => guard.fleets.includes(u.fleet)), aims: new Map() }));
+                const pick = cache.pool.length > 0 ? pickTarget(rng, aimFor(cache.aims, cache.pool, w, false, ord)) : undefined;
+                if (pick) {
+                  target = pick;
+                  screened = true;
+                }
+              }
               if (usesAmmoFamily(fam)) {
                 s.kineticShots++; // una carga por ráfaga
                 s.ammoShots[fam] = (s.ammoShots[fam] ?? 0) + 1;
               }
               const ammo = ammoForBurst(s, shooter, w, fam, target, terrain);
               const guided = fam === "misil" || fam === "torpedo";
+              if (shooter.jam > 0) {
+                const jam = shooter.jam;
+                shooter.jam = 0;
+                const clean = hitP(shooter, w, fam, ammo, target, terrain);
+                shooter.jam = jam;
+                enemy.ewar.jamMisses += Math.max(0, clean - hitP(shooter, w, fam, ammo, target, terrain)) * burst;
+              }
               for (let b = 0; b < burst; b++) {
                 // Defensa de punto: cañones rotativos y láseres S derriban misiles y torpedos en vuelo.
                 if (guided) {
@@ -920,6 +1154,13 @@ export function resolveBattle(input: BattleInput): BattleResult {
                 s.roundFire.shots++;
                 if (r.hull > 0) hitSubsystem(rng, enemy, target, r.hull);
                 if (r.hit) {
+                  const dmg = r.shield + r.hull;
+                  fs.stats.dealt += dmg;
+                  const tf = enemy.fleets[target.fleet];
+                  if (tf) {
+                    tf.stats.taken += dmg;
+                    if (screened) tf.stats.screened += dmg;
+                  }
                   st.hits++;
                   s.roundFire.hits++;
                   st.shield += r.shield;
@@ -964,7 +1205,14 @@ export function resolveBattle(input: BattleInput): BattleResult {
         if (!active(u)) continue;
         if (u.hull <= 0) u.dead = true;
         else if (u.hull < COMBAT.disabledBelow * u.maxHull) u.disabled = true;
-        if (u.dead || u.disabled) lostNow[s.key][u.cls.id] = (lostNow[s.key][u.cls.id] ?? 0) + 1;
+        if (u.dead || u.disabled) {
+          lostNow[s.key][u.cls.id] = (lostNow[s.key][u.cls.id] ?? 0) + 1;
+          if (u.paint > 0) {
+            u.paintedOnDeath = true;
+            enemyOf(s).ewar.paintedKilled++;
+          }
+          if (u.flag && s.flagLostRound === undefined) s.flagLostRound = round;
+        }
       }
     }
     // 5b. Las naves taller reparan casco de las que siguen en pie.
@@ -980,6 +1228,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
         s.morale -= (myLost / startPts[s.key]) * COMBAT.moraleLossScale * (1 - COMBAT.moraleResistPerPilotLevel * avgEp);
         if (myLost > 2 * lost[e.key]) s.morale -= COMBAT.lopsidedPenalty;
       }
+      // Fase 8: ver caer la nave insignia hunde la moral.
+      if (s.flagLostRound === round) s.morale -= COMBAT.flagship.lossMorale;
     }
     snapshot(round);
     const last = rounds[rounds.length - 1]!;
@@ -1008,6 +1258,11 @@ export function resolveBattle(input: BattleInput): BattleResult {
         def.fleets.forEach((f, fi) => {
           const mobile = def.units.filter((u) => u.fleet === fi && active(u) && !u.cls.immobile && u.layer <= frontLayer);
           if (mobile.length === 0 || f.fled || f.stranded) return;
+          // Fase 8: con la mitad de la flota sujeta por inhibidores no puede saltar.
+          if (webShare(mobile) >= COMBAT.ewar.web.holdShare) {
+            att.ewar.heldRetreat++;
+            return;
+          }
           if (!tryFlee(def, fi)) return;
           f.fled = true;
           anyFled = true;
@@ -1036,6 +1291,16 @@ export function resolveBattle(input: BattleInput): BattleResult {
     };
     if (ab && points(att.units) > 0 && cantFlee(att)) ab = false;
     if (db && points(def.units) > 0 && cantFlee(def)) db = false;
+    // Fase 8: sujeta por inhibidores (al menos la mitad), la flota no puede saltar: sigue peleando.
+    const held = (s: SideState) => webShare(s.units.filter((u) => active(u) && !u.cls.immobile)) >= COMBAT.ewar.web.holdShare;
+    if (ab && points(att.units) > 0 && held(att)) {
+      ab = false;
+      def.ewar.heldRetreat++;
+    }
+    if (db && points(def.units) > 0 && !(input.siege && def.units.some((u) => active(u) && u.cls.combatant && u.cls.immobile)) && held(def)) {
+      db = false;
+      att.ewar.heldRetreat++;
+    }
     if (ab && db) {
       winner = "empate";
       reason = "Ambos lados se retiran a la vez";
@@ -1059,7 +1324,9 @@ export function resolveBattle(input: BattleInput): BattleResult {
       break;
     }
     // Sin hacer daño varias rondas seguidas (sin munición o sin poder perforar), el atacante se retira.
-    if (quiet >= COMBAT.stalemateRounds && points(att.units) > 0 && points(def.units) > 0) {
+    const attHeld = quiet >= COMBAT.stalemateRounds && webShare(att.units.filter((u) => active(u) && !u.cls.immobile)) >= COMBAT.ewar.web.holdShare;
+    if (attHeld) def.ewar.heldRetreat++;
+    if (quiet >= COMBAT.stalemateRounds && !attHeld && points(att.units) > 0 && points(def.units) > 0) {
       winner = "empate";
       reason = outOfAmmo(att)
         ? `${att.input.name} se retira: se quedó sin munición`
@@ -1085,9 +1352,90 @@ export function resolveBattle(input: BattleInput): BattleResult {
     atacante: summarize(att, winner === "defensor"),
     defensor: summarize(def, winner === "atacante"),
     debris: debris([att, def], winner),
+    ...debrisGoodsOf([att, def], winner),
     names: { atacante: input.attacker.name, defensor: input.defender.name },
     terrainId: input.terrainId,
   };
+}
+
+/** Velocidad media de unas naves (0 si no hay). */
+function avgSpeed(units: Unit[]): number {
+  if (units.length === 0) return 0;
+  let s = 0;
+  for (const u of units) s += u.cls.speed;
+  return s / units.length;
+}
+
+/** Parte (en puntos) de estas naves que está sujeta por inhibidores, ponderada por la intensidad. */
+function webShare(units: Unit[]): number {
+  let all = 0;
+  let held = 0;
+  for (const u of units) {
+    const p = ewarSize(u.cls);
+    all += p;
+    held += p * u.web;
+  }
+  return all > 0 ? held / all : 0;
+}
+
+/**
+ * Fase 8: guerra electrónica de un bando sobre el enemigo en esta ronda. Cada
+ * flota centra la suya en el grupo de su orden de fuego; la potencia de cada
+ * tipo da una cobertura y una intensidad (`ewarReach`) y cada nave del grupo
+ * queda cubierta con esa probabilidad. Sin naves de guerra electrónica no se
+ * tira ningún dado (las batallas de antes no cambian).
+ */
+function applyEwar(rng: Rng, s: SideState, e: SideState, targets: Unit[]) {
+  for (const u of e.units) {
+    u.paint = 0;
+    u.jam = 0;
+    u.web = 0;
+  }
+  if (!s.hasEwar) return;
+  const boost = 1 + (s.input.bonus?.ewar ?? 0);
+  const resist = 1 - Math.min(COMBAT.ewar.maxEccm, e.input.bonus?.eccm ?? 0);
+  const heaviest = heaviestCol(targets);
+  const mobile = e.units.filter((u) => active(u) && !u.waiting && !u.cls.immobile);
+  const bigGuns = mobile.filter((u) => u.cls.combatant && suitCol(u.cls) !== "caza" && suitCol(u.cls) !== "S");
+  const pts = (list: Unit[]) => list.reduce((a, u) => a + ewarSize(u.cls), 0);
+  const total = { paint: pts(targets), ecm: pts(bigGuns), web: pts(mobile) };
+  const covered = { paint: new Set<Unit>(), ecm: new Set<Unit>(), web: new Set<Unit>() };
+  s.fleets.forEach((f, fi) => {
+    const power = { paint: 0, ecm: 0, web: 0 };
+    for (const u of s.units) {
+      if (u.fleet !== fi || !u.cls.ewar || !active(u) || u.waiting) continue;
+      power.paint += u.cls.ewar.paint ?? 0;
+      power.ecm += u.cls.ewar.ecm ?? 0;
+      power.web += u.cls.ewar.web ?? 0;
+    }
+    const order = f.input.fireOrder ?? "equilibrado";
+    const focus = (list: Unit[]) => {
+      if (order === "equilibrado") return list;
+      const g = list.filter((u) => inOrderGroup(order, u, heaviest));
+      return g.length > 0 ? g : list;
+    };
+    const cast = (kind: "paint" | "ecm" | "web", pool: Unit[], k: number) => {
+      if (power[kind] <= 0 || pool.length === 0) return;
+      const group = focus(pool);
+      const r = ewarReach(power[kind] * boost, pts(group));
+      const intensity = r.intensity * k;
+      for (const u of group) {
+        if (!rng.chance(r.coverage)) continue;
+        const field = kind === "ecm" ? "jam" : kind;
+        if (intensity > u[field]) u[field] = intensity;
+        covered[kind].add(u);
+      }
+    };
+    cast("paint", targets, 1);
+    cast("ecm", bigGuns, resist);
+    cast("web", mobile, resist);
+  });
+  s.ewar.painted += covered.paint.size;
+  s.ewar.jammed += covered.ecm.size;
+  s.ewar.webbed += covered.web.size;
+  for (const kind of ["paint", "ecm", "web"] as const) {
+    if (total[kind] > 0) s.ewar.coverage[kind] = Math.max(s.ewar.coverage[kind], pts([...covered[kind]]) / total[kind]);
+  }
 }
 
 /** ¿Se le acabó toda la munición (básica y especial) a un bando con munición limitada? */
@@ -1108,6 +1456,10 @@ function avgPilot(s: SideState): number {
 
 /** Persecución de la flota que se retira. */
 function pursue(rng: Rng, loser: SideState, winner: SideState, only?: (u: Unit) => boolean) {
+  pursueInner(rng, loser, winner, only);
+}
+
+function pursueInner(rng: Rng, loser: SideState, winner: SideState, only?: (u: Unit) => boolean) {
   const pursuers = winner.units.filter((u) => active(u) && u.cls.combatant && !u.cls.immobile);
   if (pursuers.length === 0) return;
   const fastest = Math.max(...pursuers.map((u) => u.cls.speed));
@@ -1128,7 +1480,13 @@ function pursue(rng: Rng, loser: SideState, winner: SideState, only?: (u: Unit) 
       0,
       COMBAT.pursuitMax,
     );
-    if (rng.chance(p)) u.lostInRetreat = true;
+    // Fase 8: sujeta por un inhibidor, la persecución la castiga el doble.
+    const web = u.web;
+    const pw = web > 0 ? clamp(p * (1 + (COMBAT.ewar.web.pursuit - 1) * web) + COMBAT.ewar.web.extra * web, 0, COMBAT.pursuitMax) : p;
+    if (rng.chance(pw)) {
+      u.lostInRetreat = true;
+      if (web > 0) winner.ewar.trapped++;
+    }
   }
 }
 
@@ -1191,6 +1549,11 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
     rows: Object.fromEntries([...s.units.filter((u) => !u.cls.immobile && !u.engaged), ...s.units.filter((u) => !u.cls.immobile && u.engaged)].map((u) => [u.cls.id, u.row])),
     stranded: s.fleets.map((f, i) => (f.stranded ? i : -1)).filter((i) => i >= 0),
     perFleet,
+    ...(s.fleets.some((f) => f.input.stance || f.input.fireOrder || f.input.flagship) || s.fleets.length > 1
+      ? { fleetStats: s.fleets.map((f) => ({ dealt: Math.round(f.stats.dealt), taken: Math.round(f.stats.taken), screened: Math.round(f.stats.screened), ...(f.stats.flankedFrom !== undefined ? { flankedFrom: f.stats.flankedFrom } : {}) })) }
+      : {}),
+    ...(s.hasEwar ? { ewar: { ...s.ewar, jamMisses: Math.round(s.ewar.jamMisses), coverage: { paint: round2(s.ewar.coverage.paint), ecm: round2(s.ewar.coverage.ecm), web: round2(s.ewar.coverage.web) } } } : {}),
+    ...(s.flagLostRound !== undefined ? { flagshipLostRound: s.flagLostRound } : {}),
     idle: idleOf(s.units),
   };
 }
@@ -1213,6 +1576,25 @@ function debris(sides: readonly SideState[], winner: BattleResult["winner"]) {
         silicio += u.cls.cost.silicio * COMBAT.debrisFraction;
       }
   return { ferrita: Math.round(ferrita), silicio: Math.round(silicio) };
+}
+
+/**
+ * Fase 8: bienes manufacturados que quedan en los escombros: una parte de las
+ * placas, componentes e imanes de lo que cayó. Las naves de guerra
+ * electrónica dejan además componentes de sus equipos.
+ */
+function debrisGoodsOf(sides: readonly SideState[], winner: BattleResult["winner"]): { debrisGoods?: BattleResult["debrisGoods"] } {
+  const out: Partial<Record<MaterialId, number>> = {};
+  for (const s of sides)
+    for (const u of s.units)
+      if ((u.dead || u.lostInRetreat || (u.disabled && winner !== "empate" && winner !== s.key)) && !u.cls.immobile) {
+        const g = unitGoodsCost(u.cls.variantOf && !SHIP_CLASSES[u.cls.id] ? u.cls.variantOf : u.cls.id, u.cls.cost);
+        for (const [k, n] of Object.entries(g) as [MaterialId, number][]) out[k] = (out[k] ?? 0) + n * COMBAT.debrisGoods;
+        if (u.cls.ewar) out.componentes = (out.componentes ?? 0) + Math.max(2, u.cls.sizePoints * 3);
+      }
+  const clean: Partial<Record<MaterialId, number>> = {};
+  for (const [k, n] of Object.entries(out) as [MaterialId, number][]) if (Math.floor(n) > 0) clean[k] = Math.floor(n);
+  return Object.keys(clean).length > 0 ? { debrisGoods: clean } : {};
 }
 
 const round2 = (x: number) => Math.round(x * 100) / 100;
