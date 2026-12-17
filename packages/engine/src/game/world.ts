@@ -1174,7 +1174,7 @@ function stepTravel(state: GameState, e: WorldEvent, t: number) {
     const w = worldOf(state);
     if (w.worlds.length < DIPLO.maxWorlds) {
       const kinds = ["minera", "agricola", "comercial", "industrial"] as const;
-      const nw = makeNpcWorld(`w${state.nextId++}`, e.colony.name, e.newCiv, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed);
+      const nw = makeNpcWorld(freshWorldId(state), e.colony.name, e.newCiv, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed);
       w.worlds.push(nw);
       onCivArrived(state, e.newCiv, nw, t);
       text = `${e.newCiv} funda su primer mundo: ${nw.name}`;
@@ -1184,7 +1184,7 @@ function stepTravel(state: GameState, e: WorldEvent, t: number) {
     const parent = w.worlds.find((x) => x.id === e.worldId);
     if (parent && w.worlds.length < DIPLO.maxWorlds) {
       const kinds = ["minera", "agricola", "comercial", "industrial"] as const;
-      const nw = makeNpcWorld(`w${state.nextId++}`, e.colony.name, parent.group, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed, parent.id);
+      const nw = makeNpcWorld(freshWorldId(state), e.colony.name, parent.group, kinds[e.id % kinds.length]!, { ...e.coords }, 1, t, state.speed, parent.id);
       w.worlds.push(nw);
       text = `Fundaron ${nw.name} (${parent.group})`;
     }
@@ -1653,6 +1653,17 @@ export function payRansom(state: GameState, officerId: number, nowMs: number): C
 }
 
 // ───────────────────────────── Mundos NPC ─────────────────────────────
+
+/**
+ * Id libre para un mundo NPC nuevo. Los iniciales se llaman w1, w2…, así que
+ * `w${nextId}` podía repetir uno que ya existe.
+ */
+export function freshWorldId(state: GameState): string {
+  const used = new Set((state.world?.worlds ?? []).map((x) => x.id));
+  let id = `w${state.nextId++}`;
+  while (used.has(id)) id = `w${state.nextId++}`;
+  return id;
+}
 
 /** Mundo NPC en un cuerpo (sus lunas también son suyas). */
 export function npcWorldAt(state: GameState, c: { galaxy: number; system: number }, position: number): NpcWorld | undefined {

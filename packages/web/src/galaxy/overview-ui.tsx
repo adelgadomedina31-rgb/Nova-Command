@@ -6,7 +6,7 @@
  */
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Globe, House, List, Satellite, Skull, Sparkles } from "lucide-react";
-import { TERRAINS, generateSystem, homePlanet, SYSTEMS_PER_GALAXY, type Coords, type GameState, type StarSystem } from "@nova/engine";
+import { REL_TEXT, TERRAINS, generateSystem, homePlanet, powerText, SYSTEMS_PER_GALAXY, type Coords, type GameState, type StarSystem } from "@nova/engine";
 import { num } from "../format";
 import { ResIcon } from "../res";
 import { OVERVIEW_TABS, inTab, overviewRows, sortRows, type OverviewRow, type OverviewSort, type OverviewTab } from "./overview";
@@ -137,9 +137,9 @@ function OverviewLine({ r, selected, onPick, onHover, onProbe }: { r: OverviewRo
         </span>
         <span className="ov-tags">
           {r.own && <span className={`ov-tag own-${r.own}`}><House size={11} /> {OWN_TEXT[r.own]}</span>}
-          {r.nest && <span className="ov-tag bad" title="Nido pirata"><Skull size={11} /> Nido</span>}
+          {r.nest && <span className="ov-tag bad" title={r.nestPower ? `Nido pirata · poder ${powerText(r.nestPower.value)} (solo flotas y defensas) · ${REL_TEXT[r.nestPower.rel].toLowerCase()}` : "Nido pirata"}><Skull size={11} /> Nido{r.nestPower && <b className="mono"> {r.nestPower.approx ? "≈" : ""}{powerText(r.nestPower.value)}</b>}</span>}
           {r.signal && <span className="ov-tag warn" title="Señal pirata sin confirmar">? Señal</span>}
-          {r.world && <span className="ov-tag good" title="Mundo NPC"><Globe size={11} /> NPC</span>}
+          {r.world && <span className="ov-tag good" title={r.worldPower ? `Mundo NPC · poder ${powerText(r.worldPower.value)} · ${REL_TEXT[r.worldPower.rel].toLowerCase()}` : "Mundo NPC"}><Globe size={11} /> NPC{r.worldPower && <b className="mono"> {powerText(r.worldPower.value)}</b>}</span>}
           {r.event && <span className="ov-tag gold" title="Suceso activo"><Sparkles size={11} /> Suceso</span>}
           {r.terrainId && r.terrainId !== "abierto" && <span className="ov-tag muted" title="Terreno de combate">{TERRAINS[r.terrainId]?.name ?? r.terrainId}</span>}
         </span>

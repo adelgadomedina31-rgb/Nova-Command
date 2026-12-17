@@ -9,7 +9,9 @@ import {
   diplomacyOf, embassyLevel, giftLock, pactLock, peaceTerms, proposePeace, rejectOffer, removeDeal, sendGift, setDealActive, setDealVolume,
   signPact, sysGap, tradeRate, npcWarsOf,
   type Civ, type GameState, type NpcWorld, type PactKind, type Planet, type ResourceId, type TradeDeal,
+  seenWorld,
 } from "@nova/engine";
+import { PowerTag } from "./galaxy/power-tag";
 import { useGoTo, type Act } from "./common";
 import { clock, num } from "./format";
 import { ResIcon } from "./res";
@@ -269,6 +271,7 @@ function WorldRow({ game, w, planet, onPlan, nav }: { game: GameState; w: NpcWor
       <div className="dp-world-name">
         <b>{w.name}</b> <span className="mono small">{coords(w.coords)}</span>
         <div className="small muted">{NPC_WORLD_KINDS[w.kind].name} · a {sysGap(planet.coords, w.coords)} sist.{sacked ? " · saqueado" : ""}</div>
+        <PowerTag p={seenWorld(game, w)} />
       </div>
       <Pips n={w.level} />
       <div className="dp-world-btns">

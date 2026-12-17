@@ -14,7 +14,10 @@
  * - Reglas de ataque (para el multijugador): solo contra quien tenga al menos
  *   el 50 % de tu poder (hacia arriba, siempre), protección de novato,
  *   venganza de 24 h, inactivos y capital que no se conquista.
- * - Piratas y NPC usan la misma escala.
+ * - Piratas: su poder es SOLO la fuerza de sus flotas y defensas (sus
+ *   edificios no cuentan); se compara con la fuerza de tu flota y defensas.
+ * - Mundos NPC: son planetas, así que su poder es como el tuyo (base por su
+ *   nivel más la fuerza de su guarnición) y se compara con tu poder.
  */
 import { SHIP_CLASSES } from "../data/ships";
 import { COMMAND } from "../data/capital";
@@ -156,9 +159,12 @@ export const powerTier = (x: number) => [...POWER_TIERS].reverse().find((t) => x
 
 // ───────────────────────────── Piratas y NPC ─────────────────────────────
 
-/** Poder de un nido pirata (misma escala que el jugador). */
-export function nestPower(n: Pick<PirateNest, "tier" | "ships" | "defenses">): number {
-  return POWER.start + 40 * n.tier + forcePoints(forceValue(n.ships, n.defenses));
+/**
+ * Poder de un nido pirata: solo sus flotas y defensas (sus edificios no
+ * cuentan). Está en la escala de la Fuerza: se compara con `playerForce`.
+ */
+export function nestPower(n: Pick<PirateNest, "ships" | "defenses">): number {
+  return forcePoints(forceValue(n.ships, n.defenses));
 }
 
 /** Poder de un mundo NPC. */
@@ -260,6 +266,12 @@ export function rewardFactor(state: GameState, rivalPower: number): number {
   return Math.min(NPC_POWER.rewardMax, Math.max(NPC_POWER.rewardMin, rivalPower / me));
 }
 
+/** Nido frente a ti: su poder (flotas y defensas) entre tu fuerza (flota y defensas). */
+export const nestRatio = (state: GameState, n: Pick<PirateNest, "ships" | "defenses">) => nestPower(n) / Math.max(1, playerForce(state));
+
+/** Multiplicador de recompensa de un nido (×0,5 a ×2). */
+export const nestRewardFactor = (state: GameState, n: Pick<PirateNest, "ships" | "defenses">) => rewardForRatio(nestRatio(state, n));
+
 // ───────────────────────────── Gloria ─────────────────────────────
 
 export const GLORY = { start: 1000, k: 32 };
@@ -332,7 +344,8 @@ export function contenderOf(state: GameState): Contender {
  * frente al tuyo. `approx`: tus Sensores solo dan una estimación.
  */
 export interface PowerSeen {
-  kind: "poder" | "fuerza";
+  /** poder: planetas (base + fuerza); pirata: solo flotas y defensas; fuerza: una flota suelta. */
+  kind: "poder" | "fuerza" | "pirata";
   value: number;
   /** Tu poder o tu fuerza, para comparar. */
   mine: number;
@@ -348,10 +361,14 @@ const seen = (kind: PowerSeen["kind"], value: number, mine: number, approx = fal
 export const seenFleet = (state: GameState, ships: Record<string, number>, approx = false): PowerSeen =>
   seen("fuerza", shipsForce(ships), playerForce(state), approx);
 
-/** Un nido: solo si una sonda lo espió (su poder es el de lo que vio). */
-export function seenNest(state: GameState, n: PirateNest): PowerSeen | null {
-  if (!n.intel) return null;
-  return seen("poder", nestPower({ tier: n.tier, ships: n.intel.ships, defenses: n.intel.defenses }), playerPower(state));
+/**
+ * Un nido: su poder (flotas y defensas) frente a tu fuerza. Si una sonda lo
+ * espió, el de lo que vio; si no, una estimación (≈) por los rumores.
+ */
+export function seenNest(state: GameState, n: PirateNest): PowerSeen {
+  const mine = playerForce(state);
+  if (n.intel) return seen("pirata", nestPower(n.intel), mine);
+  return seen("pirata", nestPower(n), mine, true);
 }
 
 /** Un mundo NPC (su guarnición está a la vista). */

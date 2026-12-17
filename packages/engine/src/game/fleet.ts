@@ -54,7 +54,7 @@ import {
   type PirateNest, type Planet, type ProductionItem, type Raid, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
-import { NPC_POWER, capFleet, nestPower, playerPower, rewardFactor } from "./power";
+import { NPC_POWER, capFleet, nestRatio, nestRewardFactor, playerPower } from "./power";
 import { biomeSpeed, capitalYardCheck, capitalYardLevels, needsCapitalYard, unitCostFactor, unitEraRequirements } from "./capital";
 
 const HOUR = 3_600_000;
@@ -2016,7 +2016,8 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   const notes: string[] = [];
   const cap = team.reduce((a, x) => a + cargoCapacity(x.ships, x.damaged), 0);
   // Fase 5b: vencer a un nido más fuerte que tú paga más (y a uno mucho más débil, menos).
-  const reward = rewardFactor(state, nestPower({ tier: nest.tier, ships: { ...nest.ships }, defenses: { ...nest.defenses } }));
+  // Su poder es solo flotas y defensas, frente a tu fuerza.
+  const reward = nestRewardFactor(state, { ships: { ...nest.ships }, defenses: { ...nest.defenses } });
   if (won) {
     nest.ships = {};
     nest.intel = null;
@@ -2791,10 +2792,10 @@ function grow(state: GameState, nest: PirateNest) {
   const base = nestBase(nest.tier, nest.type);
   // Fase 5b: los nidos crecen contigo. Si ya te superan de largo se quedan quietos
   // (salvo la élite, los de nivel máximo); si se quedan atrás, siguen creciendo.
-  const me = playerPower(state);
-  const np = nestPower(nest);
-  if (nest.tier < PIRATE_TIERS.length && np > NPC_POWER.stopAbove * me) return;
-  const cap = np < NPC_POWER.catchUp * me ? PIRATES.maxGrowth * 4 : PIRATES.maxGrowth;
+  // Su poder (flotas y defensas) se mide contra tu fuerza (flota y defensas).
+  const ratio = nestRatio(state, nest);
+  if (nest.tier < PIRATE_TIERS.length && ratio > NPC_POWER.stopAbove) return;
+  const cap = ratio < NPC_POWER.catchUp ? PIRATES.maxGrowth * 4 : PIRATES.maxGrowth;
   nest.growth = Math.max(nest.growth, Math.min(cap, nest.growth * PIRATES.growthFactor));
   for (const [id, n] of Object.entries(base.ships)) nest.ships[id] = Math.max(nest.ships[id] ?? 0, Math.ceil(n * nest.growth));
   for (const [id, n] of Object.entries(base.defenses)) nest.defenses[id] = Math.max(nest.defenses[id] ?? 0, n);

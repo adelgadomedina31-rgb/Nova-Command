@@ -10,8 +10,9 @@ import {
   isWarship, legOf, nestSignal, nestVisible, officerExp, officerTitle, payRansom, scanAdvice, securityAt, sensorRange, sysGap, unitCost,
   type BattleReport, type Coords, type GameState, type MissionKind, type MissionTarget, type NestTypeId, type NpcWorld, type PirateNest,
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
-  RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus,
+  RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus, eventShipsKnown, seenFleet, seenNest, seenRaid, seenWorld,
 } from "@nova/engine";
+import { PowerTag } from "./galaxy/power-tag";
 import { NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amts, GoodsLine, ItemIcon, UnitIcon } from "./res";
@@ -227,6 +228,7 @@ export function PiratesView({ game, planet, act, nav }: { game: GameState; plane
                   <div><b>{raidWho(r)}</b> → {p?.name}{r.grandId != null && <span className="chip uv-chip bad">Gran incursión</span>}</div>
                   <div className="uv-bar bad"><span style={{ width: `${pos * 100}%` }} /></div>
                   <div className="small muted">{(() => { const k = raidIntel(r); return k.ships ? `${num(Object.values(k.ships).reduce((a, x) => a + x, 0))} naves` : k.size ? `Flota ${RAID_SIZE_NAMES[k.size]}` : "Composición desconocida"; })()} · llega el {clock(r.arriveAt)}</div>
+                  <PowerTag p={seenRaid(game, r)} unknown="con Sensores 2 verías una estimación" />
                 </div>
                 <div className="uv-raid-side">
                   <Countdown to={r.arriveAt} now={game.now} />
@@ -257,6 +259,7 @@ export function PiratesView({ game, planet, act, nav }: { game: GameState; plane
                 <div className="uv-poster-name">{n.boss ?? n.name}</div>
                 <div className="small muted">{n.name} · {coords(n.coords)}</div>
                 <div className="uv-poster-bounty">{num(n.wanted ?? 0)} <span>créditos extra</span></div>
+                <PowerTag p={seenNest(game, n)} />
                 <div className="small muted">Se cobra con la destrucción total.</div>
                 <button className="btn small" onClick={() => setOpenId(n.id)}>Ver nido</button>
               </div>
@@ -293,7 +296,7 @@ export function PiratesView({ game, planet, act, nav }: { game: GameState; plane
         ) : (
           <div className="uv-table">
             <div className="uv-thead">
-              <span>Nido</span><span>Nivel</span><span>Ubicación y viaje</span><span>Inteligencia</span><span>Fuerza</span><span>Recompensa</span><span />
+              <span>Nido</span><span>Nivel</span><span>Ubicación y viaje</span><span>Inteligencia</span><span>Poder</span><span>Recompensa</span><span />
             </div>
             {rows.map((n) => <NestRow key={n.id} game={game} planet={planet} n={n} onOpen={() => setOpenId(n.id)} onPlan={(kind) => setPlan({ kind, target: { type: "nido", nestId: n.id } })} />)}
           </div>
@@ -385,7 +388,7 @@ function NestRow({ game, planet, n, onOpen, onPlan }: { game: GameState; planet:
           : age == null ? <span className="small muted">Sin espiar</span>
           : <span className={`small ${age >= STALE_MS ? "warn" : ""}`}>Hace {duration(age)}{loot != null && <><br /><span className="muted">botín {compact(loot)}</span></>}</span>}
       </span>
-      <span className="uv-cell" data-k="Fuerza">{!dead && <span className={`uv-light ${st.cls}`}><i />{st.label}</span>}</span>
+      <span className="uv-cell" data-k="Poder">{!dead && <><PowerTag p={seenNest(game, n)} /><span className={`uv-light ${st.cls}`} title={`Flota de ${planet.name} frente a lo que viste`}><i />{st.label}</span></>}</span>
       <span className="uv-cell" data-k="Recompensa"><span className="uv-gold">{compact(bountyOf(n))}</span></span>
       <span className="uv-cell uv-acts">
         {!dead && <button className="btn small" onClick={() => onPlan("espionaje")}>Espiar</button>}
@@ -425,6 +428,8 @@ function NestModal({ game, planet, n, nav, onClose, onPlan }: { game: GameState;
         <Tile k="Crecimiento" v={`×${n.growth.toFixed(2)}`} s="de su flota base" />
         <Tile k="Tu fuerza" v={st.label} s={`flota de ${planet.name}`} tone={st.cls === "none" ? undefined : st.cls} />
       </div>
+      {!dead && <PowerTag p={seenNest(game, n)} />}
+      {!dead && <div className="small muted">El poder de los piratas cuenta solo sus flotas y defensas (no sus edificios) y se compara con la fuerza de toda tu flota y defensas.{n.intel ? "" : " Sin espiar es una estimación."}</div>}
       {dead ? (
         <div className="small">Destruido. {n.gone ? "No volverá: otra banda se instalará en otro sistema." : `Reaparece más fuerte el ${clock(n.respawnAt ?? game.now)}.`}</div>
       ) : n.intel ? (
@@ -588,17 +593,18 @@ function EventCard({ game, planet, e, act, nav, onPlan }: { game: GameState; pla
 
       {e.kind === "batalla" && e.sides && (
         <div className="uv-sides">
-          <div className="uv-side bad"><b>{e.sides[0].name}</b><ShipChips ships={e.sides[0].ships} max={4} /></div>
+          <div className="uv-side bad"><b>{e.sides[0].name}</b><ShipChips ships={e.sides[0].ships} max={4} /><PowerTag p={seenFleet(game, e.sides[0].ships)} /></div>
           <span className="uv-vs">VS</span>
-          <div className="uv-side good"><b>{e.sides[1].name}</b><ShipChips ships={e.sides[1].ships} max={4} />{e.sides[1].defenses && Object.keys(e.sides[1].defenses).length > 0 && <span className="small muted">+ defensas</span>}</div>
+          <div className="uv-side good"><b>{e.sides[1].name}</b><ShipChips ships={e.sides[1].ships} max={4} />{e.sides[1].defenses && Object.keys(e.sides[1].defenses).length > 0 && <span className="small muted">+ defensas</span>}<PowerTag p={seenFleet(game, { ...e.sides[1].ships, ...(e.sides[1].defenses ?? {}) })} /></div>
         </div>
       )}
       {e.ships && ["mercante", "colonos", "mineros", "bloqueo", "jefe_elite", "botin_pirata", "patrulla"].includes(e.kind) && (
-        <div className="uv-ev-ships"><span className="small muted">{def.side === "enemiga" ? "Flota enemiga" : "Naves"}</span><ShipChips ships={e.ships} max={5} /></div>
+        <div className="uv-ev-ships"><span className="small muted">{def.side === "enemiga" ? "Flota enemiga" : "Naves"}</span><ShipChips ships={e.ships} max={5} />{def.side !== "amiga" && <PowerTag p={seenFleet(game, eventShipsKnown(e, game) ?? e.ships, !eventShipsKnown(e, game))} />}</div>
       )}
       {e.kind === "gran_incursion" && (
         <div className="uv-ev-ships"><span className="small muted">Nidos</span>
           <span className="uv-sub">{(e.nestIds ?? []).map((id) => { const n = game.nests.find((x) => x.id === id); return n ? <span key={id} className="chip uv-chip bad">{n.name}</span> : null; })}</span>
+          {(e.nestIds ?? []).map((id) => { const n = game.nests.find((x) => x.id === id); return n && !n.gone ? <span key={id} className="small">{n.name}: <PowerTag p={seenNest(game, n)} /></span> : null; })}
         </div>
       )}
       {e.kind === "pecio" && (
@@ -735,6 +741,7 @@ export function WorldsView({ game, planet, act, nav }: { game: GameState; planet
                     </div>
                     <Pips n={w.level} />
                   </div>
+                  <PowerTag p={seenWorld(game, w)} />
                   <div className="small muted">{NPC_WORLD_KINDS[w.kind].text}</div>
                   <div className="small"><span className="mono">{coords(w.coords)}</span> · <span className={`chip sec-${sec}`}>{SECURITY_TEXT[sec]}</span> · a {sysGap(planet.coords, w.coords)} sist.</div>
                   <div className="small">Guarnición: {num(Object.values(w.ships).reduce((a, n) => a + n, 0))} naves · {num(Object.values(w.defenses).reduce((a, n) => a + n, 0))} defensas</div>
