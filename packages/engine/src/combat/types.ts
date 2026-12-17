@@ -22,6 +22,35 @@ export interface ShipGroupInput {
   hullFraction?: number;
 }
 
+/**
+ * Fase 8: orden de fuego de una flota. Cambia a quién se dispara (no el daño):
+ * equilibrado (cada arma busca su tamaño), fuego concentrado (lo más duro y lo
+ * dañado, hasta hundirlo), cazar escoltas (fragatas, destructores y guerra
+ * electrónica) o atacar la logística (apoyo, reparación e insignia). La guerra
+ * electrónica de la flota se centra en ese mismo grupo.
+ */
+export type FireOrder = "equilibrado" | "concentrado" | "cazar_escoltas" | "atacar_logistica";
+export const FIRE_ORDERS: FireOrder[] = ["equilibrado", "concentrado", "cazar_escoltas", "atacar_logistica"];
+
+/** Fase 8: papel de una flota respecto a las demás de su bando. */
+export type FleetStance = "asaltar" | "proteger" | "flanquear";
+export const FLEET_STANCES: FleetStance[] = ["asaltar", "proteger", "flanquear"];
+
+/** Nombre y explicación de cada orden de fuego (interfaz e informes). */
+export const FIRE_ORDER_TEXT: Record<FireOrder, { name: string; text: string }> = {
+  equilibrado: { name: "Equilibrado", text: "Cada arma busca el blanco que mejor le va por tamaño. Sin huecos, pero sin foco." },
+  concentrado: { name: "Fuego concentrado", text: "Toda la flota (y su guerra electrónica) se vuelca en las naves más duras y las dañadas hasta hundirlas. Las demás amenazas quedan sin vigilar." },
+  cazar_escoltas: { name: "Cazar escoltas", text: "Prioriza fragatas, destructores y naves de guerra electrónica: abre paso a tus cazas contra las capitales." },
+  atacar_logistica: { name: "Atacar logística", text: "Prioriza cisternas, munición, naves de reparación y la insignia enemiga. Combínalo con Flanquear para alcanzarlas detrás." },
+};
+
+/** Nombre y explicación de cada papel entre flotas. */
+export const FLEET_STANCE_TEXT: Record<FleetStance, { name: string; text: string }> = {
+  asaltar: { name: "Asaltar", text: "Combate normal." },
+  proteger: { name: "Proteger a…", text: "Se interpone: recibe parte del fuego dirigido a la flota que protege (hasta un 40 %) y la cubre con su antiaérea." },
+  flanquear: { name: "Flanquear", text: "Desde la ronda 2 alcanza la retaguardia enemiga si es más rápida que el enemigo, pero recibe un 30 % más de fuego." },
+};
+
 export interface FleetInput {
   name: string;
   commander: SkillLevel;
@@ -53,6 +82,14 @@ export interface FleetInput {
   fuel?: number;
   /** Fila de cada clase (formación). Sin dato: las de combate en línea y las de apoyo en retaguardia. */
   rows?: Record<string, "vanguardia" | "linea" | "retaguardia">;
+  /** Fase 8: orden de fuego (por defecto, equilibrado). */
+  fireOrder?: FireOrder;
+  /** Fase 8: papel entre flotas (por defecto, asaltar). */
+  stance?: FleetStance;
+  /** Con «proteger»: índice (en este bando) de la flota a la que protege. */
+  protects?: number;
+  /** Fase 8: clase de la nave insignia (una de las suyas). */
+  flagship?: string;
 }
 
 export interface SideInput {
@@ -78,6 +115,10 @@ export interface SideInput {
     shieldByType?: Partial<Record<ShieldType, number>>;
     /** Escudo extra de las defensas fijas (Escudos planetarios). */
     defenseShield?: number;
+    /** Fase 8: potencia extra de su guerra electrónica (0.05 = +5 %). */
+    ewar?: number;
+    /** Fase 8: resistencia a la interferencia enemiga (Sensores; 0.2 = −20 %). */
+    eccm?: number;
   };
 }
 
@@ -184,6 +225,39 @@ export interface SideResult {
   /** Unidades que no llegaron a entrar en combate (la reserva que esperó atracada), por clase. */
   idle?: Record<string, number>;
   perFleet?: { byClass: Record<string, ClassLosses>; damaged: { classId: string; hullFraction: number }[] }[];
+  /** Fase 8: lo que hizo cada flota (en el orden de la entrada): daño hecho, recibido y el que absorbió por otras. */
+  fleetStats?: FleetStats[];
+  /** Fase 8: efectos de su guerra electrónica sobre el enemigo. */
+  ewar?: EwarStats;
+  /** Fase 8: su nave insignia cayó en esta ronda. */
+  flagshipLostRound?: number;
+}
+
+/** Fase 8: aporte de una flota a la batalla. */
+export interface FleetStats {
+  dealt: number;
+  taken: number;
+  /** Daño que recibió en lugar de la flota que protegía. */
+  screened: number;
+  /** Ronda desde la que flanqueó (si llegó a flanquear). */
+  flankedFrom?: number;
+}
+
+/** Fase 8: efectos de la guerra electrónica de un bando sobre el enemigo. */
+export interface EwarStats {
+  /** Naves enemigas pintadas (suma por ronda) y cuántas de ellas cayeron estando pintadas. */
+  painted: number;
+  paintedKilled: number;
+  /** Naves enemigas interferidas por ECM (suma por ronda) y disparos que fallaron por ello (estimado). */
+  jammed: number;
+  jamMisses: number;
+  /** Naves enemigas sujetas por inhibidores (suma por ronda) y las que no pudieron saltar y cayeron en la persecución. */
+  webbed: number;
+  trapped: number;
+  /** Se impidió que el enemigo se retirara por no hacer daño (rondas). */
+  heldRetreat: number;
+  /** Mayor parte del enemigo cubierta en una ronda (0–1) por cada efecto. */
+  coverage: { paint: number; ecm: number; web: number };
 }
 
 export interface BattleResult {
@@ -200,4 +274,6 @@ export interface BattleResult {
   names?: { atacante: string; defensor: string };
   /** Fase 2: terreno donde se combatió (las batallas de antes no lo guardan). */
   terrainId?: string;
+  /** Fase 8: materiales manufacturados recuperables en los escombros (placas, componentes, imanes). */
+  debrisGoods?: Partial<Record<"placas_titanio" | "componentes" | "imanes", number>>;
 }

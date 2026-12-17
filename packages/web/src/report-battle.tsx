@@ -4,12 +4,12 @@
  * los números. Los cálculos están en report-summary.ts.
  */
 import { Fragment, useState, type ReactNode } from "react";
-import { FAMILIES, type BattleReport, type SideResult, type WeaponFamily } from "@nova/engine";
+import { FAMILIES, ITEM_NAMES, type BattleReport, type SideResult, type WeaponFamily } from "@nova/engine";
 import { compact, num } from "./format";
 import { unitName } from "./army";
 import {
   CAT_NAMES, battleSummary, catCount, roundLosses,
-  type BattleSummary, type CatTally, type ClassTally, type SideTally, type Tally, type VersusRow,
+  type BattleSummary, type CatTally, type ClassTally, type FleetTally, type SideTally, type Tally, type VersusRow,
 } from "./report-summary";
 
 /** Texto con **negritas**. */
@@ -112,10 +112,15 @@ function CatRow({ c, total, side }: { c: CatTally; total: number; side: "me" | "
   );
 }
 
-function FleetRow({ f, side }: { f: Tally & { name: string }; side: "me" | "them" }) {
+function FleetRow({ f, side }: { f: FleetTally; side: "me" | "them" }) {
+  const role = [
+    f.dealt ? `hizo ${compact(f.dealt)} de daño` : "",
+    f.screened ? `cubrió ${compact(f.screened)}` : "",
+    f.flankedFrom != null ? `flanqueó desde la ronda ${f.flankedFrom}` : "",
+  ].filter(Boolean).join(" · ");
   return (
-    <div className="rb-row cat static">
-      <span className="rb-name">{f.name}</span>
+    <div className="rb-row cat static" title={role || undefined}>
+      <span className="rb-name">{f.name}{role && <span className="small muted"> · {role}</span>}</span>
       <span className="mono rb-count">{num(f.alive)}<span className="muted"> / {num(f.total)}</span></span>
       <StateBar t={f} side={side} />
       <span className="mono rb-loss">{f.value > 0 ? <span className={f.valueLost / f.value >= 0.5 ? "bad" : "muted"}>pierde {pct(f.valueLost / f.value)} del valor</span> : ""}</span>
@@ -197,6 +202,9 @@ export function BattleSummaryView({ report: r, kind, when, debris, chips = [] }:
   const won = s.outcome === "victoria";
   const lost = s.outcome === "derrota";
   const totalDebris = debris ? debris.debris.ferrita + debris.debris.silicio : 0;
+  // Fase 8: los cascos hundidos dejan también bienes industriales que recogen los recicladores.
+  const goodsLine = Object.entries(r.battle?.debrisGoods ?? {}).filter(([, q]) => (q ?? 0) >= 1)
+    .map(([id, q]) => `${compact(q!)} ${ITEM_NAMES[id as keyof typeof ITEM_NAMES].toLowerCase()}`).join(" · ");
   const shipCards: [string, ReactNode, string, string][] = [
     [s.npc ? `Bajas de ${s.meName}` : "Unidades perdidas", <>{num(s.me.lost + s.me.out)} <small>de {num(s.me.total)}</small></>, s.me.out > 0 ? `${num(s.me.out)} fuera de combate, vuelven dañadas` : "contando naves y defensas", "bad"],
     [s.npc ? `Bajas de ${s.themName}` : "Enemigos abatidos", <>{num(s.them.lost + s.them.out)} <small>de {num(s.them.total)}</small></>, `les queda el ${pct(s.them.value > 0 ? 1 - s.them.valueLost / s.them.value : 0)} del valor`, "good"],
@@ -252,6 +260,7 @@ export function BattleSummaryView({ report: r, kind, when, debris, chips = [] }:
           <span className="small muted">Escombros</span>
           <b className="mono gold">{totalDebris > 0 ? compact(totalDebris) : "—"}</b>
           <span className="small">{debris && totalDebris > 0 ? `${compact(debris.debris.ferrita)} ferrita · ${compact(debris.debris.silicio)} silicio` : "no quedaron restos"}</span>
+          {goodsLine && <span className="small">+ {goodsLine}</span>}
           {debris && totalDebris > 0 && (debris.onRecycle && debris.left
             ? <button className="btn small pri" onClick={debris.onRecycle}>Reciclar</button>
             : <span className="small muted">{debris.where ?? "Ya se recogieron"}</span>)}

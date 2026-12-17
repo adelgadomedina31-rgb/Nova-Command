@@ -6,6 +6,7 @@ import {
   repairBuilding, scanAdvice, setGuard, wreckQuote,
   type BuildingId, type Doctrine, type DockedOrder, type FleetGroup, type GameState, type Planet, type ScanAdvice,
   RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, sensorHint, type Raid,
+  FIRE_ORDERS, FIRE_ORDER_TEXT, type FireOrder,
   POSTURES, TERRAINS, TERRAIN_EFFECTS, AMBUSH_SENSORS, postureAvailable, raidTerrain, siegeTerrainFor, type OrbitalPosture,
 } from "@nova/engine";
 import { CostLine, type Act } from "./common";
@@ -232,6 +233,12 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
                 <span>Doctrina</span>
                 <select className="sel" value={g.doctrine} onChange={(e) => set({ doctrine: e.target.value as Doctrine })}>
                   {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((d) => <option key={d} value={d}>{DOCTRINE_TEXT[d].name}</option>)}
+                </select>
+              </label>
+              <label className="field" title={FIRE_ORDER_TEXT[g.fireOrder ?? "equilibrado"].text}>
+                <span>Orden de fuego</span>
+                <select className="sel" value={g.fireOrder ?? "equilibrado"} onChange={(e) => set({ fireOrder: e.target.value as FireOrder })}>
+                  {FIRE_ORDERS.map((x) => <option key={x} value={x}>{FIRE_ORDER_TEXT[x].name}</option>)}
                 </select>
               </label>
             </div>

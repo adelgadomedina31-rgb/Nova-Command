@@ -2,7 +2,8 @@ import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type Buil
 import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
 import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
-import type { BattleResult } from "../combat/types";
+import type { BattleResult, FireOrder, FleetStance } from "../combat/types";
+import type { MaterialId } from "../data/materials";
 import type { Doctrine, OrbitalPosture } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
 import type { Goods, ItemId, RecipeId, VaultCat } from "../data/goods";
@@ -18,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 27;
+export const SCHEMA_VERSION = 28;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -130,6 +131,8 @@ export interface PlanetGuard {
   /** Hélix en los tanques (% de lo que cabe): se carga del planeta al sonar la alarma; lo que sobra vuelve. */
   fuelPct: number;
   doctrine: Doctrine;
+  /** Fase 8: orden de fuego de la flota defensora. */
+  fireOrder?: FireOrder;
   /** Orden para el resto de naves atracadas (también las civiles). */
   others: DockedOrder;
   /** Formación de la flota defensora. */
@@ -181,6 +184,8 @@ export interface Planet {
   production: Record<FacilityId, ProductionItem[]>;
   /** Escombros en órbita. */
   debris: { ferrita: number; silicio: number };
+  /** Fase 8: bienes manufacturados en los escombros (placas, componentes, imanes). */
+  debrisGoods?: Partial<Record<MaterialId, number>>;
   /**
    * Experiencia de las tripulaciones por clase de nave (fase 4), en XP total
    * desde Recluta. Las naves nuevas la diluyen; si se pierden todas, vuelve a 0.
@@ -303,6 +308,8 @@ export interface PirateNest {
   defenses: Record<string, number>;
   loot: Resources;
   debris: { ferrita: number; silicio: number };
+  /** Fase 8: bienes manufacturados en los escombros. */
+  debrisGoods?: Partial<Record<MaterialId, number>>;
   /** Multiplicador de crecimiento acumulado. */
   growth: number;
   lastGrowthAt: number;
@@ -437,6 +444,10 @@ export interface Mission {
   flagship?: string;
   /** Ataque conjunto: las misiones con el mismo id que llegan a la vez combaten juntas. */
   jointId?: number;
+  /** Fase 8: orden de fuego, papel entre flotas y (con «proteger») la misión a la que protege. */
+  fireOrder?: FireOrder;
+  fleetStance?: FleetStance;
+  escortOf?: number;
   /** Sin cuartel: si tras las rondas hay empate, se reagrupa y vuelve a atacar hasta un resultado definitivo. */
   noQuarter?: boolean;
 }
@@ -456,6 +467,9 @@ export interface FleetGroup {
   formation?: string;
   doctrine?: Doctrine;
   officerId?: number | null;
+  /** Fase 8: orden de fuego y papel entre flotas por defecto. */
+  fireOrder?: FireOrder;
+  fleetStance?: FleetStance;
 }
 
 export interface Raid {

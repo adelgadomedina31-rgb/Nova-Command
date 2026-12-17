@@ -7,7 +7,7 @@ import { useState } from "react";
 import {
   FAMILIES, FLAGSHIP_BONUS, SHIP_CLASSES, SLOT_PROFILES, SLOT_ROLES, SLOT_ROLE_NAMES, VERDICT_TEXT, deleteFleetGroup, fleetBrief, fleetGroupsOf, fleetLimits,
   fleetPositions, flagshipBonus, groupMission, groupReady, hullClassOf, missionProfile, missionSlots, saveFleetGroups, slotRole, unassignedShips, fleetAllocation,
-  MISSION_NAMES, targetName,
+  MISSION_NAMES, targetName, FIRE_ORDERS, FIRE_ORDER_TEXT, FLEET_STANCES, FLEET_STANCE_TEXT, type FireOrder, type FleetStance,
   type Doctrine, type FleetGroup, type GameState, type MissionKind, type Planet, type ScanAdvice, type SlotRole, type WeaponFamily,
 } from "@nova/engine";
 import { NumInput, type Act } from "./common";
@@ -276,6 +276,8 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
   const [flagship, setFlagship] = useState<string>(group?.flagship ?? "");
   const [doctrine, setDoctrine] = useState<Doctrine>(group?.doctrine ?? "asalto");
   const [formation, setFormation] = useState(group?.formation ?? "linea_cerrada");
+  const [fireOrder, setFireOrder] = useState<FireOrder>(group?.fireOrder ?? "equilibrado");
+  const [stance, setStance] = useState<FleetStance>(group?.fleetStance ?? "asaltar");
   const [err, setErr] = useState("");
   // Naves sin flota = atracadas − las de las demás flotas (con los cambios hechos aquí) − las de esta.
   const base = unassignedShips(game, planet.id, [...(group ? [group.id] : []), ...editable.map((g) => g.id)]);
@@ -310,7 +312,7 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
   const save = () => {
     if (total(chosen) === 0 && !group) return setErr("Elige al menos una nave para la nueva flota.");
     const list = [
-      { id: group?.id, planetId: planet.id, name, flagship: flag || undefined, ships: chosen, doctrine, formation, officerId: group?.officerId },
+      { id: group?.id, planetId: planet.id, name, flagship: flag || undefined, ships: chosen, doctrine, formation, fireOrder, fleetStance: stance, officerId: group?.officerId },
       ...changed.map((g) => {
         const ships = Object.fromEntries(Object.entries(drafts[g.id]!).filter(([, n]) => n > 0));
         return { ...g, ships, flagship: g.flagship && ships[g.flagship] ? g.flagship : undefined };
@@ -410,6 +412,20 @@ export function FleetGroupEditor({ game, planet, act, group, onClose }: { game: 
                 {(Object.keys(DOCTRINE_TEXT) as Doctrine[]).map((dd) => <option key={dd} value={dd}>{DOCTRINE_TEXT[dd].name}</option>)}
               </select>
             </label>
+            <label className="field">
+              <span>Orden de fuego</span>
+              <select className="sel" value={fireOrder} onChange={(e) => setFireOrder(e.target.value as FireOrder)}>
+                {FIRE_ORDERS.map((x) => <option key={x} value={x}>{FIRE_ORDER_TEXT[x].name}</option>)}
+              </select>
+            </label>
+            <div className="small muted">{FIRE_ORDER_TEXT[fireOrder].text}</div>
+            <label className="field">
+              <span>Papel al ir con otras flotas</span>
+              <select className="sel" value={stance} onChange={(e) => setStance(e.target.value as FleetStance)}>
+                {FLEET_STANCES.map((x) => <option key={x} value={x}>{FLEET_STANCE_TEXT[x].name}</option>)}
+              </select>
+            </label>
+            <div className="small muted">{FLEET_STANCE_TEXT[stance].text}</div>
             <div className="field"><span>Formación por defecto</span>
               <FormationPicker game={game} value={formation} onChange={setFormation} act={act} slots={slotsOf(Object.keys(chosen))} />
             </div>

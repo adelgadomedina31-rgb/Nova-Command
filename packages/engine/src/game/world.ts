@@ -26,7 +26,7 @@ import { isExplored, systemAt } from "./colonies";
 import { advance } from "./economy";
 import {
   SIEGE_LAYERS, SPACE_APPROACH, addReport, awardXp, battleSeed, burnAmmo, burnFuel, cargoCapacity, count, defenseFleets, distance, fleetSpeed,
-  goHome, groups, isWarship, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
+  addDebrisGoods, goHome, groups, isWarship, legOf, mergeGoods, miningRaiders, missionFleet, playerBonus, raiderCargo, salvageFrom, salvageInto, securityAt, stowGoods, travelTimeMs,
 } from "./fleet";
 import { stations, stationById } from "./market";
 import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
@@ -616,21 +616,25 @@ export function fitToPlayer(state: GameState, e: WorldEvent) {
   const rng = createRng(mixSeed(state.seed, 0xf17, e.id));
   const target = (lo: number, hi: number) => mine * (lo + (hi - lo) * rng.next());
   let hostile: Record<string, number> | undefined;
+  let before: Record<string, number> | undefined;
   const elite = e.kind === "jefe_elite";
   if (e.ships && WORLD_EVENTS[e.kind].side === "enemiga") {
+    before = e.ships;
     e.ships = fitFleet(e.ships, elite ? target(NPC_POWER.eliteMin, NPC_POWER.eliteMax) : target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
     hostile = e.ships;
   }
   if (e.threat?.pirate && !e.threat.nestId) {
+    before ??= e.threat.ships;
     e.threat = { ...e.threat, ships: fitFleet(e.threat.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax)) };
     hostile ??= e.threat.ships;
   }
   if (e.sides) {
     const i = e.sides.findIndex((x) => x.pirate && !x.nestId);
     if (i >= 0) {
-      const before = forceValue(e.sides[i]!.ships);
+      const v0 = forceValue(e.sides[i]!.ships);
+      before ??= e.sides[i]!.ships;
       const after = fitFleet(e.sides[i]!.ships, target(NPC_POWER.fleetMin, NPC_POWER.fleetMax));
-      const k = before > 0 ? forceValue(after) / before : 1;
+      const k = v0 > 0 ? forceValue(after) / v0 : 1;
       e.sides = e.sides.map((x, j) => (j === i ? { ...x, ships: after } : !x.pirate && !x.worldId && !x.nestId ? { ...x, ships: scaleShips(x.ships, k) } : x)) as [NpcSide, NpcSide];
       hostile ??= after;
     }
@@ -638,7 +642,36 @@ export function fitToPlayer(state: GameState, e: WorldEvent) {
   if (!hostile) return;
   const f = rewardForRatio(fleetRatio(state, hostile));
   if (e.reward) e.reward = Math.round(e.reward * f);
-  if (e.loot) e.loot = { ferrita: Math.round(e.loot.ferrita * f), silicio: Math.round(e.loot.silicio * f), helio3: Math.round(e.loot.helio3 * f) };
+  if (e.loot) e.loot = scaleLoot(e.kind, e.loot, before, hostile, f, rng.next());
+}
+
+/**
+ * Botín de los sucesos según la flota que lo lleva o lo defiende. Antes era
+ * un número fijo por nivel del nido, así que una flota agrandada hasta tu
+ * fuerza (1.100 cazas, 300 fragatas…) seguía llevando 20 mil recursos.
+ *
+ * - Lo que lleva la propia flota enemiga (convoy de botín, jefe de élite):
+ *   sus bodegas van llenas en parte (`LOOT_FILL`), como en un saqueo real.
+ * - El resto (lo que guardan mineros, convoyes, escoltas): crece con lo que
+ *   creció la flota rival, con rendimientos decrecientes (raíz cuadrada).
+ * Nunca baja del botín de serie por la recompensa (×0,5–2).
+ */
+export const LOOT_FILL: Partial<Record<WorldEventKind, [number, number]>> = {
+  botin_pirata: [0.5, 0.85],
+  jefe_elite: [0.25, 0.5],
+};
+
+export function scaleLoot(kind: WorldEventKind, loot: Resources, before: Record<string, number> | undefined, after: Record<string, number>, reward: number, roll: number): Resources {
+  const base = loot.ferrita + loot.silicio + loot.helio3;
+  if (base <= 0) return loot;
+  let total = base * reward;
+  const v0 = before ? forceValue(before) : 0;
+  const v1 = forceValue(after);
+  if (v0 > 0 && v1 > v0) total *= Math.sqrt(v1 / v0);
+  const fill = LOOT_FILL[kind];
+  if (fill) total = Math.max(total, raiderCargo(after) * (fill[0] + (fill[1] - fill[0]) * roll));
+  const k = total / base;
+  return { ferrita: Math.round(loot.ferrita * k), silicio: Math.round(loot.silicio * k), helio3: Math.round(loot.helio3 * k) };
 }
 
 // ───────────────────────────── Misiones del jugador en sucesos ─────────────────────────────
@@ -954,7 +987,7 @@ function finish(state: GameState, e: WorldEvent, t: number, outcome: string, goo
 }
 
 /** Restos de una batalla: un suceso nuevo con la chatarra (y a veces una nave rescatable). */
-export function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita: number; silicio: number }, lostClasses: string[], salt: number) {
+export function spawnDebris(state: GameState, t: number, c: WCoords, debris: { ferrita: number; silicio: number }, lostClasses: string[], salt: number, debrisGoods?: Goods) {
   if (debris.ferrita + debris.silicio < 4000) return;
   const rng = createRng(mixSeed(state.seed, 0xdeb, salt));
   if (!rng.chance(0.6)) return;
@@ -963,6 +996,8 @@ export function spawnDebris(state: GameState, t: number, c: WCoords, debris: { f
   const e = newEvent(state, "pecio", t, c, `Restos de batalla en ${systemAt(state, c).name}`,
     "La chatarra de una batalla reciente flota en el sistema. Un reciclador puede sacarla" + (wreck ? " y remolcar una nave que aún se tiene en pie." : "."),
     t + gh(state, 20 + rng.int(14)), { loot: { ferrita: Math.round(debris.ferrita), silicio: Math.round(debris.silicio), helio3: 0 }, wreck });
+  // Fase 8: las placas, componentes e imanes de las naves hundidas quedan entre los restos.
+  if (debrisGoods && Object.keys(debrisGoods).length > 0) e.goods = mergeGoods(salvageRoll(state, e), debrisGoods);
   worldOf(state).events.push(e);
   pushLog(state, { at: t, type: "suceso_nuevo", eventId: e.id, title: e.title });
 }
@@ -1032,7 +1067,7 @@ function ambushAtWay(state: GameState, e: WorldEvent, t: number): "none" | "won"
     kind: "ataque", title: `${e.kind === "mercante" ? "Asalto al convoy" : e.kind === "jefe_elite" ? "Caza del jefe de élite" : "Intercepción pirata"} · ${e.title}`,
     playerSide: "atacante", battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, bounty, note,
   });
-  spawnDebris(state, t, e.way!, r.battle.debris, lostOf(r.battle.defensor), e.id);
+  spawnDebris(state, t, e.way!, r.battle.debris, lostOf(r.battle.defensor), e.id, r.battle.debrisGoods);
   for (const m of atk) release(state, m, t, e.way!);
   e.joins = e.joins.filter((j) => j.role !== "ataque");
   return won || count(e.ships) === 0 ? "won" : "lost";
@@ -1062,7 +1097,7 @@ function threatHits(state: GameState, e: WorldEvent, t: number): boolean {
       note: held ? "Se defendieron sin ayuda." : "Sin escolta, no pudieron con los piratas.",
     }, false);
   }
-  spawnDebris(state, t, pos, r.battle.debris, lostOf(r.battle.defensor), e.id * 7);
+  spawnDebris(state, t, pos, r.battle.debris, lostOf(r.battle.defensor), e.id * 7, r.battle.debrisGoods);
   if (!held) {
     for (const m of escorts) release(state, m, t, pos);
     e.joins = [];
@@ -1109,20 +1144,24 @@ function assault(state: GameState, e: WorldEvent, m: Mission, t: number) {
     kind: "ataque", title: `${e.kind === "bloqueo" ? "Romper el bloqueo" : "Saqueo a mineros"} · ${e.placeName}`, playerSide: "atacante",
     battle: r.battle, outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, bounty, note,
   });
-  spawnDebris(state, t, e.coords, r.battle.debris, lostOf(r.battle.defensor), e.id * 13 + m.id);
+  spawnDebris(state, t, e.coords, r.battle.debris, lostOf(r.battle.defensor), e.id * 13 + m.id, r.battle.debrisGoods);
 }
 
 // ── Rescate de restos ──
 
+/** Hélix, munición y piezas que quedan entre la chatarra de unos restos. */
+function salvageRoll(state: GameState, e: WorldEvent): Goods {
+  const loot = e.loot ?? ZERO();
+  const rng = createRng(mixSeed(state.seed, 0x5a1, e.id));
+  const total = loot.ferrita + loot.silicio;
+  const k = () => 0.6 + 0.8 * rng.next();
+  return { helix: Math.floor((total / 40) * k()), municion: Math.floor((total / 60) * k()), componentes: Math.floor((total / 150) * k()), aleaciones: Math.floor((total / 90) * k()) };
+}
+
 function rescue(state: GameState, e: WorldEvent, m: Mission, t: number) {
   const loot = e.loot ?? ZERO();
   // Entre la chatarra quedan tanques de hélix, munición y piezas: se generan al llegar el primer reciclador.
-  if (!e.goods) {
-    const rng = createRng(mixSeed(state.seed, 0x5a1, e.id));
-    const total = loot.ferrita + loot.silicio;
-    const k = () => 0.6 + 0.8 * rng.next();
-    e.goods = { helix: Math.floor((total / 40) * k()), municion: Math.floor((total / 60) * k()), componentes: Math.floor((total / 150) * k()), aleaciones: Math.floor((total / 90) * k()) };
-  }
+  if (!e.goods) e.goods = salvageRoll(state, e);
   const got = shareLoot([m], loot);
   for (const r of RESOURCES) loot[r] = Math.max(0, loot[r] - got[r]);
   const found = { ...e.goods };
@@ -1335,7 +1374,7 @@ function stepBatalla(state: GameState, e: WorldEvent, t: number) {
     kind: mine ? "ataque" : "suceso", npc: !mine, title: e.title, playerSide: ma.length > 0 ? "atacante" : mb.length > 0 ? "defensor" : undefined,
     battle: r.battle, outcome: ma.length > 0 ? outcomeOf(r.battle, "atacante") : mb.length > 0 ? outcomeOf(r.battle, "defensor") : "informe", loot, ...sv, bounty, note,
   }, mine);
-  spawnDebris(state, t, e.coords, r.battle.debris, [...lostOf(r.battle.atacante), ...lostOf(r.battle.defensor)], e.id * 19);
+  spawnDebris(state, t, e.coords, r.battle.debris, [...lostOf(r.battle.atacante), ...lostOf(r.battle.defensor)], e.id * 19, r.battle.debrisGoods);
   for (const m of [...ma, ...mb]) release(state, m, t, e.coords);
   finish(state, e, t, text, mb.length > 0 ? !aWon : ma.length > 0 ? aWon : !aWon);
 }
@@ -1367,6 +1406,7 @@ function stepGuerra(state: GameState, e: WorldEvent, t: number) {
   loser.weakUntil = t + gh(state, 24);
   b.debris.ferrita += r.battle.debris.ferrita;
   b.debris.silicio += r.battle.debris.silicio;
+  addDebrisGoods(b, r.battle.debrisGoods);
   const known = (n: PirateNest) => (nestVisible(state, n) ? n.name : "una banda sin identificar");
   const text = `Ganó ${known(winner)}; ${known(loser)} queda débil`;
   report(state, e, t, { kind: "suceso", npc: true, title: e.title, battle: r.battle, outcome: "informe", note: `${text} unas horas. Deja escombros en el nido atacado.`, nestId: b.id }, false);
@@ -1413,6 +1453,7 @@ function stepPatrulla(state: GameState, e: WorldEvent, t: number) {
   nest.defenses = { ...nest.defenses, ...after.defenses };
   nest.debris.ferrita += r.battle.debris.ferrita;
   nest.debris.silicio += r.battle.debris.silicio;
+  addDebrisGoods(nest, r.battle.debrisGoods);
   const won = r.battle.winner === "atacante";
   if (won) nest.weakUntil = t + gh(state, 24);
   const name = nestVisible(state, nest) ? nest.name : "el nido";

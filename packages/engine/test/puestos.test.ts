@@ -178,7 +178,7 @@ describe("cupo de colonias y puestos por era", () => {
 
 describe("guardado v27", () => {
   it("migra una partida v26: antena y muelle a 0", () => {
-    expect(SCHEMA_VERSION).toBe(27);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(27);
     const g = ready();
     const raw = JSON.parse(serialize(g));
     raw.schemaVersion = 26;
@@ -187,7 +187,7 @@ describe("guardado v27", () => {
       delete p.buildings.muelle_atraque;
     }
     const m = deserialize(JSON.stringify(raw));
-    expect(m.schemaVersion).toBe(27);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     for (const p of m.planets) {
       expect(p.buildings.antena_espacio).toBe(0);
       expect(p.buildings.muelle_atraque).toBe(0);

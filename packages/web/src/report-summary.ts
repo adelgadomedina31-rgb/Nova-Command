@@ -68,6 +68,8 @@ export function unitValue(id: string): number {
 export interface Tally { total: number; alive: number; out: number; lost: number; value: number; valueLost: number }
 export interface ClassTally extends Tally { id: string }
 export interface CatTally extends Tally { cat: BattleCat; classes: ClassTally[] }
+/** Una flota del bando: su balance y lo que aportó (Fase 8). */
+export interface FleetTally extends Tally { name: string; dealt?: number; screened?: number; flankedFrom?: number }
 export interface SideTally extends Tally {
   ships: CatTally[];
   defenses: CatTally[];
@@ -77,7 +79,7 @@ export interface SideTally extends Tally {
   /** Reserva que no entró en combate. */
   idle: number;
   /** Flotas del bando (si eran varias), sin las capas de defensas. */
-  fleets: (Tally & { name: string })[];
+  fleets: FleetTally[];
 }
 
 const zero = (): Tally => ({ total: 0, alive: 0, out: 0, lost: 0, value: 0, valueLost: 0 });
@@ -132,7 +134,8 @@ export function sideTally(side: SideResult, fleetNames: string[] = []): SideTall
       if (cs.length === 0) return; // una capa de defensas
       const t = zero();
       cs.forEach((c) => addTo(t, c));
-      fleets.push({ name: fleetNames[i] ?? `Flota ${i + 1}`, ...t });
+      const st = side.fleetStats?.[i];
+      fleets.push({ name: fleetNames[i] ?? `Flota ${i + 1}`, ...t, ...(st ? { dealt: st.dealt, screened: st.screened, flankedFrom: st.flankedFrom } : {}) });
     });
   }
   const idle = Object.values(side.idle ?? {}).reduce((a, n) => a + n, 0);
@@ -322,6 +325,22 @@ export function battleSummary(r: BattleReport, fleetNames: { atacante?: string[]
     if (ratio >= 1.5) R.push({ tone: "good", weight: 1 + ratio, title: "Llegaste con más", text: `${npc ? meName : "Tu flota"} valía ${ratio.toLocaleString("es-ES", { maximumFractionDigits: 1 })} veces la suya.` });
     if (ratio <= 0.67) R.push({ tone: "bad", weight: 1 + 1 / ratio, title: "Llegaste en inferioridad", text: `${npc ? themName : "Su fuerza"} valía ${(1 / ratio).toLocaleString("es-ES", { maximumFractionDigits: 1 })} veces ${npc ? `la de ${meName}` : "la tuya"}.` });
   }
+  // ── Fase 8: guerra electrónica, insignia y papeles entre flotas ──
+  const ewMe = A.ewar;
+  const ewThem = B.ewar;
+  const share = (x: number) => pct(Math.min(1, x));
+  if (ewMe && ewMe.paintedKilled > 0) R.push({ tone: "good", weight: 2 + Math.min(2, ewMe.paintedKilled / Math.max(1, them.total) * 4), title: npc ? `${meName} marcó sus blancos` : "Tus marcadores señalaron los blancos", text: `Las naves de pintado cubrieron hasta el ${share(ewMe.coverage.paint)} de ${npc ? themName : "su flota"}; ${n(ewMe.paintedKilled)} ${ewMe.paintedKilled === 1 ? "nave marcada cayó" : "naves marcadas cayeron"}.` });
+  if (ewThem && ewThem.paintedKilled > 0) R.push({ tone: "bad", weight: 2 + Math.min(2, ewThem.paintedKilled / Math.max(1, me.total) * 4), title: npc ? `${themName} marcó a ${meName}` : "Te marcaron como blanco", text: `Su pintado cubrió hasta el ${share(ewThem.coverage.paint)} de ${npc ? meName : "tu flota"} y ${n(ewThem.paintedKilled)} de esas naves cayeron.` });
+  if (ewMe && ewMe.jamMisses >= 10) R.push({ tone: "good", weight: 1.5 + Math.min(2, ewMe.jamMisses / 200), title: npc ? `${meName} cegó sus sensores` : "Cegaste sus sensores", text: `La interferencia cubrió hasta el ${share(ewMe.coverage.ecm)} de ${npc ? themName : "su flota"}: unos ${n(ewMe.jamMisses)} disparos suyos fallaron por ella.` });
+  if (ewThem && ewThem.jamMisses >= 10) R.push({ tone: "bad", weight: 1.5 + Math.min(2, ewThem.jamMisses / 200), title: npc ? `${themName} cegó a ${meName}` : "Te cegaron los sensores", text: `Su interferencia hizo fallar unos ${n(ewThem.jamMisses)} disparos ${npc ? `de ${meName}` : "tuyos"}. Más tecnología de guerra electrónica la resiste mejor.` });
+  if (ewMe && (ewMe.trapped > 0 || ewMe.heldRetreat > 0)) R.push({ tone: "good", weight: 2.5 + Math.min(2, ewMe.trapped / Math.max(1, them.total) * 5), title: npc ? `${meName} no los dejó escapar` : "No los dejaste escapar", text: `${ewMe.trapped > 0 ? `Los inhibidores atraparon ${n(ewMe.trapped)} ${ewMe.trapped === 1 ? "nave" : "naves"} en la huida` : "Los inhibidores les impidieron saltar"}${ewMe.heldRetreat > 0 ? ` y frenaron ${ewMe.heldRetreat} ${ewMe.heldRetreat === 1 ? "intento" : "intentos"} de retirada` : ""}.` });
+  if (ewThem && (ewThem.trapped > 0 || ewThem.heldRetreat > 0)) R.push({ tone: "bad", weight: 2.5 + Math.min(2, ewThem.trapped / Math.max(1, me.total) * 5), title: npc ? `${meName} quedó atrapado` : "Te atraparon", text: `Sus inhibidores ${ewThem.trapped > 0 ? `retuvieron ${n(ewThem.trapped)} ${ewThem.trapped === 1 ? "nave tuya" : "naves tuyas"} al huir` : "no te dejaron saltar a tiempo"}.` });
+  if (A.flagshipLostRound != null) R.push({ tone: "bad", weight: 2.5, title: npc ? `${meName} perdió su insignia` : "Perdiste la nave insignia", text: `Cayó en la ronda ${A.flagshipLostRound}: la flota perdió el mando y la moral bajó.` });
+  if (B.flagshipLostRound != null) R.push({ tone: "good", weight: 2.5, title: npc ? `${meName} hundió su insignia` : "Hundiste su insignia", text: `Cayó en la ronda ${B.flagshipLostRound} y su moral se resintió.` });
+  const fsMe = A.fleetStats ?? [];
+  const screenedMe = fsMe.reduce((a, f) => a + f.screened, 0);
+  if (screenedMe > 0 && !npc) R.push({ tone: "good", weight: 1.5 + Math.min(2, screenedMe / Math.max(1, fThem.damage) * 4), title: "Tus escoltas cubrieron", text: `Las flotas en «Proteger» se llevaron ${big(screenedMe)} de daño que iba a las que protegían.` });
+
   const wantTone: Tone | null = won ? "good" : lost ? "bad" : null;
   const reasons = R.filter((x) => !wantTone || x.tone === wantTone).sort((a, b2) => b2.weight - a.weight).slice(0, 3);
   if (reasons.length === 0) reasons.push(...R.sort((a, b2) => b2.weight - a.weight).slice(0, 3));
@@ -344,6 +363,8 @@ export function battleSummary(r: BattleReport, fleetNames: { atacante?: string[]
       advice = { title: "Qué te faltó", text: "**Munición.** Lleva naves de munición o más cargas en las bodegas para batallas largas." };
     } else if ((B.missilesFaced ?? 0) > 100 && pdThem >= 0.4) {
       advice = { title: "Ojo para la próxima", text: `Su defensa de punto derribó el **${pct(pdThem)}** de tus misiles: contra esta flota, los misiles rinden poco.` };
+    } else if (lost && ewThem && (ewThem.jamMisses >= 50 || ewThem.trapped > 0) && !ewMe) {
+      advice = { title: "Qué te faltó", text: `**Guerra electrónica.** Su flota llevaba ${ewThem.trapped > 0 ? "inhibidores" : "interferencia"} y la tuya nada. Investiga Guerra electrónica y suma fragatas Faro o destructores Bruma; más tecnología también resiste mejor la suya.` };
     } else if (me.fleets.length > 1) {
       const worst = [...me.fleets].sort((a, b2) => b2.valueLost / Math.max(1, b2.value) - a.valueLost / Math.max(1, a.value))[0]!;
       if (worst.value > 0 && worst.valueLost / worst.value >= 0.4) advice = { title: "Ojo para la próxima", text: `**${worst.name}** fue la más castigada: perdió el ${pct(worst.valueLost / worst.value)} de su valor.` };
@@ -362,6 +383,8 @@ export function battleSummary(r: BattleReport, fleetNames: { atacante?: string[]
   }
   if ((A.missilesFaced ?? 0) + (B.missilesFaced ?? 0) > 0) versus.push({ label: "Misiles derribados", me: A.intercepted ?? 0, them: B.intercepted ?? 0, fmt: "big" });
   if (repMe + repThem > 0) versus.push({ label: "Casco reparado", me: repMe, them: repThem, fmt: "big" });
+  if ((ewMe?.jamMisses ?? 0) + (ewThem?.jamMisses ?? 0) > 0) versus.push({ label: "Fallos por interferencia", me: ewThem?.jamMisses ?? 0, them: ewMe?.jamMisses ?? 0, fmt: "big" });
+  if ((ewMe?.paintedKilled ?? 0) + (ewThem?.paintedKilled ?? 0) > 0) versus.push({ label: "Marcadas y hundidas", me: ewMe?.paintedKilled ?? 0, them: ewThem?.paintedKilled ?? 0, fmt: "num" });
   versus.push({ label: "Moral al final", me: Math.max(0, A.morale), them: Math.max(0, B.morale), fmt: "num" });
 
   // ── Momentos clave ──
@@ -388,9 +411,25 @@ export function battleSummary(r: BattleReport, fleetNames: { atacante?: string[]
     if (vm > 0) cand.push({ round: x.round, score: (vm / Math.max(1, me.value)) * 40, label, tone: "them", text: `${npc ? `${meName} pierde` : "Pierdes"} ${lostText(lm)}.` });
     if ((x.intercepted?.[meKey] ?? 0) >= 300 && !npc && vt + vm === 0) cand.push({ round: x.round, score: 0.3, label, tone: "me", text: `Tu defensa de punto derriba ${n(x.intercepted![meKey])} misiles.` });
   }
+  const names = fleetNames[meKey] ?? (npc ? undefined : playerFleets);
+  fsMe.forEach((f, i) => {
+    if (f.flankedFrom != null) cand.push({ round: f.flankedFrom, score: 3, label: `RONDA ${f.flankedFrom}`, tone: "me", text: `${names?.[i] ?? (npc ? meName : "Tu flota")} rodea al enemigo y le da por el costado.` });
+  });
+  (B.fleetStats ?? []).forEach((f) => {
+    if (f.flankedFrom != null) cand.push({ round: f.flankedFrom, score: 3, label: `RONDA ${f.flankedFrom}`, tone: "them", text: `${themName} te flanquea con sus naves rápidas.` });
+  });
   // Una por ronda (la más importante), las cuatro mejores, en orden.
   const best = new Map<number, (typeof cand)[number]>();
   for (const c of cand) if (!best.has(c.round) || best.get(c.round)!.score < c.score) best.set(c.round, c);
+  // La caída de una insignia siempre sale: se suma al momento de su ronda.
+  const flagMoment = (round: number | undefined, tone: Moment["tone"], text: string) => {
+    if (round == null) return;
+    const cur = best.get(round);
+    if (cur) best.set(round, { ...cur, score: cur.score + 100, text: `${cur.text} ${text}` });
+    else best.set(round, { round, score: 100, label: `RONDA ${round}`, tone, text });
+  };
+  flagMoment(B.flagshipLostRound, "me", "Cae su nave insignia.");
+  flagMoment(A.flagshipLostRound, "them", `Cae ${npc ? `la insignia de ${meName}` : "tu nave insignia"}.`);
   const moments: Moment[] = [...best.values()].sort((a, b2) => b2.score - a.score).slice(0, 4).sort((a, b2) => a.round - b2.round).map(({ label, tone, text }) => ({ label, tone, text }));
   const endText = won
     ? B.retreated ? `${themName} se retira con ${n(them.alive)} ${them.alive === 1 ? "unidad" : "unidades"}.` : `Cae lo último de ${themName}.`

@@ -220,6 +220,17 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - Migración v21 → v22: `almacen_bienes` → los tres almacenes al mismo nivel (cola y daño incluidos); `cargador_celdas` = nivel del Arsenal. Nada guardado se pierde aunque supere el tope.
 - Web: `storage-ui.tsx` (barras por categoría, indicador de la cabecera y panel de la Bóveda); en Industria, cada línea muestra sus insumos (tienes, pide/h, dura) y las tandas que salen; Energía muestra el Cargador de celdas.
 
+## Combate 8A: guerra electrónica, órdenes de fuego y papeles entre flotas (Fase 8, save v28)
+
+- **Guerra electrónica** (`ShipClass.ewar`, variantes `fragata_faro` pintado, `fragata_cerrojo` inhibidor, `destructor_bruma` interferencia, `destructor_red` red e interdictor; tecnología `guerra_electronica`). La cobertura escala con el volumen: `ewarReach` = 1 − e^(−potencia/puntos del grupo) y la intensidad sube con la potencia (`COMBAT.ewar.minIntensity`): una nave ya cubre algo, nunca toda una flota grande, y contra una flota pequeña sí llega a todas. Se centra en el grupo de la orden de fuego (`inOrderGroup`). La tecnología suma potencia (`bonus.ewar`) y resistencia (`bonus.eccm`, máx. 40 %).
+- **Orden de fuego** (`FireOrder`: equilibrado, concentrado, cazar_escoltas, atacar_logistica) por flota (`FleetInput.fireOrder`, `Mission.fireOrder`, `FleetGroup.fireOrder`, `PlanetGuard.fireOrder`). Concentrar remata dañados y deja huecos: las demás amenazas siguen libres.
+- **Papel entre flotas** (`FleetStance`: asaltar, proteger con `protects`, flanquear desde la ronda 2 si es tan rápida como el enemigo). `teamFleets` en `game/fleet.ts`. Nave insignia: moral y puntería; si cae, la flota pierde moral (`flagshipLostRound`).
+- **Fin de la bola de capitales**: antiaéreo de capitales recortado, torpedo ligero en el caza bombardero, cazas sin ocupar frente en asteroides (`COMBAT.fighterFrontage`), monocultivo penalizado (`COMBAT.mono`). Criterio: `tools/sim/fase8-bola.ts`.
+- **Escombros con bienes**: `BattleResult.debrisGoods` (15 % de placas, componentes e imanes de los cascos), en `Planet.debrisGoods` / `PirateNest.debrisGoods` y pecios; `recycle` los sube a las bodegas.
+- **Botines**: `scaleLoot` en `game/world.ts`: el botín crece con √(crecimiento del valor) y los convoyes de botín pirata llenan el 50–85 % de sus bodegas (`LOOT_FILL`).
+- **Informe**: razones y momentos de guerra electrónica, insignia y flanqueo; aporte por flota (`SideResult.fleetStats`).
+- Migración v27 → v28: `research.guerra_electronica = 0`.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.

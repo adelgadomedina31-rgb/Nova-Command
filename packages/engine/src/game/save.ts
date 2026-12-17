@@ -539,6 +539,15 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 27, planets };
   },
+  // v27 → v28 (Fase 8 · combate): investigación Guerra electrónica a 0. Las
+  // órdenes de fuego, papeles entre flotas y bienes en los escombros son
+  // campos nuevos opcionales: sin ellos, «equilibrado», «asaltar» y escombros
+  // sin bienes (las misiones en vuelo y los informes viejos no cambian).
+  27: (raw) => {
+    const research = { ...((raw.research as Raw) ?? {}) } as Record<string, number>;
+    research.guerra_electronica = research.guerra_electronica ?? 0;
+    return { ...raw, schemaVersion: 28, research };
+  },
 };
 
 /** Almacenes que heredan el nivel del Almacén de bienes (migración v21 → v22). */

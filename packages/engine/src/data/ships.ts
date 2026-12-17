@@ -110,6 +110,15 @@ export interface ShipClass {
    * ronda y escudo extra que proyecta sobre las de primera línea (hasta +50 %).
    */
   repair?: { hull?: number; shield?: number };
+  /**
+   * Fase 8: guerra electrónica. Cada número es la potencia de la nave: los
+   * puntos de tamaño enemigo que puede cubrir ella sola. Varias del mismo tipo
+   * suman potencia, pero la cobertura crece cada vez más despacio (nunca toda
+   * una flota grande). `paint` pinta blancos, `ecm` interfiere el control de
+   * tiro y `web` sujeta naves para que no puedan saltar. `interdict`: además
+   * acierta más a las naves de guerra electrónica enemigas.
+   */
+  ewar?: { paint?: number; ecm?: number; web?: number; interdict?: boolean };
 }
 
 export type HullClass = "S" | "M" | "L" | "XL";
@@ -153,6 +162,8 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
       { name: "Cañón 20 mm", size: "S", damage: 5, shots: 3, type: "cinetico", prefers: ["caza"] },
       // Solo contra defensas: bombas guiadas que caen sobre la órbita y la superficie.
       { name: "Bombas guiadas", size: "M", damage: 70, shots: 3, type: "explosivo", explosionSize: 2, prefers: ["defensa"], onlyTags: ["defensa"] },
+      // Fase 8: el contra de las capitales. Torpedo ligero que se suelta a quemarropa sobre firmas grandes (la antiaérea y la defensa de punto lo frenan).
+      { name: "Torpedo ligero", size: "M", damage: 150, shots: 1, type: "explosivo", explosionSize: 10, prefers: ["capital", "grande"], onlyTags: ["grande", "capital"] },
     ],
     cost: { ferrita: 5000, silicio: 2500, helio3: 500 }, supplyDays: 2, combatant: true, cargo: 120, fuel: 14,
   }),
@@ -213,7 +224,7 @@ export const SHIP_CLASSES: Record<string, ShipClass> = {
     weapons: [
       { name: "Cañón de plasma pesado", size: "L", damage: 280, shots: 8, type: "termico", prefers: ["grande", "media"] },
       { name: "Láser medio", size: "M", damage: 60, shots: 12, type: "termico", prefers: ["ligera", "media"] },
-      { name: "Cañón rotativo 20 mm", size: "S", damage: 8, shots: 40, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
+      { name: "Cañón rotativo 20 mm", size: "S", damage: 8, shots: 16, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
       { name: "Lanzamisiles", size: "M", damage: 50, shots: 4, type: "explosivo", explosionSize: 6 },
     ],
     cost: { ferrita: 180000, silicio: 90000, helio3: 30000 }, supplyDays: 15, combatant: true, cargo: 12000, fuel: 500, drive: "plasma",
@@ -376,7 +387,8 @@ Object.assign(SHIP_CLASSES, {
       { name: "Cañón de riel pesado", size: "L", damage: 260, shots: 17, type: "cinetico", prefers: ["grande", "capital"], rapidFire: { media: 2 } },
       { name: "Lanzatorpedos pesado", size: "L", damage: 350, shots: 6, type: "explosivo", explosionSize: 14, prefers: ["grande", "capital"] },
       { name: "Cañón 120 mm", size: "M", damage: 45, shots: 20, type: "cinetico" },
-      { name: "Cañón rotativo 20 mm", size: "S", damage: 9, shots: 60, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
+      // Fase 8: poca antiaérea propia: las capitales necesitan escoltas.
+      { name: "Cañón rotativo 20 mm", size: "S", damage: 9, shots: 20, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
     ],
     cost: { ferrita: 420000, silicio: 210000, helio3: 70000 }, supplyDays: 20, combatant: true, cargo: 20000, fuel: 900, drive: "plasma",
   }),
@@ -397,7 +409,7 @@ Object.assign(SHIP_CLASSES, {
       { name: "Lanza de plasma", size: "L", damage: 1000, shots: 6, type: "termico", prefers: ["capital", "grande"] },
       { name: "Cañón de plasma pesado", size: "L", damage: 300, shots: 16, type: "termico", prefers: ["grande", "media"] },
       { name: "Láser medio", size: "M", damage: 60, shots: 24, type: "termico", prefers: ["ligera", "media"] },
-      { name: "Cañón rotativo 20 mm", size: "S", damage: 9, shots: 80, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
+      { name: "Cañón rotativo 20 mm", size: "S", damage: 9, shots: 24, type: "cinetico", prefers: ["caza"], rapidFire: { caza: 3 } },
     ],
     cost: { ferrita: 1200000, silicio: 700000, helio3: 250000 }, supplyDays: 30, combatant: true, cargo: 40000, fuel: 1600, drive: "plasma",
   }),
@@ -560,6 +572,8 @@ export interface VariantSpec {
   rapidFire?: Partial<Record<ShipTag, number>>;
   /** Sustituye las armas de la base. */
   weapons?: Weapon[];
+  /** Fase 8: guerra electrónica de la variante. */
+  ewar?: ShipClass["ewar"];
 }
 
 export const VARIANT_COST = 1.1;
@@ -591,6 +605,7 @@ export function makeVariant(base: ShipClass, v: VariantSpec): ShipClass {
     },
     variantOf: base.id,
     variant: { name: v.name, emphasis: v.emphasis, changes: v.changes },
+    ...(v.ewar ? { ewar: { ...v.ewar } } : {}),
   };
 }
 
@@ -626,6 +641,11 @@ export const VARIANTS: Record<string, VariantSpec[]> = {
       weapons: [c120(2, 48), c30(5)] },
     { id: "fragata_zorro", name: "Zorro", emphasis: "Exploración", changes: "Sensores +2 (más puntería) y velocidad +20 %; cañones de 76 mm en vez de 120 mm", accuracy: 0.06, speed: 1.2,
       weapons: [c76(2, 32), c30(4), misLig(1)] },
+    // Fase 8: guerra electrónica (investigación Guerra electrónica y era del Alto Mando).
+    { id: "fragata_faro", name: "Faro", emphasis: "Pintora de blanco", changes: "Radar de tiro: pinta blancos enemigos para que toda la flota les acierte más (sobre todo las armas pesadas). Cañones de 76 mm y menos misiles; casco −10 %",
+      hull: 0.9, accuracy: 0.04, weapons: [c76(2, 30), c30(4)], ewar: { paint: 4 } },
+    { id: "fragata_cerrojo", name: "Cerrojo", emphasis: "Inhibidora de salto", changes: "Proyector de inhibición: las naves enemigas sujetas no pueden saltar al huir y la persecución las castiga el doble. Sin misiles",
+      hull: 1.1, speed: 0.95, weapons: [c76(2, 30), rot(6)], ewar: { web: 5 } },
   ],
   destructor: [
     { id: "destructor_lebrel", name: "Lebrel", emphasis: "Caza cazas y naves ligeras", changes: "Cambia láseres medios por armas S: 8 láseres de pulso, 20 cañones rotativos y micromisiles",
@@ -634,6 +654,11 @@ export const VARIANTS: Record<string, VariantSpec[]> = {
       weapons: [lasM(2), { name: "Lanzatorpedos", size: "M", damage: 260, shots: 4, type: "explosivo", explosionSize: 8, prefers: ["media", "grande", "capital"] }, rot(6)] },
     { id: "destructor_broquel", name: "Broquel", emphasis: "Escolta", changes: "Escudo +30 %, casco +10 %; muchas armas S de defensa de punto y menos láseres", shield: 1.3, hull: 1.1,
       weapons: [lasM(3, 80), rot(16), pulso(6, 24)] },
+    // Fase 8: guerra electrónica pesada.
+    { id: "destructor_bruma", name: "Bruma", emphasis: "Bloqueadora ECM", changes: "Interfiere el control de tiro de cruceros y naves mayores enemigas (aciertan menos). Menos láseres; escudo +10 %",
+      shield: 1.1, weapons: [lasM(2, 80), rot(10), micro(2)], ewar: { ecm: 6 } },
+    { id: "destructor_red", name: "Red", emphasis: "Interdicción de área", changes: "Inhibidor de área (sujeta mucho más que un Cerrojo) y control de tiro que acierta un 30 % más a las naves de guerra electrónica enemigas. Casco +15 %, velocidad −10 %",
+      hull: 1.15, speed: 0.9, weapons: [lasM(3, 80), rot(10)], ewar: { web: 16, interdict: true } },
   ],
   crucero: [
     { id: "crucero_vigia", name: "Vigía", emphasis: "Largo alcance", changes: "Sensores +2 (más puntería), seis láseres pesados y menos armas S; casco −10 %", accuracy: 0.1, hull: 0.9,

@@ -234,6 +234,8 @@ export const BUILDING_ERA: Partial<Record<BuildingId, number>> = {
 /** Nivel de Alto Mando que piden algunas naves concretas (las demás, según su casco). */
 export const UNIT_ERA: Record<string, number> = {
   dreadnought: 7, portanaves: 8, titan: 9,
+  // Fase 8: guerra electrónica.
+  fragata_faro: 3, fragata_cerrojo: 3, destructor_bruma: 4, destructor_red: 6,
   // La colonizadora y el carguero pesado son de la era del Asentamiento: sin ellos no hay colonias.
   colonizadora: 2, carguero_pesado: 2,
 };

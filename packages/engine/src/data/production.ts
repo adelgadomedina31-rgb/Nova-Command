@@ -123,13 +123,17 @@ const VARIANT_TECH: Record<string, TechId> = {
   acorazado_ciudadela: "aleaciones_avanzadas", acorazado_atronador: "plasma", acorazado_heraldo: "plasma",
   bombardero_linea_ariete: "bombardeo_orbital", bombardero_linea_yunque: "aleaciones_avanzadas",
   bombardero_linea_guardian: "balistica", bombardero_linea_saeta: "impulso_plasma",
+  fragata_faro: "guerra_electronica", fragata_cerrojo: "guerra_electronica", destructor_bruma: "guerra_electronica", destructor_red: "guerra_electronica",
 };
+
+/** Fase 8: nivel de Guerra electrónica que pide cada variante de guerra electrónica. */
+const EWAR_TECH_LEVEL: Record<string, number> = { fragata_faro: 1, fragata_cerrojo: 2, destructor_bruma: 3, destructor_red: 5 };
 
 for (const [baseId, specs] of Object.entries(VARIANTS)) {
   const base = PRODUCTION.find((p) => p.id === baseId)!;
   for (const v of specs) {
     const t = VARIANT_TECH[v.id]!;
-    const tech = { ...base.tech, [t]: (base.tech[t] ?? 0) + 1 };
+    const tech = { ...base.tech, [t]: EWAR_TECH_LEVEL[v.id] ?? (base.tech[t] ?? 0) + 1 };
     PRODUCTION.push({ id: v.id, facility: base.facility, level: base.level, tech, role: `${v.emphasis}: ${v.changes}.` });
   }
 }
