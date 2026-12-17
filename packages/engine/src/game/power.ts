@@ -351,15 +351,25 @@ export interface PowerSeen {
   mine: number;
   rel: Rel;
   approx?: boolean;
+  /**
+   * Fase 8: lo que cuestan sus naves y defensas (en recursos). La fuerza es
+   * logarítmica (cada +80 es el doble de flota), así que una flota enorme
+   * puede marcar un número que parece pequeño: esto lo pone en contexto.
+   */
+  worth?: number;
 }
 
-const seen = (kind: PowerSeen["kind"], value: number, mine: number, approx = false): PowerSeen => ({
+const seen = (kind: PowerSeen["kind"], value: number, mine: number, approx = false, worth?: number): PowerSeen => ({
   kind, value: approx ? Math.round(value / 10) * 10 : value, mine, rel: relOf(value / Math.max(1, mine)), ...(approx ? { approx } : {}),
+  ...(worth !== undefined && worth > 0 ? { worth: approx ? Math.round(worth / 1e5) * 1e5 : Math.round(worth) } : {}),
 });
+
+/** Fase 8: cuánto más (×) es una fuerza que otra: cada `forceScale` puntos, el doble. */
+export const forceTimes = (a: number, b: number) => 2 ** ((a - b) / POWER.forceScale);
 
 /** Una flota cuyas naves conoces. */
 export const seenFleet = (state: GameState, ships: Record<string, number>, approx = false): PowerSeen =>
-  seen("fuerza", shipsForce(ships), playerForce(state), approx);
+  seen("fuerza", shipsForce(ships), playerForce(state), approx, forceValue(ships) * 1000);
 
 /**
  * Un nido: su poder (flotas y defensas) frente a tu fuerza. Si una sonda lo
@@ -367,8 +377,8 @@ export const seenFleet = (state: GameState, ships: Record<string, number>, appro
  */
 export function seenNest(state: GameState, n: PirateNest): PowerSeen {
   const mine = playerForce(state);
-  if (n.intel) return seen("pirata", nestPower(n.intel), mine);
-  return seen("pirata", nestPower(n), mine, true);
+  if (n.intel) return seen("pirata", nestPower(n.intel), mine, false, forceValue(n.intel.ships, n.intel.defenses) * 1000);
+  return seen("pirata", nestPower(n), mine, true, forceValue(n.ships, n.defenses) * 1000);
 }
 
 /** Un mundo NPC (su guarnición está a la vista). */

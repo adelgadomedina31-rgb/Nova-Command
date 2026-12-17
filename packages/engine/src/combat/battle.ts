@@ -24,12 +24,8 @@ export const COMBAT = {
   holdFireBelow: 0.2,
   /** Lo que conservan de su puntería contra cazas: torpedos y bombas, armas L y armas M. */
   vsFighter: { torpedo: 0.12, L: 0.2, M: 0.75 },
-  /**
-   * Fase 8: sitio que ocupa cada punto de tamaño en un frente limitado
-   * (asteroides): los cazas y las fragatas se cuelan entre las rocas; las
-   * naves grandes necesitan mucho espacio para maniobrar.
-   */
-  frontRoom: { caza: 0.25, S: 0.75, M: 1, L: 1.25, XL: 1.5 } as Record<"caza" | "S" | "M" | "L" | "XL", number>,
+  /** Fase 8: parte de sus puntos que ocupa un caza en un frente limitado (asteroides): se cuelan entre las rocas. */
+  fighterFrontage: 0,
   /** Munición con esta puntería extra o más cuenta como guiada (recupera la mitad contra cazas). */
   guidedAccuracy: 0.12,
   baseAccuracy: 0.65,
@@ -403,34 +399,21 @@ export function xlCap(frontage: number, xlEvery?: number): number {
 }
 
 /**
- * Elige las naves que caben en el frente. Si cabe todo, entran todas. Si no
- * (asteroides), entra una muestra proporcional de cada clase (Fase 8: antes
- * entraban por orden de la flota y las primeras clases tapaban a las demás).
- * Con `xlEvery`, como mucho una
- * nave XL por cada tantos puntos de frente: las demás no encuentran hueco.
- * Cada nave ocupa según su tamaño (`frontRoom`): los cazas y las fragatas se
- * cuelan entre las rocas, las grandes necesitan sitio para maniobrar.
+ * Elige las naves que caben en el frente (en orden de la flota). Con `xlEvery`
+ * (asteroides), como mucho una nave XL por cada tantos puntos de frente: las
+ * demás no encuentran hueco para disparar. Fase 8: los cazas se cuelan entre
+ * las rocas y no ocupan sitio en el frente (`fighterFrontage`): en un campo de
+ * asteroides son el contra natural de las capitales.
  */
 function engaged(side: SideState, frontage: number, layer?: number, xlEvery?: number): Unit[] {
-  const roomOf = (u: Unit) => (u.cls.immobile ? u.cls.sizePoints : u.cls.sizePoints * COMBAT.frontRoom[suitCol(u.cls)]);
-  let list = side.units.filter((u) => active(u) && u.cls.combatant && (layer === undefined || u.layer === layer));
-  if (Number.isFinite(frontage) && list.reduce((a, u) => a + roomOf(u), 0) > frontage + 1e-9) {
-    const count: Record<string, number> = {};
-    for (const u of list) count[u.cls.id] = (count[u.cls.id] ?? 0) + 1;
-    const seen: Record<string, number> = {};
-    const key = new Map<Unit, number>();
-    for (const u of list) {
-      const i = (seen[u.cls.id] = (seen[u.cls.id] ?? 0) + 1) - 1;
-      key.set(u, (i + 0.5) / count[u.cls.id]!);
-    }
-    list = [...list].sort((x, y) => key.get(x)! - key.get(y)! || x.id - y.id);
-  }
   const out: Unit[] = [];
   let used = 0;
   const xlMax = xlCap(frontage, xlEvery);
   let xl = 0;
-  for (const u of list) {
-    const room = roomOf(u);
+  for (const u of side.units) {
+    if (!active(u) || !u.cls.combatant) continue;
+    if (layer !== undefined && u.layer !== layer) continue;
+    const room = u.cls.tags.includes("caza") && !u.cls.immobile ? u.cls.sizePoints * COMBAT.fighterFrontage : u.cls.sizePoints;
     if (used + room > frontage + 1e-9) continue;
     if (xlMax < Infinity && !u.cls.immobile && hullClassOf(u.cls) === "XL") {
       if (xl >= xlMax) continue;

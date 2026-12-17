@@ -36,6 +36,21 @@ export const FIRE_ORDERS: FireOrder[] = ["equilibrado", "concentrado", "cazar_es
 export type FleetStance = "asaltar" | "proteger" | "flanquear";
 export const FLEET_STANCES: FleetStance[] = ["asaltar", "proteger", "flanquear"];
 
+/** Nombre y explicación de cada orden de fuego (interfaz e informes). */
+export const FIRE_ORDER_TEXT: Record<FireOrder, { name: string; text: string }> = {
+  equilibrado: { name: "Equilibrado", text: "Cada arma busca el blanco que mejor le va por tamaño. Sin huecos, pero sin foco." },
+  concentrado: { name: "Fuego concentrado", text: "Toda la flota (y su guerra electrónica) se vuelca en las naves más duras y las dañadas hasta hundirlas. Las demás amenazas quedan sin vigilar." },
+  cazar_escoltas: { name: "Cazar escoltas", text: "Prioriza fragatas, destructores y naves de guerra electrónica: abre paso a tus cazas contra las capitales." },
+  atacar_logistica: { name: "Atacar logística", text: "Prioriza cisternas, munición, naves de reparación y la insignia enemiga. Combínalo con Flanquear para alcanzarlas detrás." },
+};
+
+/** Nombre y explicación de cada papel entre flotas. */
+export const FLEET_STANCE_TEXT: Record<FleetStance, { name: string; text: string }> = {
+  asaltar: { name: "Asaltar", text: "Combate normal." },
+  proteger: { name: "Proteger a…", text: "Se interpone: recibe parte del fuego dirigido a la flota que protege (hasta un 40 %) y la cubre con su antiaérea." },
+  flanquear: { name: "Flanquear", text: "Desde la ronda 2 alcanza la retaguardia enemiga si es más rápida que el enemigo, pero recibe un 30 % más de fuego." },
+};
+
 export interface FleetInput {
   name: string;
   commander: SkillLevel;

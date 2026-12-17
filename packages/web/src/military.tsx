@@ -14,6 +14,7 @@ import {
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
   seenNest, seenWorld, productionRequirements, PRODUCTION_BY_ID, settlerFor, outpostCheck, type BodyOwnership,
+  FIRE_ORDERS, FIRE_ORDER_TEXT, FLEET_STANCES, FLEET_STANCE_TEXT, type FireOrder, type FleetStance,
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
 import { CostLine, NumInput, ReqList, type Act } from "./common";
@@ -355,6 +356,10 @@ interface Draft {
   formation: string;
   picks: AmmoPicks;
   fuel: number | null;
+  /** Fase 8: orden de fuego, papel entre flotas y (con «proteger») la clave de la flota protegida. */
+  fireOrder: FireOrder;
+  stance: FleetStance;
+  protects?: number;
 }
 
 /** Misiones en las que se pueden mandar varias flotas a la vez. */
@@ -404,7 +409,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     return {
       key: i, name: multi ? `${i + 1}ª Flota` : "", flagship: "", sel,
       officerId: fights && i === 0 ? freeOfficers[0]?.id ?? null : null,
-      doctrine: plan.kind === "escolta" ? "defensa" : "asalto", formation: "linea_cerrada", picks: {}, fuel: null,
+      doctrine: plan.kind === "escolta" ? "defensa" : "asalto", formation: "linea_cerrada", picks: {}, fuel: null, fireOrder: "equilibrado", stance: "asaltar",
     };
   };
   const [drafts, setDrafts] = useState<Draft[]>(() => [newDraft(0)]);
@@ -455,6 +460,9 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
       ...shared,
       officerId: plan.kind === "ataque" || plan.kind === "despliegue" || plan.kind === "escolta" ? x.officerId : null,
       doctrine: x.doctrine, formation: x.formation,
+      fireOrder: x.fireOrder,
+      fleetStance: drafts.length > 1 ? x.stance : undefined,
+      protects: drafts.length > 1 && x.stance === "proteger" && x.protects !== undefined ? drafts.findIndex((y) => y.key === x.protects) : undefined,
       ammoLoads: picksToLoads(x.picks, slots, planet, xs),
       cargo: carries && drafts.length === 1 ? cargoRes : undefined,
       goods: carries && drafts.length === 1 ? goodsLoad : undefined,
@@ -501,7 +509,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
 
   const addDraft = (g?: FleetGroup) => {
     const x = newDraft(nextKey, g ? groupReady(game, g).ships : Object.fromEntries(ids.map((id) => [id, 0])));
-    if (g) Object.assign(x, { name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? x.doctrine, formation: g.formation ?? x.formation });
+    if (g) Object.assign(x, { name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? x.doctrine, formation: g.formation ?? x.formation, fireOrder: g.fireOrder ?? "equilibrado", stance: g.fleetStance ?? "asaltar" });
     // Que no pida más de lo que queda libre.
     const free: Record<string, number> = {};
     for (const id of ids) free[id] = Math.max(0, available[id]! - drafts.reduce((a, o) => a + Math.max(0, Math.floor(Number(o.sel[id]) || 0)), 0));
@@ -515,7 +523,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     const ready = groupReady(game, g).ships;
     const sel: Record<string, string> = {};
     for (const id of ids) sel[id] = String(Math.min(myFree[id] ?? 0, ready[id] ?? 0));
-    setD({ sel, name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? d.doctrine, formation: g.formation ?? d.formation });
+    setD({ sel, name: g.name, flagship: g.flagship ?? "", groupId: g.id, doctrine: g.doctrine ?? d.doctrine, formation: g.formation ?? d.formation, fireOrder: g.fireOrder ?? "equilibrado", stance: g.fleetStance ?? "asaltar" });
   };
 
   const send = () => {
@@ -628,7 +636,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                   <button className="btn ghost small" onClick={() => {
                     let msg = "";
                     act((g) => {
-                      const r = saveFleetGroup(g, { planetId: planet.id, name: d.name || "Flota", flagship: mine.orders.flagship, ships, doctrine: d.doctrine, formation: d.formation });
+                      const r = saveFleetGroup(g, { planetId: planet.id, name: d.name || "Flota", flagship: mine.orders.flagship, ships, doctrine: d.doctrine, formation: d.formation, fireOrder: d.fireOrder, fleetStance: d.stance });
                       msg = r.ok ? `Guardada como «${r.value.name}» en Flotas organizadas.` : r.reason;
                       if (r.ok) setD({ groupId: r.value.id });
                       return r;
@@ -762,6 +770,30 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 {DOCTRINE_TEXT[d.doctrine].text}
                 {d.doctrine === "emboscada" && terrain && (terrain.allowsAmbush ? ` ${terrain.name}: la emboscada funciona aquí.` : ` ${terrain.name}: aquí no hay dónde emboscar.`)}
               </div>
+              <label className="field">
+                <span>Orden de fuego</span>
+                <select className="sel" value={d.fireOrder} onChange={(e) => setD({ fireOrder: e.target.value as FireOrder })}>
+                  {FIRE_ORDERS.map((x) => <option key={x} value={x}>{FIRE_ORDER_TEXT[x].name}</option>)}
+                </select>
+              </label>
+              <div className="small muted">{FIRE_ORDER_TEXT[d.fireOrder].text}</div>
+              {drafts.length > 1 && (
+                <>
+                  <label className="field">
+                    <span>Papel entre flotas</span>
+                    <select className="sel" value={d.stance === "proteger" ? `p${d.protects ?? ""}` : d.stance}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.startsWith("p")) setD({ stance: "proteger", protects: Number(v.slice(1)) });
+                        else setD({ stance: v as FleetStance, protects: undefined });
+                      }}>
+                      {FLEET_STANCES.filter((x) => x !== "proteger").map((x) => <option key={x} value={x}>{FLEET_STANCE_TEXT[x].name}</option>)}
+                      {drafts.filter((y) => y.key !== d.key).map((y) => <option key={y.key} value={`p${y.key}`}>Proteger a {y.name || "otra flota"}</option>)}
+                    </select>
+                  </label>
+                  <div className="small muted">{FLEET_STANCE_TEXT[d.stance].text}</div>
+                </>
+              )}
             </div>
           )}
           {plan.kind === "ataque" && plan.target.type === "incursion" && (

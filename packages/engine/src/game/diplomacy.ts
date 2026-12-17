@@ -531,7 +531,7 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
     at: t, kind: "ataque", title: `Ataque a ${w.name} · ${c?.name ?? w.group}`, playerSide: "atacante", battle: r.battle,
     outcome: outcomeOf(r.battle, "atacante"), loot, ...sv, note: note2,
   });
-  spawnDebris(state, t, w.coords, r.battle.debris, lostOf(r.battle.defensor), m.id * 19 + 5);
+  spawnDebris(state, t, w.coords, r.battle.debris, lostOf(r.battle.defensor), m.id * 19 + 5, r.battle.debrisGoods);
 }
 
 /** Mundo NPC destruido del todo: parte de sus fuerzas huye y coloniza otro planeta. */

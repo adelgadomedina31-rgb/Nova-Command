@@ -15,9 +15,9 @@ const tf=scale([
  {acorazado:2,crucero_batalla:2,crucero_pesado:3,nave_taller:1}]);
 const sides:Record<string,any>={
  bola:{name:"bola",fleets:[fleet("bola",bola)]},
- mixta:{name:"mixta",fleets:[fleet("mixta",mixA)]},
- mixtaEW:{name:"mixtaEW",fleets:[fleet("mixtaEW",mixE,{fireOrder:"concentrado"})]},
- fuerza3:{name:"fuerza3",fleets:[fleet("F1",tf[0],{stance:"proteger",protects:2,fireOrder:"cazar_escoltas"}),fleet("F2",tf[1],{fireOrder:"concentrado"}),fleet("F3",tf[2],{fireOrder:"concentrado",flagship:"acorazado"})]},
+ mixta:{name:"mixta",fleets:[fleet("mixta",mixA!)]},
+ mixtaEW:{name:"mixtaEW",fleets:[fleet("mixtaEW",mixE!,{fireOrder:"concentrado"})]},
+ fuerza3:{name:"fuerza3",fleets:[fleet("F1",tf[0]!,{stance:"proteger",protects:2,fireOrder:"cazar_escoltas"}),fleet("F2",tf[1]!,{fireOrder:"concentrado"}),fleet("F3",tf[2]!,{fireOrder:"concentrado",flagship:"acorazado"})]},
 };
 if (process.argv[5]==="cost") for (const [k,v] of Object.entries(sides)) console.log(k, v.fleets.reduce((a:number,f:any)=>a+f.groups.reduce((b:number,g:any)=>b+totalCost(SHIP_CLASSES[g.classId]!)*g.count,0),0));
 for (const k of ["mixta","mixtaEW","fuerza3"]) {

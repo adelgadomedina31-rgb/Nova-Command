@@ -10,7 +10,7 @@ import { FUEL, GOODS, ITEM_VOLUME, MUNITION_LINE, REF_PRICE, TRADE, holdOf, rare
 import { addGoods, addStock, freeStock, goodsShort, goodsTotal, refundGoods, stockOf } from "./industry";
 import { bankCluster, clusterAt, clusterEnd, clusterKey, clusterMinedAt, deepShare, defaultOrder, markScanned, scanMs, touchCluster } from "./asteroids";
 import { clusterSlots, isRawGood, ORE_INFO } from "../data/asteroids";
-import { unitGoodsCost } from "../data/materials";
+import { unitGoodsCost, type MaterialId } from "../data/materials";
 import { exposedGood, vaultProtected } from "./vault";
 import { aboardOf, depotFree, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
@@ -39,7 +39,7 @@ import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type Attac
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } from "../data/ships";
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
-import type { BattleResult, FleetInput, ShipGroupInput, SideInput, SideResult } from "../combat/types";
+import type { BattleResult, FireOrder, FleetInput, FleetStance, ShipGroupInput, SideInput, SideResult } from "../combat/types";
 import { createRng } from "../rng";
 import { advance, bunkerCapacity, energyBalance, storeFull, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
 import { allocate, nextPrio, reprioritize } from "./orders";
@@ -633,6 +633,8 @@ export function saveFleetGroup(state: GameState, g: Omit<FleetGroup, "id"> & { i
   if (g.formation) clean.formation = g.formation;
   if (g.doctrine) clean.doctrine = g.doctrine;
   if (g.officerId != null) clean.officerId = g.officerId;
+  if (g.fireOrder && g.fireOrder !== "equilibrado") clean.fireOrder = g.fireOrder;
+  if (g.fleetStance && g.fleetStance !== "asaltar") clean.fleetStance = g.fleetStance;
   const i = list.findIndex((x) => x.id === clean.id);
   if (i >= 0) list[i] = clean;
   else list.push(clean);
@@ -943,6 +945,11 @@ export interface FleetOrders {
   arriveAt?: number;
   /** Ataque conjunto (lo pone `sendFleets`). */
   jointId?: number;
+  /** Fase 8: orden de fuego y papel entre flotas. */
+  fireOrder?: FireOrder;
+  fleetStance?: FleetStance;
+  /** Con «proteger», en `sendFleets`: índice de la flota (del mismo envío) a la que protege. */
+  protects?: number;
   /** Ataque: si tras las rondas hay empate, retirada táctica, reagrupación y otra vez al ataque sin cuartel. */
   noQuarter?: boolean;
 }
@@ -1413,6 +1420,8 @@ export function launchMission(
   if (orders.fleetName?.trim()) m.fleetName = orders.fleetName.trim().slice(0, 40);
   if (orders.flagship && ((v.ships[orders.flagship] ?? 0) > 0 || v.damaged.some((d) => d.id === orders.flagship))) m.flagship = orders.flagship;
   if (orders.jointId != null) m.jointId = orders.jointId;
+  if (orders.fireOrder && orders.fireOrder !== "equilibrado") m.fireOrder = orders.fireOrder;
+  if (orders.fleetStance && orders.fleetStance !== "asaltar") m.fleetStance = orders.fleetStance;
   if (kind === "comercio") m.trade = { sellAll: orders.trade?.sellAll ?? true, buy: { ...(orders.trade?.buy ?? {}) } };
   if (kind === "ataque" || kind === "escolta") {
     m.doctrine = orders.doctrine ?? (kind === "escolta" ? "defensa" : "asalto");
@@ -1493,6 +1502,13 @@ export function sendFleets(
     if (!r.ok) return out.length === 0 ? r : { ok: true, value: out };
     out.push(r.value);
   }
+  // Fase 8: «proteger a» otra flota del mismo envío.
+  fleets.forEach((f, i) => {
+    const pi = f.orders?.protects;
+    const m = out[i];
+    if (!m || pi === undefined || pi === i || !out[pi] || f.orders?.fleetStance !== "proteger") return;
+    m.escortOf = out[pi]!.id;
+  });
   return { ok: true, value: out };
 }
 
@@ -1639,7 +1655,23 @@ export function missionFleet(state: GameState, m: Mission, p: Planet, name: stri
     supply: m.loaded ?? emptySupplies(), specialCharges: { ...missionLoads(m) },
     fuel: missionFuelLeft(m),
     rows: rowsFor(formationById(state, m.formation ?? "linea_cerrada"), [...Object.keys(m.ships), ...m.damaged.map((d) => d.id)], SHIP_CLASSES),
+    ...(m.fireOrder ? { fireOrder: m.fireOrder } : {}),
+    ...(m.fleetStance ? { stance: m.fleetStance } : {}),
+    ...(m.flagship ? { flagship: m.flagship } : {}),
   };
+}
+
+/** Fase 8: flotas de un ataque conjunto, con «proteger a» traducido al índice de la flota protegida. */
+export function teamFleets(state: GameState, team: Mission[], p: Planet, t: number): FleetInput[] {
+  return team.map((x) => {
+    const f = missionFleet(state, x, p, missionFleetName(state, x), missionCommander(state, x), x.doctrine ?? "asalto", t);
+    if (x.fleetStance === "proteger") {
+      const i = team.findIndex((y) => y.id === x.escortOf);
+      if (i >= 0) f.protects = i;
+      else delete f.stance;
+    }
+    return f;
+  });
 }
 
 // ───────────────────────────── Formaciones ─────────────────────────────
@@ -1726,6 +1758,9 @@ export function burnAmmo(m: Mission, side: SideResult, index = 0): NonNullable<B
   };
 }
 
+/** Fase 8: bonos de investigación a la guerra electrónica. */
+export const EWAR_TECH = { powerPerLevel: 0.05, eccmPerLevel: 0.04, eccmMax: 0.4 };
+
 export function playerBonus(research: Record<TechId, number>): NonNullable<SideInput["bonus"]> {
   const w = TECH_BONUS.weaponPerLevel;
   const r = (t: TechId) => research[t] ?? 0;
@@ -1744,6 +1779,9 @@ export function playerBonus(research: Record<TechId, number>): NonNullable<SideI
     hull: TECH_BONUS.compositeHullPerLevel * r("materiales_compuestos") + TECH_BONUS.alloyHullPerLevel * r("aleaciones_avanzadas"),
     vsDefense: TECH_BONUS.bombardPerLevel * r("bombardeo_orbital"),
     armor: TECH_BONUS.compositeHullPerLevel * r("materiales_compuestos") + TECH_BONUS.alloyHullPerLevel * r("aleaciones_avanzadas"),
+    // Fase 8: Guerra electrónica (+5 %/nivel de potencia) y Sensores (−4 %/nivel a la interferencia enemiga).
+    ewar: EWAR_TECH.powerPerLevel * r("guerra_electronica"),
+    eccm: Math.min(EWAR_TECH.eccmMax, EWAR_TECH.eccmPerLevel * r("sensores")),
   };
 }
 
@@ -1993,7 +2031,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   const team = [m, ...jointPartners(state, m, t)];
   const attacker: SideInput = {
     name: p.name,
-    fleets: team.map((x) => missionFleet(state, x, p, missionFleetName(state, x), missionCommander(state, x), x.doctrine ?? "asalto", t)),
+    fleets: teamFleets(state, team, p, t),
     bonus: playerBonus(state.research),
   };
   const defender = nestFleet(nest, "defensa", nest.ships, true);
@@ -2022,6 +2060,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   awardXp(state, p, battle.atacante, battle.defensor, outcome, t, team.map((x) => x.officerId));
   nest.debris.ferrita += battle.debris.ferrita;
   nest.debris.silicio += battle.debris.silicio;
+  addDebrisGoods(nest, battle.debrisGoods);
 
   let loot: Resources | undefined;
   let bounty: number | undefined;
@@ -2179,9 +2218,19 @@ function espionage(state: GameState, nest: PirateNest, t: number) {
   addReport(state, { at: t, kind: "espionaje", title: `Espionaje de ${nest.name}`, outcome: "informe", intel: nest.intel, advice: scanAdvice(nest.ships, nest.defenses), nestId: nest.id });
 }
 
+/** Fase 8: suma a unos escombros los bienes manufacturados que dejó una batalla. */
+export function addDebrisGoods(place: { debrisGoods?: Partial<Record<MaterialId, number>> }, g: Partial<Record<MaterialId, number>> | undefined) {
+  if (!g) return;
+  for (const [k, n] of Object.entries(g) as [MaterialId, number][]) {
+    if (!(n > 0)) continue;
+    (place.debrisGoods ??= {})[k] = (place.debrisGoods[k] ?? 0) + n;
+  }
+}
+
 function recycle(state: GameState, m: Mission, t: number) {
   const target = m.target;
-  const debris = target.type === "nido" ? state.nests.find((n) => n.id === target.nestId)!.debris : getPlanet(state, (target as { planetId: string }).planetId).debris;
+  const place = target.type === "nido" ? state.nests.find((n) => n.id === target.nestId)! : getPlanet(state, (target as { planetId: string }).planetId);
+  const debris = place.debris;
   const cap = cargoCapacity(m.ships, m.damaged) - (m.cargo.ferrita + m.cargo.silicio + m.cargo.helio3);
   const total = debris.ferrita + debris.silicio;
   const k = total <= cap ? 1 : cap / total;
@@ -2191,7 +2240,15 @@ function recycle(state: GameState, m: Mission, t: number) {
   debris.silicio -= got.silicio;
   m.cargo.ferrita += got.ferrita;
   m.cargo.silicio += got.silicio;
-  addReport(state, { at: t, kind: "reciclaje", title: `Reciclaje en ${targetName(state, m.target)}`, outcome: "informe", collected: got, nestId: target.type === "nido" ? target.nestId : undefined });
+  // Fase 8: placas, componentes e imanes entre los escombros (a la bodega de carga, si caben).
+  let salvage: Goods | undefined;
+  if (place.debrisGoods) {
+    const took = stowGoods([m], place.debrisGoods as Goods);
+    for (const [g, n] of Object.entries(took) as [MaterialId, number][]) place.debrisGoods[g] = Math.max(0, (place.debrisGoods[g] ?? 0) - n);
+    if (Object.values(place.debrisGoods).every((n) => !(n! > 0))) delete place.debrisGoods;
+    if (Object.keys(took).length > 0) salvage = took;
+  }
+  addReport(state, { at: t, kind: "reciclaje", title: `Reciclaje en ${targetName(state, m.target)}`, outcome: "informe", collected: got, ...(salvage ? { salvage } : {}), nestId: target.type === "nido" ? target.nestId : undefined });
 }
 
 function explore(state: GameState, m: Mission, c: Coords, t: number) {
@@ -3089,6 +3146,10 @@ export function setGuard(state: GameState, planetId: string, patch: Partial<Plan
   if (patch.ammoPct !== undefined) g.ammoPct = Math.max(0, Math.min(100, Math.round(patch.ammoPct)));
   if (patch.fuelPct !== undefined) g.fuelPct = Math.max(0, Math.min(100, Math.round(patch.fuelPct)));
   if (patch.doctrine) g.doctrine = patch.doctrine;
+  if (patch.fireOrder) {
+    if (patch.fireOrder === "equilibrado") delete g.fireOrder;
+    else g.fireOrder = patch.fireOrder;
+  }
   if (patch.others) g.others = patch.others;
   if (patch.formation) g.formation = patch.formation;
   if (patch.orbitalPosture && patch.orbitalPosture in POSTURES) {
@@ -3372,7 +3433,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (gGroups.length > 0) {
     fleets.push({
       name: officer ? `Flota defensora de ${officer.name}` : `Flota defensora de ${p.name}`, commander: cmd, doctrine: g.doctrine, groups: gGroups,
-      supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0, fleeCost,
+      supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0, fleeCost, ...(g.fireOrder ? { fireOrder: g.fireOrder } : {}),
       rows: rowsFor(formationById(state, g.formation ?? "pantalla"), [...Object.keys(split.guard), ...split.guardDamaged.map((d) => d.id)], SHIP_CLASSES),
     });
     roles.push("guard");
@@ -3451,6 +3512,7 @@ function raidArrives(state: GameState, raidIdx: number) {
     p.defenses = after;
     p.debris.ferrita += battle.debris.ferrita;
     p.debris.silicio += battle.debris.silicio;
+    addDebrisGoods(p, battle.debrisGoods);
     won = battle.winner === "defensor";
     breached = battle.winner === "atacante";
     awardXp(state, p, battle.defensor, battle.atacante, won ? "victoria" : battle.winner === "empate" ? "empate" : "derrota", t, officer?.id);

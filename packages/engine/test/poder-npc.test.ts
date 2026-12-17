@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  NPC_POWER, advance, createGame, eventReachable, fitFleet, fitToPlayer, fleetRatio, newEvent, playerForce, shipsForce, worldPower, worldOf,
+  LOOT_FILL, NPC_POWER, advance, createGame, eventReachable, fitFleet, fitToPlayer, fleetRatio, newEvent, playerForce, raiderCargo, scaleLoot, shipsForce, worldPower, worldOf,
   type GameState,
 } from "../src/index";
 
@@ -37,8 +37,25 @@ describe("Fase 5c · poder de piratas y NPC", () => {
       const r = fleetRatio(g, e.ships!);
       expect(r).toBeGreaterThan(NPC_POWER.fleetMin - 0.08);
       expect(r).toBeLessThan(NPC_POWER.fleetMax + 0.08);
-      expect(e.loot!.ferrita).toBe(Math.round(1000 * Math.min(2, Math.max(0.5, r))));
+      // Fase 8: el botín crece con la flota y un convoy de botín lleva sus bodegas llenas en parte.
+      expect(e.loot!.ferrita).toBeGreaterThanOrEqual(Math.round(1000 * Math.min(2, Math.max(0.5, r))));
+      const total = e.loot!.ferrita + e.loot!.silicio + e.loot!.helio3;
+      expect(total).toBeGreaterThanOrEqual(raiderCargo(e.ships!) * LOOT_FILL.botin_pirata![0] * 0.99);
     }
+  });
+
+  it("Fase 8: el botín de un convoy pirata crece con su tamaño (no 20 mil recursos en una flota de 1.500 naves)", () => {
+    const loot = { ferrita: 13734, silicio: 7464, helio3: 2704 };
+    const small = { caza_ligero: 11, fragata: 3, destructor: 1 };
+    const big = { caza_ligero: 1100, fragata: 300, destructor: 100 };
+    const out = scaleLoot("botin_pirata", loot, small, big, 1, 0.5);
+    const total = out.ferrita + out.silicio + out.helio3;
+    expect(total).toBeGreaterThan(300_000);
+    expect(total).toBeLessThanOrEqual(raiderCargo(big));
+    // Un suceso cuyo botín no va en la flota enemiga crece más despacio (raíz del crecimiento).
+    const other = scaleLoot("mineros", loot, small, big, 1, 0.5);
+    expect(other.ferrita).toBeGreaterThan(loot.ferrita * 5);
+    expect(other.ferrita).toBeLessThan(out.ferrita);
   });
 
   it("los jefes de élite salen por encima de ti", () => {
