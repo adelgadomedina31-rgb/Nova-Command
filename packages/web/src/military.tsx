@@ -23,6 +23,7 @@ import { CLASS_ORDER, HullChip, SHIP_CATS, shipCategory, type ShipCat } from "./
 import { ScanPanel, TerrainLine } from "./defense";
 import { FormationPicker, slotsOf } from "./formations";
 import { BattleViewer } from "./battleviewer";
+import { BattleDetails, BattleSummaryView } from "./report-battle";
 import { AmmoIcon, BasicAmmoCards, SpecialAboardPanel, SpecialAmmoPanel, ammoSlotsOf, picksToLoads, useAmmoSlots, type AmmoPicks } from "./ammo-ui";
 import { ForceCard, FleetGroupsPanel, SlotMeters, SlotsExplainer } from "./fleetforce";
 import { DockedFleet } from "./fleetdock";
@@ -1163,7 +1164,7 @@ export function ReportsView({ game, planet, act, rerender, focus }: { game: Game
           </div>
         ))}
       </section>
-      {open && <ReportDetail game={game} report={open} onDelete={() => act((g) => deleteReport(g, open.id))} onPlan={setPlan} />}
+      {open && <ReportDetail key={open.id} game={game} report={open} onDelete={() => act((g) => deleteReport(g, open.id))} onPlan={setPlan} />}
       {plan && (
         <MissionComposer
           key={JSON.stringify(plan)}
@@ -1191,6 +1192,7 @@ function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; 
   const sideName = (k: "atacante" | "defensor") => b?.names?.[k] ?? (k === "atacante" ? "Atacante" : "Defensor");
   const meT = npc ? sideName(meKey) : "Tus fuerzas";
   const themT = npc ? sideName(themKey) : "Enemigo";
+  const [showDetail, setShowDetail] = useState(false);
   return (
     <section className="panel repdetail">
       <div className="card-head">
@@ -1205,86 +1207,61 @@ function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; 
       </div>
       {b && me && them && (
         <>
-          <div className="small">{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
-          {b.regroupedAfter != null && (
-            <div className="small warn-note">⚔ ¡A muerte!: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
-          )}
-          {b.terrainId && <TerrainLine terrainId={b.terrainId} prefix="Terreno" />}
-          {r.siege?.posture && r.siege.posture !== "media" && (
-            <div className="small muted">Postura orbital: {POSTURES[r.siege.posture].name.toLowerCase()} (terreno natural: {TERRAINS[r.siege.naturalTerrain ?? ""]?.name.toLowerCase() ?? "—"}).</div>
-          )}
-          {r.formations && (r.formations.atacante || r.formations.defensor) && (
-            <div className="small muted">
-              Formaciones: {r.playerSide === "atacante" ? "tú" : "ellos"} {r.formations.atacante ?? "sin formación"} · {r.playerSide === "atacante" ? "ellos" : "tú"} {r.formations.defensor ?? "solo defensas"}
-            </div>
-          )}
-          {r.fleetNames && r.fleetNames.length > 1 && (
-            <div className="joint-note small">⚔ Ataque conjunto: {r.fleetNames.join(", ")} combatieron juntas en la misma batalla.</div>
-          )}
-          {me?.fleetUsed && me.fleetUsed.some((f) => Object.keys(f.byType ?? {}).length > 1) && (
-            <div className="small muted">
-              Munición mezclada: {me.fleetUsed.flatMap((f) => Object.entries(f.byType ?? {})).map(([t, n]) => `${num(n)} cargas de ${AMMO_TYPES[t]?.name.toLowerCase() ?? t}`).join(", ")}. Cada arma eligió la que más daño hacía a su blanco.
-            </div>
-          )}
           <BattleViewer report={r} />
-          <FireSummary me={me} them={them} names={npc ? [meT, themT] : undefined} />
-          {!npc && <CombatExtras me={me} them={them} />}
-          <div className="lbl mt">Ronda a ronda</div>
-          <div className="tblwrap">
-            <table className="tbl rounds">
-              <thead>
-                <tr>
-                  <th rowSpan={2}>Ronda</th>
-                  <th colSpan={4} className="grp">{meT}</th>
-                  <th colSpan={4} className="grp">{themT}</th>
-                  <th rowSpan={2}></th>
-                </tr>
-                <tr>
-                  <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
-                  <th>Naves</th><th>Moral</th><th>Impactos</th><th>Daño</th>
-                  <th>Fase</th>
-                </tr>
-              </thead>
-              <tbody>
-                {b.rounds.map((x) => (
-                  <tr key={x.round}>
-                    <td>{x.round === 0 ? "Inicio" : x.round}</td>
-                    <td>{x[meKey].ships}</td>
-                    <td>{Math.round(x[meKey].morale)}</td>
-                    <td className="mono nowrap">{x.fire ? `${num(x.fire[meKey].hits)} / ${num(x.fire[meKey].shots)}` : "—"}</td>
-                    <td className="mono">{x.fire ? compact(x.fire[meKey].damage) : "—"}</td>
-                    <td>{x[themKey].ships}</td>
-                    <td>{Math.round(x[themKey].morale)}</td>
-                    <td className="mono nowrap">{x.fire ? `${num(x.fire[themKey].hits)} / ${num(x.fire[themKey].shots)}` : "—"}</td>
-                    <td className="mono">{x.fire ? compact(x.fire[themKey].damage) : "—"}</td>
-                    <td className="small muted nowrap">{x.phase ?? ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {(me.fire || them.fire) && (
-            <div className="sides stack">
-              <FireTable title={npc ? `Fuego de ${meT}` : "Tu fuego por armas"} side={me} />
-              <FireTable title={npc ? `Fuego de ${themT}` : "Fuego enemigo"} side={them} />
-            </div>
-          )}
-          <div className="sides stack">
-            <Losses title={meT} side={me} />
-            <Losses title={themT} side={them} />
-          </div>
-          {(b.debris.ferrita > 0 || b.debris.silicio > 0) && (
-            <div className="debris-box">
-              <div className="small">Escombros de la batalla: <Amts res={b.debris} /></div>
-              {site && left ? (
-                <div className="row nomt">
-                  <span className="small">Quedan <Amts res={left} /> {site.site === "planeta" ? "en la órbita" : "en el nido"}.</span>
-                  <button className="btn small pri" onClick={() => onPlan(recyclePlan(site))}>Reciclar</button>
+          <BattleSummaryView
+            report={r}
+            kind={KIND_TEXT[r.kind]}
+            when={clock(r.at)}
+            chips={[
+              ...(r.fleetNames && r.fleetNames.length > 1 ? [`${r.fleetNames.length} flotas juntas`] : []),
+              ...(r.formations?.[meKey] ? [`Formación: ${r.formations[meKey]}`] : []),
+              ...(r.siege?.posture && r.siege.posture !== "media" ? [`Postura: ${POSTURES[r.siege.posture].name.toLowerCase()}`] : []),
+              ...(b.regroupedAfter != null ? [`¡A muerte! desde la ronda ${b.regroupedAfter}`] : []),
+            ]}
+            debris={{
+              debris: b.debris,
+              left: left && (left.ferrita > 0 || left.silicio > 0) ? left : null,
+              where: site ? "Ya se recogieron" : "Recógelos con recicladores",
+              onRecycle: site && left && (left.ferrita > 0 || left.silicio > 0) ? () => onPlan(recyclePlan(site)) : undefined,
+            }}
+          />
+          <button className={`rb-more ${showDetail ? "open" : ""}`} onClick={() => setShowDetail(!showDetail)} aria-expanded={showDetail}>
+            {showDetail ? "Ocultar informe detallado" : "Ver informe detallado · rondas, armas y números"}
+          </button>
+          {showDetail && (
+            <BattleDetails
+              report={r}
+              notes={
+                <div className="rb-notes small">
+                  <div>{b.reason} · {b.roundsFought} {b.roundsFought === 1 ? "ronda" : "rondas"}</div>
+                  {b.regroupedAfter != null && (
+                    <div className="warn-note">⚔ ¡A muerte!: empate tras {b.regroupedAfter} rondas; la flota se retiró tácticamente, se reagrupó y volvió a atacar hasta un resultado definitivo.</div>
+                  )}
+                  {b.terrainId && <TerrainLine terrainId={b.terrainId} prefix="Terreno" />}
+                  {r.siege?.posture && r.siege.posture !== "media" && (
+                    <div className="muted">Postura orbital: {POSTURES[r.siege.posture].name.toLowerCase()} (terreno natural: {TERRAINS[r.siege.naturalTerrain ?? ""]?.name.toLowerCase() ?? "—"}).</div>
+                  )}
+                  {r.formations && (r.formations.atacante || r.formations.defensor) && (
+                    <div className="muted">
+                      Formaciones: {r.playerSide === "atacante" ? "tú" : "ellos"} {r.formations.atacante ?? "sin formación"} · {r.playerSide === "atacante" ? "ellos" : "tú"} {r.formations.defensor ?? "solo defensas"}
+                    </div>
+                  )}
+                  {r.fleetNames && r.fleetNames.length > 1 && <div className="joint-note">⚔ Ataque conjunto: {r.fleetNames.join(", ")} combatieron juntas en la misma batalla.</div>}
+                  {me.fleetUsed && me.fleetUsed.some((f) => Object.keys(f.byType ?? {}).length > 1) && (
+                    <div className="muted">
+                      Munición mezclada: {me.fleetUsed.flatMap((f) => Object.entries(f.byType ?? {})).map(([t, n]) => `${num(n)} cargas de ${AMMO_TYPES[t]?.name.toLowerCase() ?? t}`).join(", ")}. Cada arma eligió la que más daño hacía a su blanco.
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div className="small muted">{site ? "Ya se recogieron." : "Recógelos con recicladores."}</div>
-              )}
-            </div>
+              }
+              extra={<CombatExtras me={me} them={them} npc={npc} />}
+              losses={
+                <div className="sides stack">
+                  <Losses title={meT} side={me} />
+                  <Losses title={themT} side={them} />
+                </div>
+              }
+            />
           )}
         </>
       )}
@@ -1363,67 +1340,6 @@ function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; 
   );
 }
 
-const fireTotals = (side: SideResult) => {
-  const t = { shots: 0, hits: 0, shield: 0, hull: 0 };
-  for (const f of Object.values(side.fire ?? {})) {
-    t.shots += f!.shots;
-    t.hits += f!.hits;
-    t.shield += f!.shield;
-    t.hull += f!.hull;
-  }
-  return t;
-};
-const pct = (a: number, b: number) => (b > 0 ? `${Math.round((100 * a) / b)} %` : "—");
-
-/** Resumen del intercambio de fuego: cuánto se disparó, cuánto acertó y cuánto daño hizo cada lado. */
-function FireSummary({ me, them, names }: { me: SideResult; them: SideResult; names?: [string, string] }) {
-  if (!me.fire && !them.fire) return null;
-  const a = fireTotals(me);
-  const b = fireTotals(them);
-  return (
-    <div className="fire-sum">
-      <div>
-        <div className="lbl">{names ? `Fuego de ${names[0]}` : "Tu fuego"}</div>
-        <div><b className="mono">{num(a.shots)}</b> disparos · <b className="mono">{num(a.hits)}</b> impactos <span className="nowrap">({pct(a.hits, a.shots)})</span></div>
-        <div className="small muted">Daño: {compact(a.shield)} a escudos · {compact(a.hull)} a cascos</div>
-      </div>
-      <div>
-        <div className="lbl">{names ? `Fuego de ${names[1]}` : "Fuego enemigo"}</div>
-        <div><b className="mono">{num(b.shots)}</b> disparos · <b className="mono">{num(b.hits)}</b> impactos <span className="nowrap">({pct(b.hits, b.shots)})</span></div>
-        <div className="small muted">Daño: {compact(b.shield)} a escudos · {compact(b.hull)} a cascos</div>
-      </div>
-    </div>
-  );
-}
-
-function FireTable({ title, side }: { title: string; side: SideResult }) {
-  const rows = Object.entries(side.fire ?? {}).filter(([, f]) => f!.shots > 0) as [WeaponFamily, NonNullable<SideResult["fire"]>[WeaponFamily]][];
-  if (rows.length === 0) return <div><div className="lbl">{title}</div><div className="small muted">No disparó.</div></div>;
-  return (
-    <div>
-      <div className="lbl">{title}</div>
-      <div className="tblwrap">
-        <table className="tbl">
-          <thead>
-            <tr><th>Armas</th><th>Disparos</th><th>Aciertos</th><th>A escudos</th><th>A cascos</th></tr>
-          </thead>
-          <tbody>
-            {rows.map(([fam, f]) => (
-              <tr key={fam}>
-                <td>{FAMILIES[fam].name}</td>
-                <td className="mono">{num(f!.shots)}</td>
-                <td className="mono nowrap">{num(f!.hits)} <span className="muted">({pct(f!.hits, f!.shots)})</span></td>
-                <td className="mono">{compact(f!.shield)}</td>
-                <td className="mono">{compact(f!.hull)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
 function Losses({ title, side }: { title: string; side: SideResult }) {
   return (
     <div>
@@ -1459,7 +1375,8 @@ function Losses({ title, side }: { title: string; side: SideResult }) {
 }
 
 /** Defensa de punto, subsistemas dañados y reparaciones en combate. */
-function CombatExtras({ me, them }: { me: SideResult; them: SideResult }) {
+function CombatExtras({ me, them, npc }: { me: SideResult; them: SideResult; npc?: boolean }) {
+  if (npc) return null;
   const lines: string[] = [];
   if ((me.missilesFaced ?? 0) > 0) lines.push(`Tu defensa de punto derribó ${num(me.intercepted ?? 0)} de ${num(me.missilesFaced!)} misiles y torpedos.`);
   if ((them.missilesFaced ?? 0) > 0) lines.push(`Su defensa de punto derribó ${num(them.intercepted ?? 0)} de tus ${num(them.missilesFaced!)} misiles y torpedos.`);
