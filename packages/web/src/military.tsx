@@ -13,10 +13,10 @@ import {
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
   embassyLevel, EMBASSY, worldById, civOfWorld, TEMPERS, PACTS, POSTURES,
-  seenNest, seenWorld,
+  seenNest, seenWorld, productionRequirements, PRODUCTION_BY_ID,
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
-import { CostLine, NumInput, type Act } from "./common";
+import { CostLine, NumInput, ReqList, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -188,6 +188,38 @@ const NO_SHIPS: Record<MissionKind, string> = {
   comercio: "Necesitas cargueros (Astillero pequeño 1, Propulsión de combustión 2). Puedes añadir escolta.",
   escolta: "No tienes naves de combate atracadas.",
 };
+
+/** Nave imprescindible de las misiones de asentamiento (sin ella no sale nada). */
+const SETTLER: Partial<Record<MissionKind, string>> = { colonizacion: "colonizadora", puesto: "colonizadora", terraformacion: "terraformadora" };
+
+/**
+ * Colonizar, montar un puesto avanzado o terraformar sin la nave que hace
+ * falta: se dice claro qué falta, dónde hay una y qué pide fabricarla.
+ */
+function SettlerHint({ game, planet, kind, available }: { game: GameState; planet: Planet; kind: MissionKind; available: Record<string, number> }) {
+  const need = SETTLER[kind];
+  if (!need || (available[need] ?? 0) > 0) return null;
+  const name = SHIP_CLASSES[need]!.name;
+  const elsewhere = game.planets.filter((p) => p.id !== planet.id && ((p.ships[need] ?? 0) > 0 || p.damaged.some((d) => d.id === need)));
+  const queued = game.planets.some((p) => Object.values(p.production).some((q) => q.some((it) => it.unitId === need && it.count > it.done)));
+  const reqs = productionRequirements(planet, need, game.research, game);
+  const locked = reqs.some((r) => !r.ok);
+  return (
+    <div className="note-hint small">
+      <div><b>Falta una {name.toLowerCase()} en {planet.name}.</b> Es la única nave que puede {kind === "terraformacion" ? "terraformar" : kind === "puesto" ? "fundar un puesto avanzado" : "fundar una colonia"}{kind === "terraformacion" ? "" : ", y se queda allí al llegar"}.</div>
+      {elsewhere.length > 0 && <div>Tienes {elsewhere.length === 1 ? "una" : "naves"} en {elsewhere.map((p) => p.name).join(", ")}: envía la misión desde allí.</div>}
+      {queued && <div>Ya hay una en fabricación: espera a que salga del astillero.</div>}
+      {!elsewhere.length && !queued && (locked ? (
+        <>
+          <div>Para fabricarla en {planet.name} te falta:</div>
+          <ReqList reqs={reqs} />
+        </>
+      ) : (
+        <div>Ya puedes fabricarla: ve a {FACILITY_NAMES[PRODUCTION_BY_ID[need]!.facility]} y encárgala.</div>
+      ))}
+    </div>
+  );
+}
 
 /** Cuántas naves de cada tipo se proponen al abrir el compositor. */
 function initialPick(kind: MissionKind, id: string, max: number, squadronSeats: number, cluster = false): number {
@@ -570,8 +602,9 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           )}
           <div className="cmp-sec">
             <div className="lbl">Naves de {multi ? d.name || "la flota" : "la misión"}</div>
+            <SettlerHint game={game} planet={planet} kind={plan.kind} available={available} />
             {ids.length === 0 ? (
-              <div className="muted small">{NO_SHIPS[plan.kind]}</div>
+              !SETTLER[plan.kind] && <div className="muted small">{NO_SHIPS[plan.kind]}</div>
             ) : (
               <ShipPicker ids={ids} available={myFree} sel={d.sel} setSel={(sel) => setD({ sel })} />
             )}
