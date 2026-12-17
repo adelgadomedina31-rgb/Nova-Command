@@ -18,7 +18,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -647,23 +647,55 @@ export interface Contract {
   doneAt?: number;
 }
 
-/** Ruta automática de cargueros entre dos asentamientos propios. */
+/** Fase 7: lo que se mueve en una regla de ruta (un recurso, un bien o «todos los bienes»). */
+export type RouteItem = ItemId | "bienes";
+
+/**
+ * Regla de una ruta logística para un recurso o bien:
+ * - exportar: lleva todo lo que pase de `level` en el origen (el origen se queda con `level`);
+ * - importar: lleva lo que falte para que el destino tenga `level`.
+ */
+export interface RouteRule {
+  item: RouteItem;
+  mode: "exportar" | "importar";
+  level: number;
+}
+
+/** Por qué una ruta está en pausa (se reanuda sola cuando se arregla). */
+export type RoutePauseReason = "sin_naves" | "sin_escolta" | "destino_lleno" | "sin_helix" | "bloqueo" | "nada" | "fallo";
+
+/** Ruta logística automática entre dos asentamientos propios (Fase 7). */
 export interface Route {
   id: number;
   /** Jugador dueño de la ruta (multijugador). */
   owner: string;
   from: string;
   to: string;
+  /** Reglas por recurso: exportar excedente o importar hasta un mínimo. */
+  rules: RouteRule[];
+  /** Naves de carga: siempre las mismas (fijas) o las libres del origen en cada viaje (auto). */
+  assign: "fijas" | "auto";
+  /** Naves fijas de la ruta (con `assign: "fijas"`). */
   ships: Record<string, number>;
-  /** Lo que se deja siempre en el origen. */
-  keep: Resources;
-  /** Llevar también los bienes (raros y refinados). */
-  goods: boolean;
+  /** Auto: como mucho cuántas naves de carga lleva un viaje. */
+  maxShips?: number;
+  /** Auto: cuántas naves de carga se quedan siempre libres en el origen. */
+  reserve?: number;
+  /** Escolta armada opcional: naves de guerra que acompañan cada viaje. */
+  escort?: Record<string, number>;
   active: boolean;
   missionId: number | null;
-  /** Si no había nada que llevar, cuándo se vuelve a intentar. */
+  /** Si no pudo salir, cuándo se vuelve a intentar. */
   nextTryAt: number | null;
+  /** Por qué no salió el último intento (se borra al salir). */
+  pause?: { reason: RoutePauseReason; detail: string; since: number } | null;
   trips: number;
+  /** Unidades enviadas en total (recursos y bienes). */
+  sent?: number;
+  /** Antiguo (hasta v25): lo que se dejaba en el origen. Ahora reglas de «exportar». */
+  keep?: Resources;
+  /** Antiguo (hasta v25): llevar también los bienes. Ahora la regla «bienes». */
+  goods?: boolean;
 }
 
 export interface GameState {

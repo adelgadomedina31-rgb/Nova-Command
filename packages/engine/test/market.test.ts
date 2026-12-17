@@ -286,7 +286,14 @@ describe("convoyes, contratos y rutas", () => {
     col.ships = { carguero_ligero: 4 };
     const home = g.planets[0]!;
     home.resources = { ferrita: 0, silicio: 0, helio3: 0 };
-    const r = createRoute(g, col.id, "p1", { carguero_ligero: 4 }, { ferrita: 0, silicio: 0, helio3: 2000 }, true, T0);
+    // Fase 7: la ruta no llena el destino por encima de sus almacenes.
+    home.buildings.almacen_ferrita = 14;
+    home.buildings.almacen_silicio = 14;
+    home.buildings.tanque_helio3 = 14;
+    const r = createRoute(g, {
+      from: col.id, to: "p1", assign: "fijas", ships: { carguero_ligero: 4 },
+      rules: [{ item: "ferrita", mode: "exportar", level: 0 }, { item: "silicio", mode: "exportar", level: 0 }, { item: "helio3", mode: "exportar", level: 2000 }, { item: "bienes", mode: "exportar", level: 0 }],
+    }, T0);
     expect(r.ok).toBe(true);
     advance(g, T0 + 60 * HOUR);
     const route = g.routes[0]!;
