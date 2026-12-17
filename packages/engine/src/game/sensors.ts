@@ -15,6 +15,7 @@
 import { SHIP_CLASSES } from "../data/ships";
 import type { AttackObjective } from "../data/pirates";
 import { pushLog, type GameState, type Raid } from "./state";
+import { phalanxCover } from "./moons";
 
 export const SENSORS = {
   /** Parte del vuelo que ves venir sin Sensores. */
@@ -47,7 +48,7 @@ export interface RaidIntel {
   objective?: AttackObjective;
 }
 
-/** Parte del vuelo que verás venir (0–0,55). `extra` suma bonos (flotas cerca, Phalanx lunar más adelante). */
+/** Parte del vuelo que verás venir (0–0,55). `extra` suma bonos (flotas cerca, Phalanx lunar). */
 export function warningFraction(sensorLevel: number, extra = 0): number {
   return Math.min(SENSORS.maxFraction, SENSORS.baseFraction + SENSORS.perLevel * sensorLevel + extra);
 }
@@ -85,7 +86,9 @@ export function raidSize(ships: Record<string, number>): RaidSize {
 export function stampDetection(state: GameState, raid: Raid, source: string, civ = false): void {
   const level = state.research.sensores ?? 0;
   const flight = Math.max(0, raid.arriveAt - raid.launchAt);
-  const fraction = warningFraction(level, fleetNear(state, originOf(state, raid)) ? SENSORS.nearbyFleetBonus : 0);
+  const target = state.planets.find((p) => p.id === raid.planetId);
+  const phalanx = target ? phalanxCover(state, target.coords, target.owner)?.bonus ?? 0 : 0;
+  const fraction = warningFraction(level, (fleetNear(state, originOf(state, raid)) ? SENSORS.nearbyFleetBonus : 0) + phalanx);
   let at = raid.arriveAt - flight * fraction;
   at = Math.min(at, raid.arriveAt - SENSORS.minWarningMs);
   raid.detectedAt = Math.round(Math.max(raid.launchAt, at));

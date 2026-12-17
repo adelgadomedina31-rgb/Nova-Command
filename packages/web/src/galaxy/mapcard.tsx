@@ -164,7 +164,7 @@ export function MapCard({ game, at, onClose, onPlan, onDetail }: {
         <div className="small">{e.text}</div>
         <div className="small muted">{def.hint}{e.endAt > game.now ? ` Termina en ${left(e.endAt)}.` : ""}</div>
         {(() => {
-          const known = eventShipsKnown(e);
+          const known = eventShipsKnown(e, game);
           if (known) return <><div className="small">{shipsLine(known)}</div><PowerTag p={seenFleet(game, known)} /></>;
           return e.ships ? <PowerTag p={null} unknown="manda una sonda para ver qué lleva" /> : null;
         })()}

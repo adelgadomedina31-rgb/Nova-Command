@@ -256,7 +256,7 @@ export function enqueueRepair(state: GameState, planetId: string, unitId: string
   if (!f || f === "centro_defensa") return { ok: false, reason: "Esa unidad no se repara en un astillero" };
   if (p.buildings[f] < 1) return { ok: false, reason: `Requiere ${FACILITY_NAMES[f]}` };
   if (f === "dique_lunar" && !dockCanRepair(p, unitId))
-    return { ok: false, reason: "El dique lunar repara cazas y fragatas desde el nivel 2, y destructores y cruceros desde el 4 en lunas medianas o grandes" };
+    return { ok: false, reason: "El dique lunar repara cazas y fragatas desde el nivel 2, destructores y cruceros desde el 4 y naves grandes desde el 6 (en lunas medianas o grandes). Las capitales, nunca" };
   if (p.production[f].length >= MAX_PRODUCTION_QUEUE) return { ok: false, reason: "La cola de la instalación está llena" };
   const q = repairQuote(p, unitId);
   if (q.count === 0) return { ok: false, reason: "No hay naves dañadas de esa clase" };
@@ -3516,7 +3516,11 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (nestAlive) for (const [id, n] of Object.entries(pirateSurvivors)) add(nest.ships, id, n);
 
   const outcome: BattleReport["outcome"] = won ? "victoria" : breached ? "derrota" : "empate";
-  const satellitesLost = Math.min(satellites, Math.round(satelliteLosses(createRng(battleSeed(state, raid.id * 23)), satellites, outcome) * POSTURES[ground.posture].satelliteLoss));
+  // Los satélites solares viven en órbita baja: si la flota pelea en órbita alta o
+  // media, solo caen si el enemigo la vence y llega a la órbita y las defensas.
+  const satellitesExposed = ground.posture === "baja" || breached || reachedOrbit(battle);
+  const satellitesLost = !satellitesExposed ? 0
+    : Math.min(satellites, Math.round(satelliteLosses(createRng(battleSeed(state, raid.id * 23)), satellites, outcome) * POSTURES[ground.posture].satelliteLoss));
   if (satellites > 0) {
     p.ships.satelite_solar = satellites - satellitesLost;
     if (p.ships.satelite_solar <= 0) delete p.ships.satelite_solar;
@@ -3579,7 +3583,17 @@ export function enqueueDefenseRepair(state: GameState, planetId: string, unitId:
   return { ok: true, value: q.cost };
 }
 
-/** Satélites solares que caen en un ataque al planeta: siempre alguno, aunque ganes. */
+/** ¿Llegó el atacante a la órbita del planeta (minas, escudos, defensas) durante el asedio? */
+export function reachedOrbit(battle: BattleResult | undefined): boolean {
+  if (!battle) return false;
+  const orbit = [SIEGE_LAYERS[ORBITAL_LAYER]!, SIEGE_LAYERS[GROUND_LAYER]!];
+  return battle.rounds.some((r) => !!r.phase && orbit.some((name) => r.phase!.endsWith(name)));
+}
+
+/**
+ * Satélites solares que caen en un ataque al planeta cuando quedan expuestos
+ * (órbita baja, o el enemigo llega a la órbita): siempre alguno, aunque ganes.
+ */
 export function satelliteLosses(rng: { next(): number }, have: number, outcome: BattleReport["outcome"]): number {
   if (have <= 0) return 0;
   const k = SATELLITE_LOSSES[outcome === "victoria" ? "victoria" : outcome === "derrota" ? "derrota" : "empate"];

@@ -49,9 +49,9 @@ export const TERRAIN_EFFECTS: Record<string, string> = {
 export type OrbitalPosture = "alta" | "media" | "baja";
 
 export const POSTURES: Record<OrbitalPosture, { name: string; text: string; fleeCost: number; satelliteLoss: number }> = {
-  alta: { name: "Órbita alta", text: "Combate en espacio abierto, lejos de todo: la flota huye más fácil (el salto cuesta un 40 % menos de hélix).", fleeCost: 0.6, satelliteLoss: 1 },
-  media: { name: "Órbita media", text: "Combate en el terreno natural del planeta.", fleeCost: 1, satelliteLoss: 1 },
-  baja: { name: "Órbita baja", text: "Busca cobertura (asteroides o nebulosa), pero huir cuesta un 50 % más de hélix y caen más satélites solares.", fleeCost: 1.5, satelliteLoss: 1.5 },
+  alta: { name: "Órbita alta", text: "Combate en espacio abierto, lejos de todo: la flota huye más fácil (el salto cuesta un 40 % menos de hélix). Los satélites solares solo caen si el enemigo vence a tu flota y llega a la órbita.", fleeCost: 0.6, satelliteLoss: 1 },
+  media: { name: "Órbita media", text: "Combate en el terreno natural del planeta. Los satélites solares solo caen si el enemigo vence a tu flota y llega a la órbita.", fleeCost: 1, satelliteLoss: 1 },
+  baja: { name: "Órbita baja", text: "Busca cobertura (asteroides o nebulosa), pero huir cuesta un 50 % más de hélix y se pelea entre los satélites solares: caen siempre, y más.", fleeCost: 1.5, satelliteLoss: 1.5 },
 };
 
 /**

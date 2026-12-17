@@ -161,7 +161,7 @@ export function FleetModal({ game, planet, act, at, onClose }: { game: GameState
   if (!e || e.done) return <Modal title="Ya no está en vuelo" sub="Flota" onClose={onClose}><div className="small muted">Esta flota ya llegó a su destino.</div></Modal>;
   const def = WORLD_EVENTS[e.kind];
   const friendly = def.side === "amiga";
-  const ships = eventShipsKnown(e);
+  const ships = eventShipsKnown(e, game);
   const count = Object.values(e.ships ?? {}).reduce((a, n) => a + n, 0);
   return (
     <Modal title={e.title} sub={`${def.side === "enemiga" ? "Hostil" : friendly ? "Amiga" : "Neutral"} · ${def.name}`} onClose={onClose}>

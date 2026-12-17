@@ -33,6 +33,8 @@ export type BuildingId =
   | "astillero_orbital"
   // Lunas: atraque, reabastecimiento y reparación.
   | "dique_lunar"
+  // Fase 6: Red Phalanx lunar (aviso de incursiones y vigilancia de sistemas vecinos).
+  | "phalanx_lunar"
   // Fase 5: economía profunda.
   | "extractor_raros"
   | "refineria"
@@ -242,7 +244,13 @@ export const BUILDINGS = {
     id: "dique_lunar", name: "Dique lunar", kind: "industria",
     baseCost: { ferrita: 5000, silicio: 3000, helio3: 1000 }, costGrowth: 2, energyUse: 8,
     requires: { base_lunar: 1 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
-    description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar hélix y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. No fabrica naves.",
+    description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar hélix y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. Nivel 6 (muelle avanzado, lunas medianas o grandes): también naves grandes. No fabrica naves.",
+  }),
+  phalanx_lunar: def({
+    id: "phalanx_lunar", name: "Red Phalanx lunar", kind: "ciencia",
+    baseCost: { ferrita: 20000, silicio: 40000, helio3: 20000 }, costGrowth: 2, energyUse: 20,
+    requires: { base_lunar: 2 }, requiresTech: { sensores: 3 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
+    description: "Vigila los sistemas a tantos saltos como su nivel (en esta galaxia). Las incursiones contra tus mundos bajo su cobertura se ven venir antes: +5 % del vuelo por nivel (con el tope de los Sensores, 55 %). Y ves las naves de los sucesos a su alcance sin mandar sondas.",
   }),
 } as Record<BuildingId, BuildingDef>;
 
