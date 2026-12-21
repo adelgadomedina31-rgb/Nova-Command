@@ -6,7 +6,7 @@
  * «Terraformación»…) solo cuentan si llevan nivel («Escudos 3») o van detrás
  * de «Investiga».
  */
-import { BUILDINGS, TECHS, type BuildingId, type TechId } from "@nova/engine";
+import { BUILDINGS, NPC_WORLD_KINDS, TECHS, type BuildingId, type TechId } from "@nova/engine";
 import type { GoToKind } from "./goto";
 
 export interface NameLink { kind: GoToKind; id: string; text: string; name: string }
@@ -27,11 +27,14 @@ const ALIASES: { name: string; kind: GoToKind; id: BuildingId | TechId; level?: 
   { name: "Comercio", kind: "tecnologia", id: "comercio", level: true },
 ];
 
+/** «Puerto comercial» es también un tipo de mundo vecino. */
+const WORLD_NAMES = new Set(Object.values(NPC_WORLD_KINDS).map((k) => k.name));
+
 interface Entry { kind: GoToKind; id: string; name: string; level: boolean }
 const ENTRIES = new Map<string, Entry>();
 for (const a of ALIASES) ENTRIES.set(a.name, { kind: a.kind, id: a.id, name: (a.kind === "edificio" ? BUILDINGS[a.id as BuildingId] : TECHS[a.id as TechId]).name, level: !!a.level });
 for (const t of Object.values(TECHS)) ENTRIES.set(t.name, { kind: "tecnologia", id: t.id, name: t.name, level: NEEDS_LEVEL.has(t.id) });
-for (const b of Object.values(BUILDINGS)) ENTRIES.set(b.name, { kind: "edificio", id: b.id, name: b.name, level: false });
+for (const b of Object.values(BUILDINGS)) ENTRIES.set(b.name, { kind: "edificio", id: b.id, name: b.name, level: WORLD_NAMES.has(b.name) });
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NAMES = [...ENTRIES.keys()].sort((a, b) => b.length - a.length).map(esc).join("|");

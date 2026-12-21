@@ -28,6 +28,7 @@ describe("enlaces en los textos", () => {
     expect(links("Investiga Guerra electrónica y suma fragatas")).toHaveLength(1);
     expect(linkParts("Sensores y guerra electrónica")).toBeNull();
     expect(linkParts("sube los sensores")).toBeNull();
+    expect(linkParts("Puerto comercial de la Liga")).toBeNull(); // un mundo vecino, no el edificio
   });
 
   it("prefiere el nombre largo y no parte cantidades", () => {
