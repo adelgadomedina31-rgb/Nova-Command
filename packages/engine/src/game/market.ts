@@ -18,7 +18,7 @@ import { createRng } from "../rng";
 import { advance } from "./economy";
 import { processRoutesAt, routesNextEvent } from "./logistics";
 import { addStock, freeStock, goodsTotal } from "./industry";
-import { distance, holdsOf, loadVolumes, type FleetCheck } from "./fleet";
+import { distance, holdsOf, loadVolumes, reprocessYield, type FleetCheck } from "./fleet";
 import { getPlanet, homePlanet, pushLog, type Contract, type GameState, type MarketOrder, type Mission, type Planet } from "./state";
 
 const HOUR = 3_600_000;
@@ -548,10 +548,7 @@ export function merchantTrade(state: GameState, planetId: string, from: Resource
   return { ok: true, value: got };
 }
 
-export const reprocessYield = (state: GameState) =>
-  Math.min(TRADE.reprocessMax, TRADE.reprocessBase + TRADE.reprocessPerLevel * (state.research.reprocesado ?? 0));
-
-/** Lo que devuelve reprocesar `n` unidades (naves sanas o defensas) en la refinería. */
+/** Lo que devuelve reprocesar `n` defensas o satélites en la refinería (las naves, en el Dique de reparaciones: enqueueScrap). */
 export function reprocessQuote(state: GameState, unitId: string, n: number): Resources {
   const c = SHIP_CLASSES[unitId];
   const out = emptyResources();
@@ -567,6 +564,7 @@ export function reprocess(state: GameState, planetId: string, unitId: string, n:
   if ((p.buildings.refineria ?? 0) < 1) return fail("Hace falta una refinería");
   const c = SHIP_CLASSES[unitId];
   if (!c || !PRODUCTION_BY_ID[unitId]) return fail("Eso no se puede reprocesar");
+  if (!c.immobile) return fail("Las naves se desguazan en el Dique de reparaciones");
   const k = Math.floor(n);
   if (!(k > 0)) return fail("Elige cuántas");
   const pool = c.immobile && unitId !== "satelite_solar" ? p.defenses : p.ships;

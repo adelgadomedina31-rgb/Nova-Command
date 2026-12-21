@@ -325,7 +325,7 @@ Object.assign(TECHS, {
     id: "reprocesado", name: "Reprocesado", branch: "Comercio y logística",
     baseCost: { ferrita: 1500, silicio: 1500, helio3: 500 }, costGrowth: 2, lab: 2,
     requires: { refinado: 1 },
-    effect: "Reprocesar naves y defensas en la refinería devuelve el 50 % de su coste, +5 % por nivel (como mucho, el 80 %).",
+    effect: "Desguazar naves en el Dique de reparaciones y reprocesar defensas en la Refinería devuelve el 50 % de su coste, +5 % por nivel (como mucho, el 80 %).",
   }),
   catalisis_helix: t({
     id: "catalisis_helix", name: "Catálisis de hélix", branch: "Química y energía",

@@ -98,7 +98,7 @@ export function FleetView({ game, planet, act, onPirates }: { game: GameState; p
         )}
         {Object.keys(damagedBy).length > 0 && (
           <>
-            <div className="lbl mt">Dañadas (vuelan con menos casco)</div>
+            <div className="lbl mt">Dañadas (vuelan con menos casco; el Dique de reparaciones arregla varias a la vez)</div>
             {Object.entries(damagedBy).map(([id, n]) => {
               const q = repairQuote(planet, id);
               const f = repairFacility(planet, id);

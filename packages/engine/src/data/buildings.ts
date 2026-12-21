@@ -70,9 +70,11 @@ export type BuildingId =
   | "extractor_menas"
   // Puestos avanzados: radar de espacio profundo y muelle de atraque.
   | "antena_espacio"
-  | "muelle_atraque";
+  | "muelle_atraque"
+  // Dique de reparaciones: repara varias naves a la vez y desguaza.
+  | "dique_reparacion";
 
-export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "ciencia" | "defensa" | "diplomacia";
+export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "astillero" | "municion" | "ciencia" | "defensa" | "diplomacia";
 
 /** Rasgos del planeta que condicionan algunos edificios. */
 export type PlanetTrait = "atmosfera" | "agua";
@@ -192,13 +194,13 @@ export const BUILDINGS = {
     description: "Investiga tecnologías. Más nivel, investigación más rápida.",
   }),
   hangar: def({
-    id: "hangar", name: "Hangar de cazas", kind: "industria",
+    id: "hangar", name: "Hangar de cazas", kind: "astillero",
     baseCost: { ferrita: 400, silicio: 200, helio3: 100 }, costGrowth: 2, energyUse: 10,
     requiresTech: { ingenieria_estructural: 1 },
     description: "Construye cazas. Cada nivel acelera su producción.",
   }),
   astillero_pequeno: def({
-    id: "astillero_pequeno", name: "Astillero pequeño", kind: "industria",
+    id: "astillero_pequeno", name: "Astillero pequeño", kind: "astillero",
     baseCost: { ferrita: 800, silicio: 400, helio3: 200 }, costGrowth: 2, energyUse: 15,
     requires: { hangar: 2 }, requiresTech: { ingenieria_estructural: 2 },
     description: "Fragatas, sondas, cargueros y recicladores.",
@@ -211,7 +213,7 @@ export const BUILDINGS = {
     description: "Construye las defensas del planeta. Su nivel limita cuáles.",
   }),
   astillero_mediano: def({
-    id: "astillero_mediano", name: "Astillero mediano", kind: "industria",
+    id: "astillero_mediano", name: "Astillero mediano", kind: "astillero",
     baseCost: { ferrita: 6000, silicio: 4000, helio3: 1500 }, costGrowth: 2, energyUse: 25,
     requires: { astillero_pequeno: 4 }, requiresTech: { ingenieria_estructural: 3 },
     description: "Cruceros, cruceros pesados y sus variantes, y la nave terraformadora.",
@@ -230,7 +232,7 @@ export const BUILDINGS = {
     description: "Forma oficiales que mandan las flotas y entrena tripulaciones. Cada nivel: un oficial más; entrena oficiales hasta el nivel de academia ÷ 2 (máx. 4) y pilotos hasta Experimentado.",
   }),
   fabrica_municion: def({
-    id: "fabrica_municion", name: "Arsenal", kind: "industria",
+    id: "fabrica_municion", name: "Arsenal", kind: "municion",
     baseCost: { ferrita: 1500, silicio: 800, helio3: 400 }, costGrowth: 2, energyUse: 12,
     requires: { centro_defensa: 1 }, requiresTech: { quimica_municion: 1 },
     onlyOn: EVERYWHERE,
@@ -238,13 +240,13 @@ export const BUILDINGS = {
     description: "Repone solo el depósito de munición básica con ferrita y silicio (las flotas cargan de ahí al salir) y fabrica munición especial en su propia cola, que pide bienes intermedios: lingotes de titanio, circuitos básicos y polvo de neodimio. En una luna es más pequeño: la mitad de depósito.",
   }),
   astillero_orbital: def({
-    id: "astillero_orbital", name: "Astillero orbital", kind: "industria",
+    id: "astillero_orbital", name: "Astillero orbital", kind: "astillero",
     baseCost: { ferrita: 40000, silicio: 25000, helio3: 10000 }, costGrowth: 2, energyUse: 40,
     requires: { astillero_mediano: 8 }, requiresTech: { materiales_compuestos: 4 },
     description: "Dique en órbita para naves grandes: cruceros de batalla, acorazados y bombarderos de línea.",
   }),
   dique_lunar: def({
-    id: "dique_lunar", name: "Dique lunar", kind: "industria",
+    id: "dique_lunar", name: "Dique lunar", kind: "astillero",
     baseCost: { ferrita: 5000, silicio: 3000, helio3: 1000 }, costGrowth: 2, energyUse: 8,
     requires: { base_lunar: 1 }, onlyOn: ["luna"], moonMax: [3, 6, 10],
     description: "Muelle de atraque: las flotas pueden estacionarse en la luna, volver aquí de sus misiones y repostar hélix y munición de la luna. Nivel 2: repara cazas y fragatas. Nivel 4 en lunas medianas o grandes: también destructores y cruceros. Nivel 6 (muelle avanzado, lunas medianas o grandes): también naves grandes. No fabrica naves.",
@@ -269,7 +271,7 @@ Object.assign(BUILDINGS, {
     id: "refineria", name: "Refinería", kind: "industria",
     baseCost: { ferrita: 4000, silicio: 2500, helio3: 1000 }, costGrowth: 1.8, energyUse: 15,
     requires: { fabrica_robots: 2 }, requiresTech: { refinado: 1 }, onlyOn: ["planeta", "luna"], moonMax: [3, 5, 8],
-    description: "Química de combustible: refina en hélix el helio-3 que tienes guardado en el tanque, y permite reprocesar naves y defensas. Las aleaciones, los componentes, las placas y los imanes ya no salen de aquí: salen de la Fundición, la Laminadora, la Planta electromagnética y la Fábrica de componentes.",
+    description: "Química de combustible: refina en hélix el helio-3 que tienes guardado en el tanque, y permite reprocesar defensas (las naves se desguazan en el Dique de reparaciones). Las aleaciones, los componentes, las placas y los imanes ya no salen de aquí: salen de la Fundición, la Laminadora, la Planta electromagnética y la Fábrica de componentes.",
   }),
   puerto_comercial: def({
     id: "puerto_comercial", name: "Puerto comercial", kind: "almacen",
@@ -338,7 +340,7 @@ Object.assign(BUILDINGS, {
     description: "Naves climatizadas para los productos acabados: aleaciones, componentes, placas de titanio e imanes. El tope es para todos juntos; al 100 %, la Laminadora, la Fábrica de componentes y la línea de imanes se frenan.",
   }),
   cargador_celdas: def({
-    id: "cargador_celdas", name: "Cargador de celdas", kind: "energia",
+    id: "cargador_celdas", name: "Cargador de celdas", kind: "municion",
     baseCost: { ferrita: 1200, silicio: 1800, helio3: 300 }, costGrowth: 1.7,
     requires: { fabrica_municion: 1 }, requiresTech: { ingenieria_energetica: 1 }, onlyOn: EVERYWHERE, moonMax: [2, 4, 6],
     description: "Carga las celdas de energía del depósito de munición (la munición básica de láseres, plasma y armas iónicas) con energía de la red, al ritmo que elijas: gasta 2 de energía de la red y 3 de silicio por celda, solo mientras carga. No toca las baterías. Sin él, la armería de un planeta carga unas pocas por hora. Comparte casilla con el Arsenal.",
@@ -402,7 +404,7 @@ Object.assign(BUILDINGS, {
     description: "El corazón del imperio, solo en la capital: cada nivel es una nueva era. Lo primero que se construye; sin él no hay laboratorio ni astilleros. Cada era pide hitos (minas, colonias, lunas, tecnologías), cuesta mucho y tarda horas reales (los robots no lo aceleran). Marca el tope de nivel de edificios (5 + 3 por era) y de tecnologías (2 + 2 por era), qué naves puedes fabricar, tu rango y tu capacidad de mando: 10 puntos y 4 más por nivel (colonia 3, luna 1, puesto avanzado 0,5). Con nivel 8 deja fabricar naves capitales en colonias con Astillero orbital 8, a coste ×4.",
   }),
   astillero_capital: def({
-    id: "astillero_capital", name: "Astillero Capital", kind: "industria",
+    id: "astillero_capital", name: "Astillero Capital", kind: "astillero",
     baseCost: { ferrita: 60000, silicio: 40000, helio3: 20000 }, costGrowth: 2, energyUse: 45,
     requires: { astillero_orbital: 4 }, requiresTech: { aleaciones_avanzadas: 5 }, onlyCapital: true,
     description: "Gradas gigantes en órbita de la capital: imprescindible para las naves XL (dreadnought, portanaves, titán, nodrizas y carguero colosal), que salen de la cola del Astillero orbital. Cada nivel acelera esas naves. Sin él, solo una colonia con Astillero orbital 8 y la capital con Alto Mando 8 las fabrica, a coste ×4.",
@@ -424,10 +426,20 @@ Object.assign(BUILDINGS, {
     description: "Solo en puestos avanzados. Vigila los sistemas a tantos saltos como su nivel (en esta galaxia). Las flotas que salen de esa zona contra cualquiera de tus asentamientos se detectan antes: +5 % del vuelo por nivel (con el tope de los Sensores, 55 %). Los nidos piratas a su alcance dejan de estar ocultos.",
   }),
   muelle_atraque: def({
-    id: "muelle_atraque", name: "Muelle de atraque", kind: "industria",
+    id: "muelle_atraque", name: "Muelle de atraque", kind: "astillero",
     baseCost: { ferrita: 2000, silicio: 1500, helio3: 500 }, costGrowth: 1.8, energyUse: 5,
     onlyOn: ["puesto"],
     description: "Solo en puestos avanzados. Atraque para flotas: tus naves pueden tener base aquí, volver aquí de sus misiones y salir en rutas logísticas hacia la capital o tus colonias. No fabrica ni repara naves.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Dique de reparaciones: ver data/production.ts (REPAIR_DOCK) para plazas y tiempos.
+  dique_reparacion: def({
+    id: "dique_reparacion", name: "Dique de reparaciones", kind: "astillero",
+    baseCost: { ferrita: 2000, silicio: 1200, helio3: 400 }, costGrowth: 2, energyUse: 15,
+    requires: { hangar: 2 }, requiresTech: { ingenieria_estructural: 2 },
+    description: "Repara y desguaza naves y cazas sin ocupar los astilleros. Trabaja en varias a la vez: tiene 3 plazas y una más por nivel. Un caza ocupa 1, una nave ligera 2, una mediana 3, una grande 6 y una capital 12. Cada nivel también acelera el trabajo.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

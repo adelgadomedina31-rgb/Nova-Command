@@ -73,7 +73,7 @@ export function battleXp(ownPoints: number, enemyPoints: number, outcome: "victo
 /** Naves de una clase de un planeta (atracadas, dañadas, reparándose y en misión). */
 export function classCount(state: GameState, p: Planet, classId: string): number {
   let n = (p.ships[classId] ?? 0) + p.damaged.filter((d) => d.id === classId).length;
-  for (const q of Object.values(p.production)) for (const it of q) if (it.kind === "reparacion" && it.unitId === classId) n += it.count - it.done;
+  for (const q of Object.values(p.production)) for (const it of q) if (it.kind !== "unidad" && it.unitId === classId) n += it.count - it.done;
   for (const m of state.missions) if (m.planetId === p.id) n += (m.ships[classId] ?? 0) + m.damaged.filter((d) => d.id === classId).length;
   return n;
 }

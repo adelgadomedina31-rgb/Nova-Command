@@ -6,25 +6,25 @@
  */
 import type { ReactNode } from "react";
 import {
-  Anchor, BatteryCharging, Boxes, Crown, Drill, Cpu, Lock, Factory, Flame, FlaskConical, Layers, Magnet, Fuel, Handshake, Landmark, Pickaxe, ShieldHalf, Warehouse, Zap, type LucideIcon,
+  Anchor, BatteryCharging, Boxes, Crown, Drill, Cpu, Lock, Factory, Flame, FlaskConical, Layers, Magnet, Fuel, Handshake, Landmark, Bomb, Pickaxe, Rocket, Wrench, ShieldHalf, Warehouse, Zap, type LucideIcon,
 } from "lucide-react";
 import { BUILDINGS, SHIP_CLASSES, hullClassOf, type BuildingId } from "@nova/engine";
 import { buildingArt, unitArt } from "./res";
 
 const KIND_ICON: Record<string, LucideIcon> = {
-  mina: Pickaxe, energia: Zap, almacen: Warehouse, industria: Factory, ciencia: FlaskConical, defensa: ShieldHalf, diplomacia: Handshake,
+  mina: Pickaxe, energia: Zap, almacen: Warehouse, industria: Factory, astillero: Rocket, municion: Bomb, ciencia: FlaskConical, defensa: ShieldHalf, diplomacia: Handshake,
 };
 const ID_ICON: Partial<Record<string, LucideIcon>> = {
   fundicion: Flame, laminadora: Layers, planta_electromagnetica: Magnet, fabrica_componentes: Cpu,
   planta_helix: Fuel, deposito_helix: Fuel, planta_baterias: BatteryCharging, banco_baterias: BatteryCharging, puerto_comercial: Landmark,
   almacen_menas: Boxes, almacen_intermedios: Boxes, almacen_refinados: Boxes, boveda: Lock, cargador_celdas: BatteryCharging,
-  alto_mando: Crown, astillero_capital: Anchor, extractor_menas: Drill,
+  alto_mando: Crown, astillero_capital: Anchor, extractor_menas: Drill, dique_reparacion: Wrench,
 };
 const KIND_TINT: Record<string, string> = {
-  mina: "#ff9a3c", energia: "#ffd36b", almacen: "#8fa6c9", industria: "#ff9a3c", ciencia: "#35d0e6", defensa: "#ff6b6b", diplomacia: "#4fd18b",
+  mina: "#ff9a3c", energia: "#ffd36b", almacen: "#8fa6c9", industria: "#ff9a3c", astillero: "#5fb4ff", municion: "#f3c14b", ciencia: "#35d0e6", defensa: "#ff6b6b", diplomacia: "#4fd18b",
 };
 const KIND_TAG: Record<string, string> = {
-  mina: "Extracción", energia: "Energía", almacen: "Almacén", industria: "Industria", ciencia: "Ciencia", defensa: "Defensa", diplomacia: "Diplomacia",
+  mina: "Extracción", energia: "Energía", almacen: "Almacén", industria: "Industria", astillero: "Astillero", municion: "Munición", ciencia: "Ciencia", defensa: "Defensa", diplomacia: "Diplomacia",
 };
 
 /** Siluetas de casco por clase (vista lateral, proa a la derecha). */

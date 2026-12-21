@@ -590,6 +590,12 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   31: (raw) => ({ ...raw, schemaVersion: 32, blockades: (raw.blockades as unknown[]) ?? [] }),
   // v32 → v33 (Fase 10): plantillas de misión del asistente. Empiezan vacías.
   32: (raw) => ({ ...raw, schemaVersion: 33, missionTemplates: (raw.missionTemplates as unknown[]) ?? [] }),
+  // v33 → v34: Dique de reparaciones, con su propia cola. El edificio empieza a
+  // nivel 0 y lo que ya se reparaba en los astilleros termina allí.
+  33: (raw) => ({
+    ...raw, schemaVersion: 34,
+    planets: ((raw.planets as Raw[]) ?? []).map((p) => ({ ...p, production: { ...emptyProduction(), ...((p.production as Raw) ?? {}) } })),
+  }),
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */

@@ -25,6 +25,7 @@
 | `game/state.ts` | Estado de la partida e inicio igual para todos. |
 | `game/economy.ts` | Producción, energía, almacenes, casillas, colas de construcción e investigación, y `advance`. |
 | `game/fleet.ts` | Fabricación y reparación, límites de flota, misiones con viaje y combustible, nidos piratas, incursiones e informes. |
+| `game/fleet.ts` · Dique de reparaciones | `dique_reparacion` (solo planetas) repara y desguaza por tandas: 3 plazas + 1 por nivel (caza 1, S 2, M 3, L 6, XL 12), varias órdenes a la vez (`dockOrders` en `orders.ts`). Cada nave tarda ×0,75 de fabricarla (en su astillero ×0,5, de una en una); lo que no cabe va a su astillero. El desguace devuelve el 50–80 % según Reprocesado, la mitad si el casco está a 0. La Refinería solo reprocesa defensas y satélites. |
 | `game/army.ts` | Fase 4: oficiales y academia, tripulaciones con experiencia, entrenamiento y munición especial. |
 | `data/ammo.ts` | Lotes de munición especial: requisitos, coste y capacidad del polvorín. |
 | `game/colonies.ts` | Colonias, puestos avanzados, lunas y terraformación: comprobaciones, casillas y fundación. |
