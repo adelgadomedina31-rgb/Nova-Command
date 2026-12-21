@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p packages/web/tsconfig.json --noEmit",
     "sim:combate": "tsx tools/sim/combate.ts",
     "sim:economia": "tsx tools/sim/economia.ts",
-    "sim:campana": "tsx tools/sim/campana.ts"
+    "sim:campana": "tsx tools/sim/campana.ts",
+    "sim:fase9": "tsx tools/sim/fase9.ts"
   },
   "devDependencies": {
     "@types/node": "22.20.7",

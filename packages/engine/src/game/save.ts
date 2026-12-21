@@ -585,6 +585,9 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   // v30 → v31: escuadrones con órdenes dentro de las flotas, las misiones y la
   // defensa del planeta. Son opcionales: sin escuadrones todo ataca como antes.
   30: (raw) => ({ ...raw, schemaVersion: 31 }),
+  // v31 → v32 (Fase 9): bloqueos orbitales. Nidos y civilizaciones empiezan
+  // sin recordar nada de tu flota (IA adaptativa): aprenden en las próximas batallas.
+  31: (raw) => ({ ...raw, schemaVersion: 32, blockades: (raw.blockades as unknown[]) ?? [] }),
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */

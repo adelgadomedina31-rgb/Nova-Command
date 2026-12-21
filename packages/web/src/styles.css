@@ -2495,3 +2495,17 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .sq-rep.o-atacar { border-left-color: #ff7b6b; }
 .sq-bar { height: 6px; border-radius: 3px; background: #2a1520; overflow: hidden; }
 .sq-bar i { display: block; height: 100%; background: #4ecdc4; }
+
+/* Fase 9: bloqueos orbitales */
+.blockade-banner { align-items: stretch; }
+.blockade-banner .grow { flex: 1; display: grid; gap: 10px; }
+.blockade-row + .blockade-row { border-top: 1px solid #5a2430; padding-top: 8px; }
+.blockade-row .card-head { margin-bottom: 4px; }
+.blockade-row .row, .blockade-panel .row { margin-top: 8px; align-items: center; gap: 10px; flex-wrap: wrap; }
+.route-risk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.risk-meter { display: inline-block; width: 64px; height: 6px; border-radius: 3px; background: #ffffff18; overflow: hidden; vertical-align: middle; }
+.risk-meter > i { display: block; height: 100%; background: linear-gradient(90deg, #4fbf8a, #e0b04a 50%, #e05a5a); }
+.adapt-line { margin-top: 4px; }
+.route-risk .t-bad { color: var(--bad); }
+.route-risk .t-warn { color: var(--warn); }
+.route-risk .t-good { color: var(--good); }

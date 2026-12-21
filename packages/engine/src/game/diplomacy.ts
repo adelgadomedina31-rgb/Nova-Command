@@ -30,6 +30,8 @@ import { stampDetection } from "./sensors";
 import { homePlanet, pushLog, type BattleReport, type GameState, type Mission, type PirateNest, type Planet, type Raid } from "./state";
 import { fight, freshWorldId, gapToEmpire, lostOf, midway, newEvent, npcTravelMs, outcomeOf, scaleShips, shareLoot, spawnDebris, splitDefenses, sysGap, winGoods, worldOf } from "./world";
 import { securityAt } from "./fleet";
+import { adaptFleet, adaptStale, observe } from "./adapt";
+import { playerPower, relOf, worldPower, type PowerSeen } from "./power";
 
 const H = 3_600_000;
 const gh = (state: GameState, h: number) => (h * H) / state.speed;
@@ -98,19 +100,29 @@ function note(state: GameState, c: Civ, at: number, text: string, tone: CivNote[
   if (log) pushLog(state, { at, type: "diplomacia", civId: c.id, text: `${c.name}: ${text}` });
 }
 
-/** Fuerza militar de una civilización (coste de sus naves y defensas, en miles). */
+/**
+ * Fase 9: poder de una civilización, en la misma escala que el tuyo: la base,
+ * 30 por el nivel de su mundo mayor y la fuerza de todas sus flotas y
+ * defensas juntas (las de todos sus mundos).
+ */
 export function civPower(state: GameState, c: Civ): number {
-  let p = 0;
-  for (const w of civWorlds(state, c)) {
-    for (const src of [w.ships, w.defenses]) {
-      for (const [id, n] of Object.entries(src)) {
-        const k = SHIP_CLASSES[id]?.cost;
-        if (k) p += (n * (k.ferrita + k.silicio + k.helio3)) / 1000;
-      }
-    }
+  const worlds = civWorlds(state, c);
+  if (worlds.length === 0) return 0;
+  const ships: Record<string, number> = {};
+  const defenses: Record<string, number> = {};
+  for (const w of worlds) {
+    for (const [id, n] of Object.entries(w.ships)) ships[id] = (ships[id] ?? 0) + n;
+    for (const [id, n] of Object.entries(w.defenses)) defenses[id] = (defenses[id] ?? 0) + n;
   }
-  return Math.round(p);
+  return worldPower({ level: Math.max(...worlds.map((w) => w.level)), ships, defenses });
 }
+
+/** Una civilización frente a ti (poder contra poder). */
+export const seenCiv = (state: GameState, c: Civ): PowerSeen => {
+  const value = civPower(state, c);
+  const mine = playerPower(state);
+  return { kind: "poder", value, mine, rel: relOf(value / Math.max(1, mine)) };
+};
 
 /** Lo que planea (solo con Inteligencia en la Embajada). */
 export function civIntent(state: GameState, c: Civ): string {
@@ -455,6 +467,8 @@ export function attackWorld(state: GameState, m: Mission, t: number) {
   }
   const c = civOfWorld(state, w);
   if (c && !c.war) startWar(state, c, t, "jugador");
+  // Fase 9: recuerdan lo que traes (IA adaptativa).
+  if (c) c.adapt = observe(c.adapt, { ...m.ships, ...Object.fromEntries(m.damaged.map((d) => [d.id, 1])) }, t);
   const objective = m.objective ?? "saqueo";
   // Si vienes a borrarlo del mapa, una parte de su flota se aparta para escoltar
   // la evacuación: no entra en la batalla en órbita y huye antes del asalto a la superficie.
@@ -631,7 +645,8 @@ function launchAttack(state: GameState, c: Civ, at: number, rng: ReturnType<type
   const p = [...targets].sort((a, b) => sysGap(from.coords, a.coords) - sysGap(from.coords, b.coords))[0]!;
   const lvl = Math.min(5, from.level + 1);
   const k = (1 + Math.min(1, 0.2 * c.war!.attacks)) * (c.temper === "belicosa" ? 1.3 : 1);
-  const ships = scaleShips(npcGarrison("fortaleza", lvl).ships, k);
+  // Fase 9: su flota de ataque lleva lo que mejor contrarresta lo que te vieron.
+  const ships = adaptFleet(scaleShips(npcGarrison("fortaleza", lvl).ships, k), adaptStale(c.adapt, at, state.speed) ? undefined : c.adapt, lvl);
   const garrison = scaleShips(from.ships, 0.5);
   for (const [id, n] of Object.entries(garrison)) {
     ships[id] = (ships[id] ?? 0) + n;

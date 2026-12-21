@@ -12,7 +12,7 @@ import {
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
   RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus, eventShipsKnown, seenFleet, seenNest, seenRaid, seenWorld,
 } from "@nova/engine";
-import { PowerTag } from "./galaxy/power-tag";
+import { AdaptNote, PowerTag } from "./galaxy/power-tag";
 import { NumInput, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amts, GoodsLine, ItemIcon, UnitIcon } from "./res";
@@ -429,6 +429,7 @@ function NestModal({ game, planet, n, nav, onClose, onPlan }: { game: GameState;
         <Tile k="Tu fuerza" v={st.label} s={`flota de ${planet.name}`} tone={st.cls === "none" ? undefined : st.cls} />
       </div>
       {!dead && <PowerTag p={seenNest(game, n)} />}
+      {!dead && n.intel && <AdaptNote mem={n.adapt} tier={n.tier} />}
       {!dead && <div className="small muted">El poder de los piratas cuenta solo sus flotas y defensas (no sus edificios) y se compara con la fuerza de toda tu flota y defensas.{n.intel ? "" : " Sin espiar es una estimación."}</div>}
       {dead ? (
         <div className="small">Destruido. {n.gone ? "No volverá: otra banda se instalará en otro sistema." : `Reaparece más fuerte el ${clock(n.respawnAt ?? game.now)}.`}</div>

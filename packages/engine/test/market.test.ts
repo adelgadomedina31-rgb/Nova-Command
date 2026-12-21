@@ -219,7 +219,9 @@ describe("convoyes, contratos y rutas", () => {
     expect(r.trade!.bought.xenon).toBe(500);
     // Una incursión pirata puede llevarse algo del planeta después de descargar.
     expect(g.planets[0]!.goods.xenon).toBeGreaterThan(450);
-    expect(g.planets[0]!.resources.helio3).toBeGreaterThan(he0 - 5000);
+    // …o destruirlo en un bombardeo: se descuenta lo que dicen los informes de defensa.
+    const raided = g.reports.reduce((a, x) => a + (x.loot?.helio3 ?? 0) + (x.siege?.destroyed?.helio3 ?? 0), 0);
+    expect(g.planets[0]!.resources.helio3).toBeGreaterThan(he0 - 5000 - raided);
     expect(g.credits).toBeLessThan(100_000);
   });
 

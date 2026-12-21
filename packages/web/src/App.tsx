@@ -1,3 +1,4 @@
+import { BlockadeBanner } from "./blockade-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BUILDINGS, CHAIN_LINES, PLANTS, linesOf, lineRate, type PlantId, SHIP_CLASSES, TECHS, advance, setHelixPct, setBatteryPct, setCellPct, batteriesOf, batteryPlantMax, helixCapacity, bunkerCapacity, buildingRepairCost, repairBuilding, fleetLimits, buildCost, buildTimeMs, buildingLock, canBuild,
@@ -530,6 +531,7 @@ function Game(props: {
         <ResourceBar game={g} planet={planet} />
       </header>
 
+      <BlockadeBanner game={g} act={act} hide={view === "guardia" ? planet.id : undefined} />
       <RaidBanner game={g} planet={planet} onIntercept={(raidId) => setIntercept({ kind: "ataque", target: { type: "incursion", raidId, planetId: planet.id } })} />
       {intercept && <MissionComposer key={JSON.stringify(intercept)} game={g} planet={planet} plan={intercept} act={act} onClose={() => setIntercept(null)} />}
 
@@ -1251,6 +1253,9 @@ function describe(e: GameEvent): string {
       return `${e.name} vuelve a casa tras su cautiverio`;
     case "diplomacia":
       return `Diplomacia · ${e.text}`;
+    case "bloqueo":
+      return e.phase === "empieza" ? `¡${e.name} bloquea la órbita de un mundo tuyo! Sus rutas se paran hasta que lo rompas`
+        : e.phase === "roto" ? `Bloqueo roto: ${e.name} se retira` : `${e.name} levanta el bloqueo y se va`;
   }
 }
 

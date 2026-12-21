@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 31;
+export const SCHEMA_VERSION = 32;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -333,6 +333,8 @@ export interface PirateNest {
   foundingUntil?: number;
   /** Un jefe de élite lo refuerza: naves que se irán con él. */
   elite?: { eventId: number; ships: Record<string, number> };
+  /** Fase 9: lo que recuerda de tu flota (se rearma con lo que mejor la contrarresta). */
+  adapt?: AdaptMemory;
 }
 
 export type MissionKind =
@@ -533,6 +535,41 @@ export interface Raid {
   civ?: boolean;
 }
 
+/**
+ * Fase 9: bloqueo orbital. Una flota hostil que se queda en la órbita de un
+ * mundo tras vencer: corta sus rutas y sus vuelos civiles hasta que la rompes
+ * o se va sola (ver game/blockade.ts).
+ */
+export interface Blockade {
+  id: number;
+  /** Dueño del mundo bloqueado. */
+  owner: string;
+  /** Quién bloquea: un nido («nest:<id>»), una civilización («civ:<id>») o, en multijugador, otro jugador. */
+  by: string;
+  /** Nombre de quien bloquea (nido o civilización). */
+  name: string;
+  nestId?: string;
+  civId?: string;
+  worldId?: string;
+  planetId: string;
+  ships: Record<string, number>;
+  pilots: number;
+  since: number;
+  /** Se levanta sola a esta hora (las naves vuelven a casa). */
+  until: number;
+  /** Convoyes detenidos y batallas libradas contra él. */
+  stopped?: number;
+  fights?: number;
+}
+
+/** Fase 9: lo que un nido o una civilización recuerda de tu flota (IA adaptativa, ver game/adapt.ts). */
+export interface AdaptMemory {
+  /** Parte del valor de tus naves de combate que vio por familia (suma 1). */
+  mix: Record<"caza" | "ligera" | "media" | "pesada", number>;
+  at: number;
+  battles: number;
+}
+
 export interface BattleReport {
   id: number;
   at: number;
@@ -647,7 +684,8 @@ export type GameEvent =
   | { at: number; type: "suceso_nuevo"; eventId: number; title: string }
   | { at: number; type: "suceso_fin"; eventId: number; title: string; outcome: string }
   | { at: number; type: "rescate"; name: string }
-  | { at: number; type: "diplomacia"; civId: string; text: string };
+  | { at: number; type: "diplomacia"; civId: string; text: string }
+  | { at: number; type: "bloqueo"; planetId: string; name: string; phase: "empieza" | "roto" | "levantado" };
 
 /** Una orden de compra o de venta a precio fijo en el mercado de la región de un puerto. */
 export interface MarketOrder {
@@ -742,6 +780,8 @@ export interface Route {
   trips: number;
   /** Unidades enviadas en total (recursos y bienes). */
   sent?: number;
+  /** Fase 9: emboscadas sufridas por los convoyes de la ruta. */
+  ambushes?: number;
   /** Antiguo (hasta v25): lo que se dejaba en el origen. Ahora reglas de «exportar». */
   keep?: Resources;
   /** Antiguo (hasta v25): llevar también los bienes. Ahora la regla «bienes». */
@@ -789,6 +829,8 @@ export interface GameState {
   market: MarketState;
   contracts: Contract[];
   routes: Route[];
+  /** Fase 9: bloqueos orbitales sobre tus mundos. */
+  blockades: Blockade[];
   /** Universo vivo: sucesos, mundos NPC y oficiales cautivos. */
   world: WorldState;
   /** Formaciones de flota (las de serie, editables, y las del jugador). Sin dato: las de serie. */
@@ -903,6 +945,7 @@ export function createGame(opts: NewGameOptions): GameState {
     market: { impact: {}, orders: [], lastTick: opts.nowMs },
     contracts: [],
     routes: [],
+    blockades: [],
     world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
     ...((opts.eras ?? opts.speed === undefined) ? {} : { noEras: true as const }),
     glory: 1000,

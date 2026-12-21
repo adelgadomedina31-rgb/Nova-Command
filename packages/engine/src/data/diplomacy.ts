@@ -4,6 +4,7 @@
  * Crecen, fundan mundos nuevos, piden comerciar, se enemistan, declaran la
  * guerra y atacan. La Embajada abre la diplomacia y la mejora por niveles.
  */
+import type { AdaptMemory } from "../game/state";
 import type { ResourceId } from "./buildings";
 
 export type Temper = "pacifica" | "mercantil" | "neutral" | "expansionista" | "belicosa";
@@ -142,6 +143,8 @@ export interface Civ {
   needs?: ResourceId;
   surplus?: ResourceId;
   marketUntil?: number;
+  /** Fase 9: lo que recuerda de tu flota (sus ataques llevan lo que mejor la contrarresta). */
+  adapt?: AdaptMemory;
   history: CivNote[];
 }
 

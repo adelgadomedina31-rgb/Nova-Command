@@ -19,6 +19,8 @@
  * los instantes de reintento y al volver cada convoy.
  */
 import { depotRoom } from "./army";
+import { blockadeOf } from "./blockade";
+import { convoyRiskParts } from "./world";
 import { RESOURCES, emptyResources, type ResourceId, type Resources } from "../data/buildings";
 import { GOODS, ITEM_NAMES, ITEM_VOLUME, MUNITION_LINE, holdOf, isGood, storeCatOf, type GoodId, type Goods, type HoldId, type ItemId, type StoreCat } from "../data/goods";
 import { SHIP_CLASSES } from "../data/ships";
@@ -216,8 +218,14 @@ export type RoutePlan =
 const shipsText = (ships: Record<string, number>) =>
   Object.entries(ships).filter(([, n]) => n > 0).map(([id, n]) => `${n} ${(SHIP_CLASSES[id]?.name ?? id).toLowerCase()}`).join(", ");
 
-/** Bloqueo: una incursión ya detectada va hacia el origen o el destino (el convoy espera). */
+/** Bloqueo: un bloqueo orbital en el origen o el destino, o una incursión ya detectada que va hacia ellos (el convoy espera). */
 function routeBlockade(state: GameState, r: Route, t: number): string | null {
+  for (const id of [r.from, r.to]) {
+    const b = blockadeOf(state, id);
+    if (!b) continue;
+    const p = state.planets.find((x) => x.id === id);
+    return `${b.name} bloquea la órbita de ${p?.name ?? "un asentamiento de la ruta"}: rompe el bloqueo para reanudar la ruta`;
+  }
   for (const raid of state.raids) {
     if (raid.planetId !== r.from && raid.planetId !== r.to) continue;
     if (raid.detectedAt > t || raid.arriveAt <= t) continue;
@@ -459,6 +467,18 @@ export function processRoutesAt(state: GameState, t: number): boolean {
     }
   }
   return changed;
+}
+
+/**
+ * Fase 9: riesgo de emboscada pirata por viaje de una ruta (con su escolta),
+ * con sus partes para explicarlo: seguridad del tramo, nidos cerca y escolta.
+ */
+export function routeRisk(state: GameState, r: Pick<Route, "from" | "to" | "escort">) {
+  const a = state.planets.find((x) => x.id === r.from);
+  const b = state.planets.find((x) => x.id === r.to);
+  if (!a || !b) return null;
+  const escort = Object.entries(r.escort ?? {}).filter(([id]) => isWarship(id)).reduce((s, [id, n]) => s + n * Math.max(0.1, SHIP_CLASSES[id]!.sizePoints), 0);
+  return { ...convoyRiskParts(state, a.coords, b.coords, escort), escortPoints: escort, blockade: blockadeOf(state, a.id) ?? blockadeOf(state, b.id) ?? null };
 }
 
 /** Convoyes de las rutas en vuelo (para la pantalla de Logística). */
