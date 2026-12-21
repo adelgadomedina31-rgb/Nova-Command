@@ -164,6 +164,17 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `GameState.player.id` (`PLAYER_ID`, "j1") y un dueño (`owner`) en cada `Planet`, `Mission` y `Route`. Hoy solo hay un jugador; el campo prepara el multijugador: lo que es de un imperio guarda su dueño y el universo (sistemas, nidos, mercados, sucesos) es compartido.
 - Prueba de reloj: avanzar de golpe y a pasos debe dar el mismo estado (`test/save.test.ts`). Cualquier sistema nuevo que produzca o consuma tiene que respetarla.
 
+## Reparto del universo entre jugadores (sin cambio de guardado)
+
+- **Un jugador por sistema** (`data/universe.ts`): 50 natales por región en 8 galaxias, 2.000 en total; la galaxia 5 es neutral. `systemRole` dice para qué es cada sistema: de cada 100, 50 natales, 30 libres, 15 para mundos NPC y nidos y 5 de frontera (`systemSecurity` los hace sin ley).
+- `natalSlots(semilla, galaxia)` da los planetas natales previstos. Solo depende de la semilla, así que todos los jugadores ven el mismo universo. `natalSystem` da a todos lo mismo: planeta de 163 casillas con una luna, un segundo mundo habitable con luna, a veces un tercero y tres asteroides grandes (sitio para varios puestos avanzados).
+- `pickNatalSlot(semilla, ocupados, tirada)` elige el sitio de un jugador nuevo y llena las regiones de una en una. Con el universo lleno devuelve null. `createGame` acepta `taken`; quien reparta de verdad será el servidor (pista M).
+- El natal de otro jugador y su luna no se colonizan (`natalReserved`); el resto de su sistema, sí.
+- **Tierra de nadie** (`NEUTRAL`, `inNeutralZone`): en la galaxia 5 los asteroides llevan 2,5 veces más mena y más rara, los sucesos dan el doble (`enrich`), los convoyes sufren el doble de emboscadas y tus defensores pueden emboscar sin Sensores 4. Vale también para las partidas de antes, salvo si su capital está allí.
+- **Conquistar puestos** de otros jugadores es una regla acordada con AD que necesita el servidor compartido: todavía no está en el motor.
+- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado y conservan sus sistemas, su seguridad y su mena fuera de la galaxia 5.
+- `web/src/galaxy/universe-map.tsx`: el Mapa del universo, desde el botón «Universo» de la Galaxia.
+
 ## Galaxia 3D táctica (U2, sin cambio de guardado)
 
 - `packages/web/src/galaxy.tsx`: la pestaña. Escenario a pantalla completa, barra flotante (región, buscador, casa, cámara 3D o cenital, calidad, filtros) y el panel de cristal del sistema (en móvil, cajón que sube desde abajo).

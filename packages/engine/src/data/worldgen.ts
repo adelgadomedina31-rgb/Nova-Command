@@ -5,7 +5,7 @@
  * migraciones.
  */
 import { createRng } from "../rng";
-import { generateSystem } from "./universe";
+import { generateSystem, isNatalHome, nearestNpcSystem, systemRole } from "./universe";
 import { NPC_GROUPS, WORLD, type NpcWorld, type NpcWorldKind, type WCoords, type WorldState } from "./world";
 
 const H = 3_600_000;
@@ -25,9 +25,10 @@ export function npcGarrison(kind: NpcWorldKind, level: number): { ships: Record<
   return { ships, defenses };
 }
 
-/** Un planeta libre (no el natal) de un sistema para un mundo NPC. */
-export function npcBody(seed: number, galaxy: number, system: number, rngNext: number): { position: number; name: string } | null {
-  const sys = generateSystem(seed, galaxy, system);
+/** Un planeta libre de un sistema para un mundo NPC. En el universo repartido, los sistemas natales son de los jugadores. */
+export function npcBody(seed: number, home: WCoords, galaxy: number, system: number, rngNext: number): { position: number; name: string } | null {
+  if (isNatalHome(seed, home) && systemRole({ galaxy, system }) === "natal") return null;
+  const sys = generateSystem(seed, galaxy, system, home);
   const planets = sys.bodies.filter((b) => b.kind === "planeta");
   if (planets.length === 0) return null;
   const b = planets[Math.floor(rngNext * planets.length) % planets.length]!;
@@ -45,18 +46,20 @@ export function makeNpcWorld(
 }
 
 /** Mundos NPC iniciales: entre 3 y 70 sistemas del natal, en su galaxia. */
-export function createNpcWorlds(seed: number, home: WCoords, nowMs: number, speed: number): NpcWorld[] {
+export function createNpcWorlds(seed: number, home: WCoords, nowMs: number, speed: number, taken: readonly number[] = []): NpcWorld[] {
   const rng = createRng(seed ^ 0x40a1d5);
   const out: NpcWorld[] = [];
-  const used = new Set<number>([home.system]);
+  const used = new Set<number>([home.system, ...taken]);
+  const shared = isNatalHome(seed, home);
   for (let i = 0; i < WORLD.startWorlds * 3 && out.length < WORLD.startWorlds; i++) {
     const d = 3 + rng.int(68);
     const sign = rng.next() < 0.5 ? -1 : 1;
     let system = home.system + sign * d;
     if (system < 1 || system > 499) system = home.system - sign * d;
     system = Math.max(1, Math.min(499, system));
+    if (shared) system = nearestNpcSystem(home.galaxy, system, used);
     if (used.has(system)) continue;
-    const body = npcBody(seed, home.galaxy, system, rng.next());
+    const body = npcBody(seed, home, home.galaxy, system, rng.next());
     if (!body) continue;
     used.add(system);
     const kind = KINDS[out.length % KINDS.length]!;
@@ -67,10 +70,10 @@ export function createNpcWorlds(seed: number, home: WCoords, nowMs: number, spee
   return out;
 }
 
-export function createWorld(seed: number, home: WCoords, nowMs: number, speed: number): WorldState {
+export function createWorld(seed: number, home: WCoords, nowMs: number, speed: number, taken: readonly number[] = []): WorldState {
   return {
     events: [],
-    worlds: createNpcWorlds(seed, home, nowMs, speed),
+    worlds: createNpcWorlds(seed, home, nowMs, speed, taken),
     captives: [],
     nextSpawnAt: nowMs + (2 * H) / speed,
     spawnSeq: 0,

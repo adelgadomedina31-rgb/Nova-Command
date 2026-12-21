@@ -49,7 +49,7 @@ import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
   payTerraformTick, systemAt, terraformCheck, terraformTickMs,
 } from "./colonies";
-import { bodyKey, findBody, region, regionOf, systemKey, type Security } from "../data/universe";
+import { bodyKey, findBody, inNeutralZone, systemKey, systemSecurity, type Security } from "../data/universe";
 import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, PLAYER_ID, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
@@ -1142,7 +1142,7 @@ export const MINING = {
 };
 
 export const securityAt = (state: GameState, c: Coords): Security =>
-  region(state.seed, c.galaxy, regionOf(c.system), homePlanet(state).coords).security;
+  systemSecurity(state.seed, c, homePlanet(state).coords);
 
 /** Extracción y bodega de mena de un grupo de naves. */
 export function miningCapacity(state: GameState, ships: Record<string, number>, damaged: DamagedShip[] = []): { perHour: number; hold: number } {
@@ -3237,7 +3237,7 @@ function spawnReplacement(state: GameState, old: PirateNest) {
   const used = new Set(state.nests.filter((n) => !n.gone).map((n) => n.boss));
   const free = PIRATE_NAMES.filter((x) => !used.has(x));
   const boss = free.length > 0 ? free[rng.int(free.length)]! : `${PIRATE_NAMES[rng.int(PIRATE_NAMES.length)]} ${state.nextId}`;
-  const n = spreadNest(rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1));
+  const n = spreadNest(state.seed, rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1), new Set(state.nests.filter((x) => !x.gone && x.coords.galaxy === home.galaxy).map((x) => x.coords.system)));
   n.nextRaidAt = Math.max(n.nextRaidAt, at + (PIRATES.raidEveryH * HOUR) / state.speed);
   state.nests.push(n);
   // El nido destruido deja de listarse (los contratos ya se cobraron al destruirlo).
@@ -3396,7 +3396,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     name: p.name,
     fleets: teamFleets(state, team, p, t),
     bonus: playerBonus(state.research),
-    ambushReady: canAmbush(state),
+    ambushReady: canAmbush(state, getPlanet(state, raid.planetId).coords),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
   rememberPlayer(state, raid, teamShips(team), t);
@@ -3469,7 +3469,8 @@ export const guardOf = (p: Planet): PlanetGuard => (p.guard ??= defaultGuard());
 
 /** Sensores con los que tus defensores e interceptores pueden tender una emboscada (doctrina emboscada en terreno que lo permite). */
 export const AMBUSH_SENSORS = 4;
-export const canAmbush = (state: GameState) => (state.research.sensores ?? 0) >= AMBUSH_SENSORS;
+export const canAmbush = (state: GameState, c?: { galaxy: number }) =>
+  (state.research.sensores ?? 0) >= AMBUSH_SENSORS || (!!c && inNeutralZone(c.galaxy, homePlanet(state).coords));
 
 /** Cambia la defensa del planeta (flotas defensoras, munición, helio-3, doctrina y órdenes del resto). */
 export function setGuard(state: GameState, planetId: string, patch: Partial<PlanetGuard>): boolean {
@@ -3812,7 +3813,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   let pirateSurvivors = raid.ships;
   const shipsBack: { ships: Record<string, number>; damaged: DamagedShip[] } = { ships: {}, damaged: [] };
   if (fleets.length > 0) {
-    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research), ambushReady: canAmbush(state) };
+    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research), ambushReady: canAmbush(state, p.coords) };
     battle = resolveBattle({
       attacker, defender, terrainId: ground.terrainId, seed: battleSeed(state, raid.id * 11),
       siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,

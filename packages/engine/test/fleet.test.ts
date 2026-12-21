@@ -7,6 +7,7 @@ import {
   enqueueRepair, fleetLimits, fleetPositions, fuelCost, planMission, recallMission, runCampaignBot, sendMission, serialize,
   satelliteLosses, travelTimeMs, unitTimeMs, type GameState,
   rearmFleet, FUEL_RATE, NPC_POWER, nestPower, nestRewardFactor, powerNow,
+  systemRole,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -141,7 +142,13 @@ describe("piratas", () => {
     expect(g.nests.length).toBe(3 + PIRATES.extraNests);
     expect(new Set(g.nests.map((n) => n.boss)).size).toBe(g.nests.length);
     const home = g.planets[0]!.coords;
-    expect(g.nests[0]!.coords.system).toBe(home.system);
+    // Los tres primeros, conocidos y a pocos sistemas, pero nunca en el sistema de un jugador.
+    for (const n of g.nests.slice(0, 3)) {
+      expect(n.seen).toBe(true);
+      expect(n.coords.galaxy).toBe(home.galaxy);
+      expect(Math.abs(n.coords.system - home.system)).toBeLessThanOrEqual(20);
+      expect(systemRole(n.coords)).toBe("npc");
+    }
     for (const n of g.nests) expect(n.nextRaidAt).toBeGreaterThanOrEqual(T0 + PIRATES.protectionDays * DAY);
   });
 
@@ -244,7 +251,8 @@ describe("piratas", () => {
     expect(r.outcome).toBe("victoria");
     expect(r.satellitesLost).toBeGreaterThanOrEqual(4); // 10–20 % de 40
     expect(r.satellitesLost).toBeLessThanOrEqual(8);
-    expect(p.ships.satelite_solar).toBe(40 - r.satellitesLost!);
+    // Mientras la primera incursión vuela puede llegar otra: cuentan las de todos los informes.
+    expect(p.ships.satelite_solar).toBe(40 - g.reports.reduce((a, x) => a + (x.satellitesLost ?? 0), 0));
     expect(p.debris.silicio).toBeGreaterThan(0);
   });
 

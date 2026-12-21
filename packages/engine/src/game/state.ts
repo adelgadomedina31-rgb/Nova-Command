@@ -1,5 +1,5 @@
 import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type BuildingId, type PlanetTrait, type ResourceId, type Resources } from "../data/buildings";
-import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
+import { generateSystem, moonSize, isNatalHome, nearestNpcSystem, pickNatalSlot, systemKey, type MoonSize } from "../data/universe";
 import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult, FireOrder, FleetStance, SquadronInput } from "../combat/types";
@@ -889,6 +889,8 @@ export interface NewGameOptions {
   livingWorld?: boolean;
   playerName?: string;
   planetName?: string;
+  /** Natales ya ocupados en el mismo universo: el jugador nuevo cae en otro sistema. */
+  taken?: readonly { galaxy: number; system: number }[];
   /** Fase 5b: eras del Alto Mando. Por defecto encendidas en la partida real y apagadas en las de prueba (las que fijan `speed`). */
   eras?: boolean;
 }
@@ -896,9 +898,10 @@ export interface NewGameOptions {
 export const emptyBuildings = () => Object.fromEntries(BUILDING_IDS.map((b) => [b, 0])) as Record<BuildingId, number>;
 export const emptyResearch = () => Object.fromEntries(TECH_IDS.map((t) => [t, 0])) as Record<TechId, number>;
 
-/** Inicio idéntico para todos (como en OGame): minas básicas, central térmica, 500/500 y 1.000 créditos. */
+/** Inicio idéntico para todos: un sistema propio (ver pickNatalSlot), minas básicas, central térmica, 500/500 y 1.000 créditos. */
 export function createGame(opts: NewGameOptions): GameState {
-  const rng = createRng(opts.seed);
+  const slot = pickNatalSlot(opts.seed, opts.taken ?? [], createRng(opts.seed ^ 0x5ec7).next());
+  if (!slot) throw new Error("El universo está lleno: no quedan sistemas natales libres");
   const buildings = emptyBuildings();
   buildings.mina_ferrita = 1;
   buildings.mina_silicio = 1;
@@ -907,7 +910,7 @@ export function createGame(opts: NewGameOptions): GameState {
     id: "p1",
     owner: PLAYER_ID,
     name: opts.planetName ?? "Planeta natal",
-    coords: { galaxy: 1 + rng.int(9), system: 1 + rng.int(499), position: 4 + rng.int(9) },
+    coords: { galaxy: slot.galaxy, system: slot.system, position: slot.position },
     fields: HOME_FIELDS,
     traits: ["atmosfera", "agua"],
     buildings,
@@ -927,6 +930,7 @@ export function createGame(opts: NewGameOptions): GameState {
   home.depot = { proyectil: 1500, misil: 300, celda: 600 };
   home.goods = { helix: 800 };
   const moon = homeMoon(opts.seed, home, opts.nowMs);
+  const nests = createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED);
   return {
     schemaVersion: SCHEMA_VERSION,
     seed: opts.seed,
@@ -940,7 +944,7 @@ export function createGame(opts: NewGameOptions): GameState {
     researchQueue: [],
     planets: [home, moon],
     missions: [],
-    nests: createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED),
+    nests,
     raids: [],
     reports: [],
     nextId: 1,
@@ -952,7 +956,7 @@ export function createGame(opts: NewGameOptions): GameState {
     contracts: [],
     routes: [],
     blockades: [],
-    world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
+    world: { ...createWorld(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED, nests.map((n) => n.coords.system)), off: !(opts.livingWorld ?? opts.speed === undefined) || undefined },
     ...((opts.eras ?? opts.speed === undefined) ? {} : { noEras: true as const }),
     glory: 1000,
   };
@@ -1059,7 +1063,7 @@ export function makeNest(
 }
 
 /**
- * Nidos al empezar: los tres de siempre cerca del planeta natal (Guarida, Nido
+ * Nidos al empezar (cada uno en un sistema para NPC): los tres de siempre cerca del planeta natal (Guarida, Nido
  * y Fortín, de saqueadores) y otros repartidos por la galaxia, de varias
  * clases y niveles: cuanto más lejos, más fuertes.
  */
@@ -1067,28 +1071,38 @@ export function createNests(seed: number, home: Coords, nowMs: number, speed: Ga
   const rng = createRng(seed ^ 0x5eed);
   const names = [...PIRATE_NAMES];
   const pick = () => names.splice(rng.int(names.length), 1)[0] ?? `Pirata ${rng.int(1000)}`;
+  const shared = isNatalHome(seed, home);
+  const taken = new Set<number>();
   const nests = PIRATE_TIERS.slice(0, 3).map((t, i) => {
     const raidsFrom = nowMs + (Math.max(PIRATES.protectionDays, t.raidsFromDay) * 24 * H) / speed;
     const place = NEST_PLACES[i]!;
     const boss = pick();
-    const system = Math.max(1, Math.min(499, home.system + place.dSystem));
-    const position = place.dSystem === 0 ? (home.position <= 13 ? home.position + 2 : home.position - 2) : 1 + rng.int(15);
-    return makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
+    let system = Math.max(1, Math.min(499, home.system + place.dSystem));
+    if (shared) system = nearestNpcSystem(home.galaxy, home.system, taken);
+    taken.add(system);
+    const position = system === home.system ? (home.position <= 13 ? home.position + 2 : home.position - 2) : 1 + rng.int(15);
+    const n = makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
+    // Los tres primeros se conocen desde el principio, aunque no estén en tu sistema.
+    if (shared) n.seen = true;
+    return n;
   });
   for (let i = 0; i < PIRATES.extraNests; i++) {
-    const n = spreadNest(rng, `n${i + 4}`, home, pick(), nowMs, speed);
+    const n = spreadNest(seed, rng, `n${i + 4}`, home, pick(), nowMs, speed, 1, taken);
+    taken.add(n.coords.system);
     nests.push(n);
   }
   return nests;
 }
 
 /** Un nido en un sistema al azar de la galaxia, a 6–60 sistemas: más lejos, más nivel. */
-export function spreadNest(rng: { next(): number; int(n: number): number }, id: string, home: Coords, boss: string, nowMs: number, speed: GameSpeed, minTier = 1): PirateNest {
+export function spreadNest(seed: number, rng: { next(): number; int(n: number): number }, id: string, home: Coords, boss: string, nowMs: number, speed: GameSpeed, minTier = 1, taken: ReadonlySet<number> = new Set()): PirateNest {
   const d = PIRATES.spreadMin + rng.int(PIRATES.spreadMax - PIRATES.spreadMin + 1);
   const sign = rng.next() < 0.5 ? -1 : 1;
   let system = home.system + sign * d;
   if (system < 1 || system > 499) system = home.system - sign * d;
   system = Math.max(1, Math.min(499, system));
+  // En el universo repartido, los nidos van en los sistemas para NPC.
+  if (isNatalHome(seed, home)) system = nearestNpcSystem(home.galaxy, system, taken);
   const tier = Math.max(minTier, Math.min(PIRATE_TIERS.length, 1 + Math.floor((d / PIRATES.spreadMax) * (PIRATE_TIERS.length - 1) + rng.next() * 0.99)));
   const type = NEST_TYPE_IDS[rng.int(NEST_TYPE_IDS.length)]!;
   const t = PIRATE_TIERS[tier - 1]!;

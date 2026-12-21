@@ -240,13 +240,14 @@ describe("guardado y campaña", () => {
   });
 
   it("el bot de campaña funda una colonia y un puesto avanzado (en la mayoría de partidas)", () => {
-    // Las incursiones piratas hacen la campaña caótica: una partida concreta puede torcerse.
+    // Las incursiones piratas hacen la campaña caótica: una partida concreta puede torcerse,
+    // y con pocas semillas el resultado es ruido (medido con 24: cerca del 60 % lo consigue).
     let ok = 0;
-    for (const seed of [42, 7, 99, 3, 11]) {
+    for (const seed of [42, 7, 99, 3, 11, 505, 606, 707, 808, 909]) {
       const g = createGame({ seed, nowMs: T0 });
       runCampaignBot(g, "p1", T0 + 4 * DAY);
       if (g.planets.some((p) => p.kind === "planeta" && p.id !== "p1") && g.planets.some((p) => p.kind === "puesto")) ok++;
     }
-    expect(ok).toBeGreaterThanOrEqual(3);
-  });
+    expect(ok).toBeGreaterThanOrEqual(5);
+  }, 120_000);
 });

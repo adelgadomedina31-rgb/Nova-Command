@@ -3,6 +3,7 @@ import {
   ADAPT, BLOCKADE, POWER, SCHEMA_VERSION, adaptFleet, adaptSummary, advance, blockadeOf, breakBlockade, civPower, convoyRiskParts, counterShips,
   createGame, createRoute, deserialize, diplomacyOf, emptyBuildings, emptyMilitary, mixOf, observe, planMission, routePlan, routeRisk, sendMission,
   serialize, shipsValue, type Blockade, type GameState, type Planet, type Raid,
+  systemRole,
 } from "../src/index";
 
 const HOUR = 3_600_000;
@@ -178,9 +179,11 @@ describe("Fase 9: piratas contra rutas", () => {
     const strong = convoyRiskParts(g, home, { ...home, system: home.system + 1 }, 6);
     expect(escorted.chance).toBeCloseTo(near.chance / 2, 6);
     expect(strong.chance).toBeCloseTo(near.chance / 4, 6);
-    // Un tramo largo cruza regiones peores: nunca es más seguro que uno corto desde el mismo sitio.
-    const far = convoyRiskParts(g, home, { ...home, system: Math.min(499, home.system + 120) }, 0);
-    expect(far.base).toBeGreaterThanOrEqual(near.base);
+    // Un tramo que acaba en un sistema de frontera es sin ley: manda el peor punto.
+    const frontier = Array.from({ length: 499 }, (_, i) => i + 1).find((system) => systemRole({ galaxy: home.galaxy, system }) === "frontera")!;
+    const far = convoyRiskParts(g, home, { ...home, system: frontier }, 0);
+    expect(far.security).toBe("sin_ley");
+    expect(far.base).toBeGreaterThan(convoyRiskParts(g, home, home, 0).base);
     // Un nido junto al tramo lo hace más peligroso.
     const clear = { ...g, nests: [] } as GameState;
     expect(convoyRiskParts(clear, home, { ...home, system: home.system + 1 }, 0).nests).toBe(0);

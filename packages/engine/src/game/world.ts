@@ -14,7 +14,7 @@ import { RESOURCES, type Resources } from "../data/buildings";
 import { SHIP_CLASSES } from "../data/ships";
 import { GOODS, REF_PRICE, type GoodId, type Goods } from "../data/goods";
 import { NEST_TYPE_IDS, PIRATE_NAMES, PIRATE_TIERS, type AttackObjective } from "../data/pirates";
-import { constellationName, constellationOf, findBody, type Security } from "../data/universe";
+import { NEUTRAL, constellationName, constellationOf, findBody, inNeutralZone, type Security } from "../data/universe";
 import { WORLD, WORLD_EVENTS, type EventJoin, type NpcSide, type NpcWorld, type WCoords, type WorldEvent, type WorldEventKind, type WorldState } from "../data/world";
 import { createWorld, makeNpcWorld, npcBody, npcGarrison } from "../data/worldgen";
 import { SIEGE, resolveBattle } from "../combat/battle";
@@ -255,7 +255,7 @@ const spawnColonos: Spawner = (state, rng, t) => {
     const d = 3 + rng.int(13);
     const s = Math.max(1, Math.min(499, a.coords.system + (rng.next() < 0.5 ? -d : d)));
     if (taken.has(s)) continue;
-    const b = npcBody(state.seed, a.coords.galaxy, s, rng.next());
+    const b = npcBody(state.seed, homePlanet(state).coords, a.coords.galaxy, s, rng.next());
     if (!b) continue;
     to = { galaxy: a.coords.galaxy, system: s, position: b.position };
     colony = b;
@@ -546,6 +546,14 @@ const SPAWNERS: { kind: WorldEventKind; w: number; hostile?: boolean; fn: Spawne
   { kind: "gran_incursion", w: 2, hostile: true, fn: spawnGran },
 ];
 
+/** Tierra de nadie: el suceso guarda y paga más. */
+export function enrich(e: WorldEvent) {
+  const up = <T extends object>(r: T): T => Object.fromEntries(Object.entries(r).map(([id, n]) => [id, Math.round((n as number) * NEUTRAL.lootK)])) as T;
+  if (e.loot) e.loot = up(e.loot);
+  if (e.goods) e.goods = up(e.goods);
+  if (e.reward) e.reward = Math.round(e.reward * NEUTRAL.lootK);
+}
+
 function spawn(state: GameState) {
   const w = worldOf(state);
   const t = w.nextSpawnAt;
@@ -563,6 +571,7 @@ function spawn(state: GameState) {
     const e = pick.fn(state, rng, t);
     if (e) {
       fitToPlayer(state, e);
+      if (inNeutralZone(e.coords.galaxy, homePlanet(state).coords)) enrich(e);
       w.events.push(e);
       pushLog(state, { at: t, type: "suceso_nuevo", eventId: e.id, title: e.title });
       return;
@@ -1657,6 +1666,7 @@ export function convoyAmbushCheck(state: GameState, to: Coords, escorts: number)
  * - La seguridad del tramo es la peor de las tres regiones que cruza: el origen,
  *   el destino y el punto medio.
  * - Cada nido activo a pocos sistemas del tramo la sube un 50 % (hasta el doble y medio).
+ * - En la tierra de nadie (galaxia 5) el riesgo es el doble.
  * - La escolta la baja poco a poco: con 2 puntos de escolta (dos fragatas) a la
  *   mitad, con 6 a la cuarta parte, nunca por debajo de la décima parte.
  */
@@ -1669,7 +1679,8 @@ export function convoyRiskParts(state: GameState, from: Coords, to: Coords, esco
   const lo = Math.min(from.system, to.system) - ROUTE_RISK.nestGap;
   const hi = Math.max(from.system, to.system) + ROUTE_RISK.nestGap;
   const nests = activeNests(state).filter((n) => (n.coords.galaxy === from.galaxy || n.coords.galaxy === to.galaxy) && n.coords.system >= lo && n.coords.system <= hi).length;
-  const base = WORLD.convoyAmbush[security];
+  const home = homePlanet(state).coords;
+  const base = WORLD.convoyAmbush[security] * (inNeutralZone(from.galaxy, home) || inNeutralZone(to.galaxy, home) ? NEUTRAL.ambushK : 1);
   const escort = escorts <= 0 ? 1 : Math.max(ROUTE_RISK.escortFloor, 1 / (1 + escorts / ROUTE_RISK.escortHalf));
   const chance = Math.min(ROUTE_RISK.max, base * (1 + ROUTE_RISK.perNest * Math.min(ROUTE_RISK.maxNests, nests)) * escort);
   return { base, security, nests, escort, chance };
