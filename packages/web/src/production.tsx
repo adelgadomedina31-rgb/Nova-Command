@@ -6,15 +6,17 @@
 import { useState } from "react";
 import {
   hangarOf, unitGoods, shipCargo, warshipAmmoHold, AMMO_BY_LOT, AMMO_LOT, AMMO_RECIPES, AMMO_TYPES, FACILITY_NAMES, PRODUCTION, PRODUCTION_BY_ID, SHIP_CLASSES, VARIANTS,
-  BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells, cellChargeRate, depotFree,
+  BATTERY, ammoChoices, ammoFamilies, ammoStored, batteryCapacity, canProduce, depotCapacities, depotRefillPerHour, dischargeCells, cellChargeRate, cellChargerMax, setCellPct, productionRates, depotFree,
   CELL_DISCHARGE, SIZES, SUPPLY, SUPPLY_DEPOT, SUPPLY_IDS, FAMILIES, supplyOf, type SupplyId, type WeaponFamily, dockCanRepair, energyBalance, enqueueProduction,
   enqueueRepair, fleetLimits, magazineCapacity, maxAffordable, moonSizeOf, productionLock, productionRequirements, repairFacility,
   repairQuote, setAmmoAuto, setDefenseAmmo, shipSpeed, shortageOf, unitCost, unitTimeMs, MOON_SIZE_NAMES,
   hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
   unitCostFactor, capitalYardLevels, biomeSpeed,
 } from "@nova/engine";
-import { CostLine, Fold, NumInput, QuickQty, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { CostLine, Fold, NumInput, PctSlider, QuickQty, ReqList, ShortageNote, queueLabel, type Act } from "./common";
 
+import { Asterisk, Crosshair, Eye, Fuel, LayoutGrid, Pickaxe, Rocket, ShieldHalf, Swords, Truck, Waves, Zap, type LucideIcon } from "lucide-react";
+import { Tabs } from "./tabs";
 import { UnitArt } from "./cardart";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
@@ -67,6 +69,7 @@ export const SHIP_CATS: { id: ShipCat; label: string; text: string }[] = [
   { id: "logistica", label: "Logística", text: "Naves de munición (S, M y L), cisternas de hélix (S, M y L) y mixtas (L y XL): las únicas que llevan hélix; la munición de repuesto va mucho mejor aquí (1 carga = 1 hueco). Sin ellas, una flota solo lleva la munición de sus armas (una batalla) y llega a unos 60 sistemas. También aquí las naves que reparan casco y escudos en combate." },
   { id: "otras", label: "Otras", text: "Sondas, recicladores, colonizadoras, terraformadoras y satélites solares." },
 ];
+const CAT_ICON: Record<ShipCat, LucideIcon> = { militar: Swords, transporte: Truck, mineria: Pickaxe, logistica: Fuel, otras: Eye };
 const TRANSPORT = new Set(["carguero_ligero", "carguero_mediano", "carguero_pesado", "transporte_rapido", "transporte_blindado", "mercante_armado", "granelero", "carguero_colosal"]);
 const SHIPYARDS: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"];
 export const HULL_NAME: Record<HullClass, string> = { S: "Ligeras", M: "Medianas", L: "Grandes", XL: "Capitales" };
@@ -103,13 +106,10 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
           {ratio < 1 && <span className="bad"> Falta energía: fabrica al {Math.round(ratio * 100)} %.</span>}
         </div>
       </section>
-      <div className="subtabs">
-        {SHIP_CATS.map((c) => (
-          <button key={c.id} className={cat === c.id ? "on" : ""} onClick={() => setCat(c.id)}>
-            {c.label}{busy(c.id) && <span className="dot" />}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Tipos de nave" value={cat} onChange={setCat}
+        items={SHIP_CATS.map((c) => ({ id: c.id, label: c.label, icon: CAT_ICON[c.id], mark: busy(c.id) ? "busy" as const : undefined, markText: "Fabricando" }))}
+      />
       <div className="muted small">{SHIP_CATS.find((c) => c.id === cat)!.text}</div>
       {SHIPYARDS.map((f) => {
         const list = units.filter((d) => d.facility === f);
@@ -234,6 +234,8 @@ const DEF_GROUPS: { id: string; label: string; text: string; match: (c: ShipClas
   { id: "em", label: "Iónicas", text: "EM: derriban escudos.", match: (c) => c.weapons[0]?.type === "em" },
 ];
 
+const DEF_ICON: Record<string, LucideIcon> = { todas: LayoutGrid, escudo: ShieldHalf, minas: Asterisk, cinetico: Crosshair, termico: Zap, explosivo: Rocket, em: Waves };
+
 export function defenseGroup(id: string): string {
   const c = SHIP_CLASSES[id]!;
   return DEF_GROUPS.find((g) => g.match(c))?.id ?? "cinetico";
@@ -270,12 +272,13 @@ export function DefenseView({ game, planet, act }: { game: GameState; planet: Pl
           </label>
         )}
       </section>
-      <div className="subtabs">
-        <button className={group === "todas" ? "on" : ""} onClick={() => setGroup("todas")}>Todas</button>
-        {DEF_GROUPS.map((g) => (
-          <button key={g.id} className={group === g.id ? "on" : ""} onClick={() => setGroup(g.id)}>{g.label}</button>
-        ))}
-      </div>
+      <Tabs
+        label="Tipos de defensa" value={group} onChange={setGroup}
+        items={[{ id: "todas", label: "Todas" }, ...DEF_GROUPS.map((g) => ({ id: g.id, label: g.label }))].map((g) => ({
+          ...g, icon: DEF_ICON[g.id],
+          note: num(defs.filter((d) => g.id === "todas" || defenseGroup(d.id) === g.id).reduce((a, d) => a + (planet.defenses[d.id] ?? 0), 0)),
+        }))}
+      />
       {DEF_GROUPS.filter((g) => group === "todas" || group === g.id).map((g) => {
         const list = defs.filter((d) => defenseGroup(d.id) === g.id);
         if (list.length === 0) return null;
@@ -321,7 +324,10 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
   const depot = planet.depot ?? { proyectil: 0, misil: 0, celda: 0 };
   const battery = planet.goods?.bateria ?? 0;
   const batCap = batteryCapacity(planet);
-  const cellRate = cellChargeRate(planet, energyBalance(planet, game.research), game.speed);
+  // Con el estado completo, como la vista Energía: cuenta lo que gasta de verdad el cargador.
+  const balance = productionRates(planet, { speed: game.speed, research: game.research, state: game }).energy;
+  const cellRate = cellChargeRate(planet, balance, game.speed);
+  const charger = planet.buildings.cargador_celdas ?? 0;
   const [cells, setCells] = useState("");
   return (
     <>
@@ -329,7 +335,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
         <div className="lbl">Arsenal · {planet.name} · nivel {lvl}</div>
         <div className="small">
           {lvl === 0
-            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de cada munición; " : ""}construye el Arsenal en Industria para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
+            ? `Sin fábrica. ${planet.kind === "planeta" ? "La armería del planeta guarda un poco de cada munición; " : ""}construye el Arsenal en Planeta → Munición y celdas para ampliar el depósito, reponerlo más rápido y fabricar munición especial.`
             : `El depósito tiene tres líneas que se reponen solas; la munición especial se encarga por lotes en su propia cola.${planet.kind === "luna" ? ` En una luna ${MOON_SIZE_NAMES[moonSizeOf(planet)]} la fábrica es más pequeña (la mitad de depósito).` : ""}`}
         </div>
       </section>
@@ -360,7 +366,7 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
                       : l === "celda"
                         ? `El Cargador de celdas carga ${num(cellRate)} por hora con la energía que sobra · cada una cuesta ${costTxt} y ${d.energy} de energía. No gasta baterías.`
                         : `Repone ${num(rate)} por hora · cada una cuesta ${costTxt}.`}
-                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && cellRate <= 1e-9 && <span className="warn"> Ahora no se cargan: {(planet.buildings.cargador_celdas ?? 0) === 0 && planet.kind !== "planeta" ? "construye el Cargador de celdas" : "no sobra energía en la red"} (vista Energía).</span>}
+                {l === "celda" && cap > 0 && !full && planet.ammoAuto !== false && cellRate <= 1e-9 && <span className="warn"> Ahora no se cargan: {(planet.buildings.cargador_celdas ?? 0) === 0 && planet.kind !== "planeta" ? "construye el Cargador de celdas" : "no sobra energía en la red"}.</span>}
               </div>
             </div>
           );
@@ -391,6 +397,21 @@ export function AmmoView({ game, planet, act }: { game: GameState; planet: Plane
             </button>
           </div>
           <div className="small muted">Cada celda devuelve {SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE} de energía ({fmtBat((SUPPLY_DEPOT.celda.energy * CELL_DISCHARGE) / BATTERY.energy)} baterías; se pierde una cuarta parte).</div>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="lbl">Celdas de energía · Cargador nivel {charger}</div>
+        <div className="etiles">
+          <div className={`etile ${cellRate > 0 ? "good" : ""}`}><div className="small muted">Cargando</div><div className="etile-v">{num(cellRate)}/h</div><div className="small muted">hasta {num(cellChargerMax(planet, game.speed))} celdas/h</div></div>
+          <div className="etile"><div className="small muted">Energía que usa</div><div className="etile-v">{num(balance.cells ?? 0)}</div><div className="small muted">solo de la que sobra</div></div>
+          <div className="etile"><div className="small muted">Celdas guardadas</div><div className="etile-v">{num(depot.celda)}</div><div className="small muted">de {num(caps.celda)}</div></div>
+        </div>
+        <PctSlider label="Ritmo del Cargador de celdas" value={planet.cellPct ?? 100} onCommit={(v) => act((g, now) => setCellPct(g, planet.id, v, now))} />
+        <div className="small muted">
+          {charger === 0
+            ? `Sin Cargador${planet.kind === "planeta" ? ", la armería del planeta carga unas pocas por hora" : " no se cargan celdas"}. Constrúyelo en ${planet.kind === "luna" ? "Luna" : "Planeta"} → Munición y celdas (pide Arsenal 1).`
+            : "Son la munición de láseres, plasma y armas iónicas. Cada una gasta 2 de energía y 3 de silicio; con el depósito lleno no gasta nada."}
         </div>
       </section>
 
@@ -500,7 +521,7 @@ export function DockView({ game, planet, act }: { game: GameState; planet: Plane
         <div className="small">
           Luna {MOON_SIZE_NAMES[size]}: el dique llega hasta el nivel {size === "pequena" ? 3 : size === "mediana" ? 6 : 10}.
           {lvl === 0
-            ? " Sin dique la luna no puede recibir flotas. Constrúyelo en Luna → Industria (pide Base lunar 1)."
+            ? " Sin dique la luna no puede recibir flotas. Constrúyelo en Luna → Astilleros (pide Base lunar 1)."
             : " Tus flotas pueden estacionarse aquí, volver aquí de sus misiones y salir con el helio-3 y la munición de la luna. No fabrica naves."}
         </div>
         <ul className="dock-steps small">

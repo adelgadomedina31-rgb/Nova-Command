@@ -99,10 +99,10 @@ input { font: inherit; }
   padding: 8px 16px; background: rgba(7, 11, 22, 0.92); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px);
 }
 .tabs { display: flex; flex-wrap: wrap; flex: 1 1 320px; gap: 2px; }
-.tabs button, .subtabs button {
+.tabs button {
   background: none; border: none; border-bottom: 2px solid transparent; padding: 10px 10px; cursor: pointer; color: var(--muted);
 }
-.tabs button.on, .subtabs button.on { color: #fff; border-bottom-color: var(--accent); font-weight: 600; }
+.tabs button.on { color: #fff; border-bottom-color: var(--accent); font-weight: 600; }
 .tabs button:disabled { opacity: 0.35; cursor: not-allowed; }
 .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; }
 .who { display: flex; gap: 8px; align-items: center; font-size: 13px; }
@@ -147,8 +147,6 @@ input { font: inherit; }
 .planet-info { flex: 1 1 260px; min-width: 0; }
 .planet-info h1 { margin: 0 0 2px; font-size: 20px; }
 .traits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-
-.subtabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); }
 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
@@ -227,8 +225,7 @@ input { font: inherit; }
 @media (max-width: 600px) {
   .top { padding: 6px 12px; gap: 0 12px; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; order: 3; flex-basis: 100%; scrollbar-width: none; }
-  .tabs button, .subtabs button { white-space: nowrap; }
-  .subtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { white-space: nowrap; }
   .planet-visual { flex-basis: 72px; height: 72px; }
   .planet-sphere { width: 64px; height: 64px; }
   .layout { padding: 12px; }
@@ -438,7 +435,6 @@ input { font: inherit; }
 /* Producción por categorías */
 .lvl-chip { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--muted); border: 1px solid var(--line2); border-radius: 999px; padding: 1px 8px; margin-left: 8px; text-transform: none; letter-spacing: 0; }
 .group-text { margin: -4px 0 8px; }
-.subtabs button { border-radius: 0; }
 .danger-note { grid-column: 1 / -1; color: #ffd0d0; background: rgba(255, 70, 70, 0.12); border: 1px solid var(--bad); border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 600; }
 .bar.ammo span { background: linear-gradient(90deg, #8a6a2e, #f3c14b); }
 .bar.ammo { position: relative; }
@@ -494,8 +490,6 @@ input { font: inherit; }
   .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
   .planet-sel { max-width: 46vw; }
   .banner { margin: 10px 10px 0; }
-  .subtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-  .subtabs button { white-space: nowrap; }
   .toast { bottom: max(16px, env(safe-area-inset-bottom)); }
 }
 @media (max-width: 420px) {
@@ -2716,3 +2710,34 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .tpl-save .num-in { flex: 1 1 160px; background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; color: var(--text); min-height: 34px; }
 .tpl-save label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .assist-row.bad { border-left-color: var(--bad); }
+
+/* ───────────── Pestañas con icono (Tabs) ───────────── */
+.xtabs { display: flex; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.xtab { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 9px 6px 8px; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--muted); cursor: pointer; text-align: center; transition: background 0.15s, color 0.15s; }
+.xtab:hover { background: rgba(53, 208, 230, 0.06); color: var(--text); }
+.xtab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.xtab.on { background: linear-gradient(180deg, rgba(53, 208, 230, 0.2), rgba(53, 208, 230, 0.05)); border-color: rgba(53, 208, 230, 0.45); color: #fff; }
+.xtab.on svg { color: var(--accent); }
+.xtab-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 100%; }
+.xtab-label { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.xtab-note { font-size: 11px; color: var(--muted); }
+.xtab-mark { position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.xtab-mark.warn { background: var(--warn); }
+.btab-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.btab-head > .muted { flex: 1 1 240px; }
+.bgroup { display: flex; flex-direction: column; gap: 10px; }
+.bgroup .branch { margin: 4px 0 0; }
+@media (max-width: 860px) {
+  .xtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 4px; }
+  .xtab { padding: 8px 3px 7px; min-height: 64px; }
+  .xtab-label { font-size: 11px; overflow-wrap: anywhere; hyphens: auto; }
+  .xtab-note { font-size: 10px; }
+}
+
+/* Dique de reparaciones */
+.bays { display: flex; flex-wrap: wrap; gap: 4px; }
+.bays span { width: 22px; height: 14px; border: 1px solid var(--line2); border-radius: 2px; background: #0a1120; }
+.bays .reparacion { background: var(--accent2); border-color: var(--accent); }
+.bays .desguace { background: var(--act2); border-color: var(--act); }
+.dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.dock-main { flex: 1 1 240px; display: flex; flex-direction: column; gap: 3px; }

@@ -17,7 +17,7 @@ import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
 import { routeLanded } from "./logistics";
 import { stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
-  DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
+  DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, REPAIR_DOCK, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
   type FacilityId, FACILITIES, isAmmoLot, unitBaseCost,
 } from "../data/production";
 import { AMMO_BY_LOT, AMMO_BY_TYPE, AMMO_LOT, SUPPLY_DEPOT } from "../data/ammo";
@@ -169,7 +169,7 @@ export const unitGoods = (unitId: string): Goods => unitGoodsCost(unitId, unitBa
 
 /** Materiales de la próxima unidad de una orden (las reparaciones no piden). */
 export function nextUnitGoods(item: ProductionItem): Goods {
-  if (item.kind === "reparacion") return {};
+  if (item.kind !== "unidad") return {};
   const g = unitGoods(item.unitId);
   const k = item.costFactor ?? 1;
   if (k === 1) return g;
@@ -189,6 +189,11 @@ export function maxAffordable(p: Planet, unitId: string): number {
 /** Lo que tarda la unidad en curso de una orden. */
 export function productionStepMs(state: GameState, p: Planet, f: FacilityId, item: ProductionItem): number {
   const ratio = energyBalance(p, state.research).ratio;
+  // El dique atiende una tanda a la vez: acaba con la nave que más tarda.
+  if (f === "dique_reparacion") {
+    const hulls = item.hulls?.slice(item.done, item.done + (item.batch ?? 1)) ?? [];
+    return dockWorkMs(item.kind, item.unitId, Math.min(1, ...hulls), p.buildings[f], state.speed, ratio);
+  }
   if (item.kind === "reparacion") return repairTimeMs(item.unitId, item.hulls?.[item.done] ?? 0, p.buildings[f], state.speed, ratio);
   // Fase 5: el Astillero Capital suma sus niveles a las naves XL de la capital; el bioma afín acelera el Arsenal.
   const ms = unitTimeMs(item.unitId, p.buildings[f] + capitalYardLevels(state, p, item.unitId), state.speed, ratio);
@@ -196,7 +201,16 @@ export function productionStepMs(state: GameState, p: Planet, f: FacilityId, ite
 }
 
 /** Lo que cuesta la próxima unidad de una orden (una nave nueva o una reparación). */
-export function nextUnitCost(item: ProductionItem): Resources {
+export function nextUnitCost(item: ProductionItem, batch = 1): Resources {
+  if (item.kind === "desguace") return ZERO();
+  if (item.kind === "reparacion" && batch > 1) {
+    const out = ZERO();
+    for (const hull of item.hulls?.slice(item.done, item.done + batch) ?? []) {
+      const c = repairCost(item.unitId, hull);
+      for (const r of RESOURCES) out[r] += c[r];
+    }
+    return out;
+  }
   if (item.kind === "reparacion") return repairCost(item.unitId, item.hulls?.[item.done] ?? 0);
   return unitCost(item.unitId, item.costFactor ?? 1);
 }
@@ -207,6 +221,7 @@ export const fundedUnits = (item: ProductionItem) => item.funded ?? item.count;
 /** Lo que queda por pagar de una orden. */
 export function unpaidCost(item: ProductionItem): Resources {
   const out = ZERO();
+  if (item.kind === "desguace") return out;
   if (item.kind === "reparacion") {
     for (const hull of item.hulls?.slice(fundedUnits(item)) ?? []) {
       const c = repairCost(item.unitId, hull);
@@ -243,9 +258,94 @@ export function repairQuote(p: Planet, unitId: string): { count: number; cost: R
   return { count: n, cost };
 }
 
-/** Dónde se repara una nave en ese asentamiento: su astillero, o el dique lunar si es una luna que puede. */
+// ───────────────────────────── Dique de reparaciones ─────────────────────────────
+
+/** Plazas que ocupa una nave en el Dique de reparaciones. */
+export function dockBaysOf(unitId: string): number {
+  const c = SHIP_CLASSES[unitId]!;
+  return c.tags.includes("caza") ? REPAIR_DOCK.bays.caza : REPAIR_DOCK.bays[hullClassOf(c)];
+}
+
+/** Plazas del dique a un nivel (0 si no está construido). */
+export const dockBays = (level: number): number => (level > 0 ? REPAIR_DOCK.baseBays + REPAIR_DOCK.baysPerLevel * level : 0);
+
+/** Plazas ocupadas ahora por las tandas en marcha. */
+export const dockBaysUsed = (p: Planet): number =>
+  (p.production.dique_reparacion ?? []).reduce((a, q) => a + (q.nextAt !== null ? (q.batch ?? 1) * dockBaysOf(q.unitId) : 0), 0);
+
+/** ¿Cabe esa nave en el dique del planeta (aunque ahora esté ocupado)? */
+export const fitsRepairDock = (p: Planet, unitId: string): boolean =>
+  !!SHIP_CLASSES[unitId] && !SHIP_CLASSES[unitId]!.immobile && dockBays(p.buildings.dique_reparacion ?? 0) >= dockBaysOf(unitId);
+
+/** Nivel mínimo del dique para que quepa esa nave. */
+export const dockLevelFor = (unitId: string): number => Math.max(1, Math.ceil((dockBaysOf(unitId) - REPAIR_DOCK.baseBays) / REPAIR_DOCK.baysPerLevel));
+
+/** Lo que tarda el dique en reparar o desguazar una nave (las de una tanda van a la vez). */
+export function dockWorkMs(kind: ProductionItem["kind"], unitId: string, hull: number, level: number, speed: number, energyRatio = 1): number {
+  const k = kind === "desguace" ? REPAIR_DOCK.scrapTime : REPAIR_DOCK.repairTime * (1 - hull);
+  return Math.max(1000, Math.round(unitTimeMs(unitId, level, speed, energyRatio) * k));
+}
+
+/** Parte del coste que se recupera al desguazar o reprocesar (sube con la investigación Reprocesado). */
+export const reprocessYield = (state: GameState) =>
+  Math.min(TRADE.reprocessMax, TRADE.reprocessBase + TRADE.reprocessPerLevel * (state.research.reprocesado ?? 0));
+
+/** Lo que devuelve desguazar una nave según su casco (sin los materiales). */
+export function scrapValue(state: GameState, unitId: string, hull = 1): Resources {
+  const c = SHIP_CLASSES[unitId]!.cost;
+  const k = reprocessYield(state) * (REPAIR_DOCK.scrapWreck + (1 - REPAIR_DOCK.scrapWreck) * hull);
+  return { ferrita: Math.floor(c.ferrita * k), silicio: Math.floor(c.silicio * k), helio3: Math.floor(c.helio3 * k) };
+}
+
+/** Cascos que se desguazarían al pedir `n`: primero las más dañadas, luego las sanas. */
+function scrapHulls(p: Planet, unitId: string, n: number): number[] {
+  const hurt = p.damaged.filter((d) => d.id === unitId).map((d) => d.hull).sort((a, b) => a - b);
+  return [...hurt, ...Array.from({ length: p.ships[unitId] ?? 0 }, () => 1)].slice(0, n);
+}
+
+/** Lo que se recupera al desguazar `n` naves de una clase (primero las más dañadas). */
+export function scrapQuote(state: GameState, p: Planet, unitId: string, n: number): { count: number; gain: Resources } {
+  const hulls = scrapHulls(p, unitId, Math.max(0, Math.floor(n) || 0));
+  const gain = ZERO();
+  for (const h of hulls) {
+    const v = scrapValue(state, unitId, h);
+    for (const r of RESOURCES) gain[r] += v[r];
+  }
+  return { count: hulls.length, gain };
+}
+
+/** Manda al Dique de reparaciones `n` naves para desguazarlas. Los recursos llegan al terminar cada tanda. */
+export function enqueueScrap(state: GameState, planetId: string, unitId: string, n: number, nowMs: number): FleetCheck<Resources> {
+  advance(state, nowMs);
+  const p = getPlanet(state, planetId);
+  const c = SHIP_CLASSES[unitId];
+  if (!c || c.immobile || !PRODUCTION_BY_ID[unitId]) return { ok: false, reason: "Eso no se desguaza en el dique" };
+  if (!Number.isInteger(n) || n < 1) return { ok: false, reason: "Elige cuántas" };
+  if ((p.buildings.dique_reparacion ?? 0) < 1) return { ok: false, reason: "Requiere Dique de reparaciones" };
+  if (!fitsRepairDock(p, unitId)) return { ok: false, reason: `No cabe: requiere Dique de reparaciones ${dockLevelFor(unitId)}` };
+  if (p.production.dique_reparacion.length >= MAX_PRODUCTION_QUEUE) return { ok: false, reason: "La cola del dique está llena" };
+  const hulls = scrapHulls(p, unitId, n);
+  if (hulls.length < n) return { ok: false, reason: `Solo hay ${hulls.length} ${c.name}` };
+  const value = scrapQuote(state, p, unitId, n).gain;
+  const healthy = Math.max(0, n - p.damaged.filter((d) => d.id === unitId).length);
+  // Salen las más dañadas primero (scrapHulls las da en ese orden).
+  const worst = p.damaged.filter((d) => d.id === unitId).sort((a, b) => a.hull - b.hull).slice(0, n - healthy);
+  p.damaged = p.damaged.filter((d) => !worst.includes(d));
+  if (healthy > 0) add(p.ships, unitId, -healthy);
+  p.production.dique_reparacion.push({
+    kind: "desguace", unitId, count: n, done: 0, funded: 0, hulls, paid: ZERO(), unitMs: null, startedAt: null, nextAt: null, prio: nextPrio(state),
+  });
+  allocate(state, p, state.now);
+  return { ok: true, value };
+}
+
+/**
+ * Dónde se repara una nave en ese asentamiento: en el Dique de reparaciones si
+ * cabe; si no, en su astillero (de una en una). En una luna, en el dique lunar.
+ */
 export function repairFacility(p: Planet, unitId: string): FacilityId | undefined {
   if (p.kind === "luna") return dockCanRepair(p, unitId) || (p.buildings.dique_lunar ?? 0) > 0 ? "dique_lunar" : undefined;
+  if (fitsRepairDock(p, unitId)) return "dique_reparacion";
   return PRODUCTION_BY_ID[unitId]?.facility;
 }
 
@@ -305,8 +405,11 @@ export function cancelProduction(state: GameState, planetId: string, f: Facility
   if (item.kind === "reparacion" && isDefense(item.unitId)) {
     const left = item.count - item.done;
     if (left > 0) add((p.wrecked ??= {}), item.unitId, left);
-  } else if (item.kind === "reparacion") {
-    for (const hull of item.hulls?.slice(item.done) ?? []) p.damaged.push({ id: item.unitId, hull });
+  } else if (item.kind !== "unidad") {
+    for (const hull of item.hulls?.slice(item.done) ?? []) {
+      if (hull >= 1) add(p.ships, item.unitId, 1);
+      else p.damaged.push({ id: item.unitId, hull });
+    }
   }
   allocate(state, p, state.now);
   return true;
@@ -323,7 +426,7 @@ export function setProductionCount(state: GameState, planetId: string, f: Facili
   const p = getPlanet(state, planetId);
   const item = p.production[f][index];
   if (!item) return { ok: false, reason: "Esa orden ya no está en la cola" };
-  if (item.kind !== "unidad") return { ok: false, reason: "Una reparación no cambia de cantidad" };
+  if (item.kind !== "unidad") return { ok: false, reason: "Una reparación o un desguace no cambia de cantidad" };
   if (!Number.isInteger(count)) return { ok: false, reason: "Cantidad no válida" };
   const target = Math.max(productionMinCount(item), count);
   const extra = target - item.count;
@@ -366,10 +469,41 @@ export function cancelLastProduction(state: GameState, planetId: string, f: Faci
   return cancelProduction(state, planetId, f, getPlanet(state, planetId).production[f].length - 1, nowMs);
 }
 
+/** Termina la tanda del dique que antes acabe: las reparadas vuelven a la flota y las desguazadas dan sus recursos. */
+function processDock(state: GameState, p: Planet, t: number): boolean {
+  const list = p.production.dique_reparacion;
+  const item = list.filter((q) => q.nextAt !== null && q.nextAt <= t).sort((a, b) => a.nextAt! - b.nextAt!)[0];
+  if (!item) return false;
+  const at = item.nextAt!;
+  const n = item.batch ?? 1;
+  if (item.kind === "desguace") {
+    for (const hull of item.hulls!.slice(item.done, item.done + n)) {
+      const v = scrapValue(state, item.unitId, hull);
+      for (const r of RESOURCES) p.resources[r] += v[r];
+    }
+  } else add(p.ships, item.unitId, n);
+  item.done += n;
+  item.nextAt = null;
+  delete item.batch;
+  if (item.done >= item.count) {
+    pushLog(state, {
+      at, type: "produccion_terminada", planetId: p.id, unitId: item.unitId, count: item.count, repair: item.kind === "reparacion",
+      ...(item.kind === "desguace" ? { scrap: true } : {}),
+    });
+    list.splice(list.indexOf(item), 1);
+  }
+  allocate(state, p, at);
+  return true;
+}
+
 function processProduction(state: GameState, p: Planet, t: number): boolean {
   let changed = false;
   for (const f of FACILITIES) {
     allocate(state, p, t);
+    if (f === "dique_reparacion") {
+      if (processDock(state, p, t)) changed = true;
+      continue;
+    }
     const head = p.production[f][0];
     if (!head || head.nextAt == null || head.nextAt > t) continue;
     const at = head.nextAt;
@@ -4104,8 +4238,9 @@ export function fleetNextEvent(state: GameState): number {
   let next = armyNextEvent(state);
   for (const p of state.planets) {
     for (const f of FACILITIES) {
-      const n = p.production?.[f]?.[0]?.nextAt;
-      if (n != null && n < next) next = n;
+      // El dique lleva varias tandas a la vez; las demás instalaciones, solo la primera orden.
+      for (const q of f === "dique_reparacion" ? p.production?.[f] ?? [] : p.production?.[f]?.slice(0, 1) ?? [])
+        if (q.nextAt != null && q.nextAt < next) next = q.nextAt;
     }
   }
   for (const m of state.missions ?? []) {

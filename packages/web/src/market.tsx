@@ -338,8 +338,8 @@ function IndustryView({ game, planet, act }: { game: GameState; planet: Planet; 
         <div className="lbl">Refinería · nivel {refLvl}</div>
         {refLvl === 0 ? (
           <div className="small muted">
-            Construye una Refinería (Planeta → Industria; pide Refinado eficiente 1 y Fábrica de robots 2) para hacer hélix con el helio-3 guardado y
-            reprocesar naves. Las cadenas de producción están en la pantalla Industria.
+            Construye una Refinería (Planeta → Energía y hélix; pide Refinado eficiente 1 y Fábrica de robots 2) para hacer hélix con el helio-3 guardado y
+            reprocesar defensas. Las naves se desguazan en el Dique de reparaciones y las cadenas de producción están en la pantalla Industria.
           </div>
         ) : (
           <>
@@ -384,15 +384,15 @@ function IndustryView({ game, planet, act }: { game: GameState; planet: Planet; 
 }
 
 function ReprocessPanel({ game, planet, act }: { game: GameState; planet: Planet; act: Act }) {
-  const units = [...Object.entries(planet.ships), ...Object.entries(planet.defenses)].filter(([, n]) => n > 0);
+  const units = [...Object.entries(planet.ships), ...Object.entries(planet.defenses)].filter(([u, n]) => n > 0 && SHIP_CLASSES[u]?.immobile);
   const [id, setId] = useState(units[0]?.[0] ?? "");
   const [n, setN] = useState("1");
   const k = Math.max(0, Math.floor(Number(n) || 0));
   return (
     <section className="panel">
-      <div className="lbl">Reprocesar naves y defensas · devuelve el {Math.round(reprocessYield(game) * 100)} % del coste</div>
+      <div className="lbl">Reprocesar defensas y satélites · devuelve el {Math.round(reprocessYield(game) * 100)} % del coste</div>
       {units.length === 0 ? (
-        <div className="small muted">No hay naves ni defensas en buen estado aquí.</div>
+        <div className="small muted">No hay defensas ni satélites aquí. Las naves se desguazan en el Dique de reparaciones.</div>
       ) : (
         <div className="order-form">
           <select className="sel" value={id} onChange={(e) => setId(e.target.value)}>

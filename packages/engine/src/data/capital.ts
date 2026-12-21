@@ -224,7 +224,7 @@ export const ERA_CAPS = {
 /** Nivel de Alto Mando que pide cada edificio (los que no están, ninguno). */
 export const BUILDING_ERA: Partial<Record<BuildingId, number>> = {
   laboratorio: 1, hangar: 1, centro_defensa: 1, fabrica_robots: 1,
-  astillero_pequeno: 2, academia: 2, embajada: 2, bunker_ferrita: 2, bunker_silicio: 2, bunker_helio3: 2, banco_baterias: 2, planta_baterias: 2, puerto_comercial: 2,
+  astillero_pequeno: 2, dique_reparacion: 2, academia: 2, embajada: 2, bunker_ferrita: 2, bunker_silicio: 2, bunker_helio3: 2, banco_baterias: 2, planta_baterias: 2, puerto_comercial: 2,
   astillero_mediano: 3, fundicion: 3, refineria: 3, fabrica_municion: 3, cargador_celdas: 3, base_lunar: 3,
   laminadora: 4, planta_electromagnetica: 4, almacen_menas: 4, almacen_intermedios: 4, almacen_refinados: 4, dique_lunar: 4, phalanx_lunar: 4, extractor_raros: 4, boveda: 4,
   astillero_orbital: 5, fabrica_componentes: 5, extractor_menas: 5,

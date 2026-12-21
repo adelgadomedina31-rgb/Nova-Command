@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ITEMS, REF_PRICE, SCHEMA_VERSION, TRADE, abandonContract, acceptContract, advance, buildingLock, cancelOrder, contractBoard, createGame,
-  createRoute, creditRates, deserialize, emptyBuildings, emptyMilitary, localStation, merchantTrade, placeOrder, portTrade, quote, reprocess,
+  SHIP_CLASSES, createRoute, creditRates, deserialize, emptyBuildings, emptyMilitary, localStation, merchantTrade, placeOrder, portTrade, quote, reprocess,
   sendMission, serialize, setLinePct, setRecipe, stations, systemAt, stopRoute, taxRate, unpaid, type GameState, type ItemId, type Planet,
   MUNITION_LINE, type GoodId,
   MATERIALS_GRANT,
@@ -357,14 +357,15 @@ describe("impuestos, mantenimiento, comerciante y reprocesado", () => {
   it("reprocesar devuelve la mitad del coste (más con la tecnología) y pide refinería", () => {
     const g = trader();
     const p = g.planets[0]!;
+    p.defenses = { bastion: 2 };
     p.ships = { fragata_escolta: 2 };
-    expect(reprocess(g, "p1", "fragata_escolta", 1, T0).ok).toBe(false);
+    expect(reprocess(g, "p1", "bastion", 1, T0).ok).toBe(false);
     p.buildings.refineria = 1;
+    expect(reprocess(g, "p1", "fragata_escolta", 1, T0).ok).toBe(false); // las naves, en el Dique de reparaciones
     const fe0 = p.resources.ferrita;
-    const r = reprocess(g, "p1", "fragata_escolta", 2, T0);
-    expect(r.ok).toBe(true);
-    expect(p.resources.ferrita - fe0).toBeCloseTo(2 * 13000 * 0.5, -1);
-    expect(p.ships.fragata_escolta).toBeUndefined();
+    expect(reprocess(g, "p1", "bastion", 2, T0).ok).toBe(true);
+    expect(p.resources.ferrita - fe0).toBeCloseTo(2 * SHIP_CLASSES.bastion!.cost.ferrita * 0.5, -1);
+    expect(p.defenses.bastion).toBeUndefined();
   });
 
   it("los mineros de profundidad traen raros de un gigante gaseoso", () => {

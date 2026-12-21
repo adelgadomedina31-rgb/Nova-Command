@@ -6,7 +6,7 @@
  */
 import {
   Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
-  Rocket, Settings, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Truck, Zap, type LucideIcon,
+  Rocket, Settings, Wrench, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Truck, Zap, type LucideIcon,
 } from "lucide-react";
 import { OUTPOST_INDUSTRY, visibleRaids, type GameState, type Planet } from "@nova/engine";
 
@@ -20,7 +20,7 @@ type Item = { id: Tab; label: string; icon: keyof typeof ICONS };
 const ICONS = {
   planet: Orbit, moon: Moon, flask: FlaskConical, ship: Rocket, shield: ShieldHalf, guard: ShieldCheck, ammo: Bomb, dock: Anchor,
   cap: GraduationCap, fleet: Navigation, galaxy: Sparkles, moves: ArrowLeftRight, report: FileText, gear: Settings, market: Store,
-  bolt: Zap, factory: Factory, truck: Truck, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
+  wrench: Wrench, bolt: Zap, factory: Factory, truck: Truck, skull: Skull, radar: Radar, globe: Globe, hands: Handshake, chevron: ChevronLeft,
 } satisfies Record<string, LucideIcon>;
 
 /** Icono del menú y la cabecera (lucide-react, trazo técnico uniforme). */
@@ -39,19 +39,20 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
     kind === "planeta"
       ? [
           { id: "astillero", label: "Astillero", icon: "ship" },
+          { id: "dique", label: "Reparaciones", icon: "wrench" },
           { id: "defensa", label: "Centro de defensa", icon: "shield" },
-          { id: "municion", label: "Munición", icon: "ammo" },
+          { id: "municion", label: "Munición y celdas", icon: "ammo" },
           { id: "academia", label: "Academia", icon: "cap" },
         ]
       : kind === "luna"
         ? [
             { id: "dique", label: "Dique lunar", icon: "dock" },
             { id: "defensa", label: "Centro de defensa", icon: "shield" },
-            { id: "municion", label: "Munición", icon: "ammo" },
+            { id: "municion", label: "Munición y celdas", icon: "ammo" },
           ]
         : [
             { id: "defensa", label: "Centro de defensa", icon: "shield" },
-            { id: "municion", label: "Munición", icon: "ammo" },
+            { id: "municion", label: "Munición y celdas", icon: "ammo" },
           ];
   return [
     {
@@ -108,7 +109,8 @@ export function SideNav(props: {
     if (id === "astillero" && ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"].some((f) => planet.production[f as "hangar"].length > 0)) return { kind: "dot" };
     if (id === "defensa" && planet.production.centro_defensa.length > 0) return { kind: "dot" };
     if (id === "municion" && planet.production.fabrica_municion.length > 0) return { kind: "dot" };
-    if (id === "dique" && planet.production.dique_lunar.length > 0) return { kind: "dot" };
+    if (id === "dique" && (planet.production.dique_lunar.length > 0 || planet.production.dique_reparacion.length > 0)) return { kind: "dot" };
+    if (id === "dique" && planet.damaged.length > 0) return { kind: "count", n: planet.damaged.length };
     if (id === "academia" && planet.academy.length > 0) return { kind: "dot" };
     if (id === "piratas" && visibleRaids(game).length > 0) return { kind: "alert" };
     if (id === "sucesos") {

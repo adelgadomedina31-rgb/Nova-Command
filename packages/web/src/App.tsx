@@ -6,7 +6,7 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatioOn, MOONS, phalanxRange, OUTPOSTS, radarRange, OUTPOST_INDUSTRY, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
-  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, oreRates, ERAS, ERA_CAPS,
+  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, dockBays, oreRates, ERAS, ERA_CAPS,
 } from "@nova/engine";
 import { CommandPanel, EraPanel } from "./capital-ui";
 import { BrowserStorage } from "./storage";
@@ -31,7 +31,10 @@ import { DiplomacyView } from "./diplomacy";
 import { GalaxyView, SECURITY_TEXT, bodyTypeName, bonusParts } from "./galaxy";
 import { BUILDING_RES, EnergyIcon, GoodIcon, ResIcon } from "./res";
 import { BuildingArt } from "./cardart";
-import { PanelRightClose, PanelRightOpen } from "lucide-react";
+import { Bomb, Crown, Factory, PanelRightClose, PanelRightOpen, Pickaxe, Rocket, ShieldHalf, Warehouse, Zap, type LucideIcon } from "lucide-react";
+import { BUILDING_TABS, tabOfBuilding, type BuildingTabId } from "./building-tabs";
+import { Tabs } from "./tabs";
+import { RepairDockView } from "./repairdock";
 import { m } from "framer-motion";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
@@ -560,14 +563,14 @@ function Game(props: {
       <TreeProvider game={g} planet={planet}>
       <main className={`layout ${view === "galaxia" ? "galaxy-mode" : ""}`}>
         <m.div className="content" key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: "easeOut" }}>
-          {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} />}
+          {view === "planeta" && <PlanetView game={g} planet={planet} act={act} jump={jump} onTab={setTab} />}
           {view === "investigacion" && <ResearchView game={g} planet={planet} act={act} />}
           {view === "astillero" && <ShipyardView game={g} planet={planet} act={act} />}
           {view === "defensa" && <DefenseView game={g} planet={planet} act={act} />}
           {view === "municion" && <AmmoView game={g} planet={planet} act={act} />}
           {view === "energia" && <EnergyView game={g} planet={planet} act={act} />}
           {view === "industria" && <IndustryScreen game={g} planet={planet} act={act} />}
-          {view === "dique" && <DockView game={g} planet={planet} act={act} />}
+          {view === "dique" && (planet.kind === "luna" ? <DockView game={g} planet={planet} act={act} /> : <RepairDockView game={g} planet={planet} act={act} />)}
           {view === "academia" && <AcademyView game={g} planet={planet} act={act} />}
           {view === "flotas" && <FleetView game={g} planet={planet} act={act} onPirates={() => setTab("piratas")} />}
           {view === "piratas" && <PiratesView game={g} planet={planet} act={act} nav={uniNav} />}
@@ -611,37 +614,27 @@ type Jump = { kind: GoToKind; id: string; n: number };
 
 /* ───────────── Planeta ───────────── */
 
-const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: { name: string; phase: number; text: string }[] }[] = [
-  { id: "extraccion", label: "Extracción", buildings: ["mina_ferrita", "mina_silicio", "extractor_helio3", "planta_helix", "extractor_raros", "extractor_menas"] },
-  { id: "energia", label: "Energía", buildings: ["central_termica", "parque_eolico", "represa_hidro", "planta_baterias", "banco_baterias", "cargador_celdas"] },
-  {
-    id: "industria", label: "Industria",
-    buildings: ["fabrica_robots", "fundicion", "planta_electromagnetica", "laminadora", "fabrica_componentes", "refineria", "hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "astillero_capital", "fabrica_municion", "base_lunar", "dique_lunar", "muelle_atraque"],
-  },
-  { id: "logistica", label: "Almacenes", buildings: ["almacen_ferrita", "almacen_silicio", "tanque_helio3", "deposito_helix", "almacen_menas", "almacen_intermedios", "almacen_refinados", "puerto_comercial"] },
-  {
-    id: "ciencia", label: "Mando, ciencia y diplomacia", buildings: ["alto_mando", "laboratorio", "academia", "embajada", "phalanx_lunar", "antena_espacio"],
-  },
-  {
-    id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
-  },
-];
+const TAB_ICON: Record<BuildingTabId, LucideIcon> = {
+  extraccion: Pickaxe, energia: Zap, industria: Factory, astilleros: Rocket, municion: Bomb, almacenes: Warehouse, mando: Crown, defensa: ShieldHalf,
+};
 
 const TRAIT_NAMES: Record<string, string> = { atmosfera: "Atmósfera", agua: "Agua líquida" };
 
-function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Planet; act: Act; jump?: Jump | null }) {
-  const [cat, setCat] = useState("extraccion");
+function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; planet: Planet; act: Act; jump?: Jump | null; onTab: (t: Tab) => void }) {
+  const [cat, setCat] = useState<BuildingTabId>("extraccion");
   // Al llegar desde un requisito, abre la categoría donde está ese edificio.
   useEffect(() => {
     if (jump?.kind !== "edificio") return;
-    const c = CATEGORIES.find((x) => x.buildings.includes(jump.id as BuildingId));
+    const c = tabOfBuilding(jump.id as BuildingId);
     if (c) setCat(c.id);
   }, [jump?.n]);
   const used = usedFields(planet);
   // Solo las categorías con algo que se pueda construir en este tipo de asentamiento.
-  const cats = CATEGORIES.map((c) => ({ ...c, buildings: c.buildings.filter((b) => !placementLock(planet, b, game)) })).filter(
-    (c) => c.buildings.length > 0,
-  );
+  const cats = BUILDING_TABS.map((c) => {
+    const groups = c.groups.map((x) => ({ ...x, buildings: x.buildings.filter((b) => !placementLock(planet, b, game)) })).filter((x) => x.buildings.length > 0);
+    const all = groups.flatMap((x) => x.buildings);
+    return { ...c, groups, all, built: all.filter((b) => (planet.buildings[b] ?? 0) > 0).length };
+  }).filter((c) => c.all.length > 0);
   const category = cats.find((c) => c.id === cat) ?? cats[0]!;
   const home = homePlanet(game);
   const body = findBody(systemAt(game, planet.coords), planet.body);
@@ -717,26 +710,37 @@ function PlanetView({ game, planet, act, jump }: { game: GameState; planet: Plan
           </div>
         </section>
       )}
-      <div className="subtabs">
-        {cats.map((c) => (
-          <button key={c.id} className={category.id === c.id ? "on" : ""} onClick={() => setCat(c.id)}>
-            {c.label}
-          </button>
+      <Tabs
+        label="Edificios"
+        value={category.id}
+        onChange={setCat}
+        items={cats.map((c) => {
+          const hurt = c.all.some((b) => (planet.buildingDamage?.[b] ?? 0) > 0);
+          const busy = planet.queue.some((q) => c.all.includes(q.building));
+          return {
+            id: c.id, label: c.label, icon: TAB_ICON[c.id], note: `${c.built} de ${c.all.length}`,
+            mark: hurt ? "warn" as const : busy ? "busy" as const : undefined, markText: hurt ? "Edificio dañado" : "Obra en cola",
+          };
+        })}
+      />
+
+      <div className="btab-head">
+        <div className="small muted">{category.text}</div>
+        {category.screens.filter((x) => tabAllowed(planet, x.tab)).map((x) => (
+          <button key={x.tab} className="btn small nav" onClick={() => onTab(x.tab)}>Abrir {x.label} ›</button>
         ))}
       </div>
 
-      <div className="cards">
-        {category.buildings.map((b) => (
-          <BuildingCard key={b} id={b} game={game} planet={planet} act={act} />
-        ))}
-        {planet.kind === "planeta" && category.soon?.map((s) => (
-          <div key={s.name} className="card soon">
-            <div className="card-title">{s.name}</div>
-            <div className="muted small">{s.text}</div>
-            <div className="small">Llega en la fase {s.phase}</div>
+      {category.groups.map((x) => (
+        <section key={x.title} className="bgroup">
+          {category.groups.length > 1 && <h2 className="branch">{x.title}</h2>}
+          <div className="cards">
+            {x.buildings.map((b) => (
+              <BuildingCard key={b} id={b} game={game} planet={planet} act={act} />
+            ))}
           </div>
-        ))}
-      </div>
+        </section>
+      ))}
     </>
   );
 }
@@ -766,8 +770,12 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
   if (id === "hangar") return `Cazas más rápidos · ${en()} energía`;
   if (id === "astillero_pequeno") return `Naves más rápidas · ${en()} energía`;
-  if (id === "astillero_mediano") return `Cruceros y terraformadoras · más puestos de flota · ${en()} energía`;
+  if (id === "astillero_mediano") return `Cruceros y terraformadoras · ${en()} energía`;
   if (id === "astillero_orbital") return `Cruceros de batalla, acorazados y bombarderos · ${en()} energía`;
+  if (id === "dique_reparacion") {
+    const a = dockBays(lvl);
+    return `Plazas ${a} → ${dockBays(lvl + 1)} · ${lvl === 0 ? "repara y desguaza varias naves a la vez" : "trabajo más rápido"} · ${en()} energía`;
+  }
   if (id === "academia") return `${lvl + 1} oficiales · cursos hasta nivel ${Math.min(4, Math.floor((lvl + 1) / 2))} · ${en()} energía`;
   if (id === "fabrica_municion") {
     const k = planet.kind === "luna" ? 0.5 : 1;
@@ -871,6 +879,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     case "base_lunar": return `${1 + 3 * level} casillas en la luna`;
     case "dique_lunar": return `${level >= MOONS.dockLargeLevel && moonSizeOf(p) !== "pequena" ? "Muelle avanzado: repara hasta naves grandes" : level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
     case "antena_espacio": return `Vigila ${radarRange(level)} ${radarRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * OUTPOSTS.radarPerLevel * 100)} % de aviso de los ataques que salen de ahí${energyUse}`;
+    case "dique_reparacion": return `${dockBays(level)} plazas · trabajo ${x}${energyUse}`;
     case "muelle_atraque": return `Tus flotas pueden atracar aquí y salir en rutas${energyUse}`;
     case "phalanx_lunar": return `Vigila ${phalanxRange(level)} ${phalanxRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * MOONS.phalanxPerLevel * 100)} % de aviso de incursiones${energyUse}`;
     case "extractor_raros": {
@@ -1013,7 +1022,7 @@ function ResearchView({ game, planet, act }: { game: GameState; planet: Planet; 
       <section className="panel intro">
         <div className="lbl">Laboratorio de {planet.name}</div>
         {lab === 0 ? (
-          <div>Construye un laboratorio (pestaña Planeta → Ciencia) para empezar a investigar.</div>
+          <div>Construye un laboratorio (pestaña Planeta → Mando y ciencia) para empezar a investigar.</div>
         ) : (
           <div>
             Nivel {lab}. Una investigación a la vez para todo tu imperio; se paga al empezar y puedes encolarla aunque aún no tengas los recursos.
@@ -1100,6 +1109,7 @@ function describe(e: GameEvent): string {
     case "investigacion_terminada":
       return `Investigación completada: ${TECHS[e.tech].name} ${e.level}`;
     case "produccion_terminada":
+      if (e.scrap) return `Desguazadas: ${e.count} × ${unitName(e.unitId)}`;
       return e.repair
         ? `Reparadas: ${e.count} × ${unitName(e.unitId)}`
         : `Fabricadas: ${e.count} × ${unitName(e.unitId)}`;

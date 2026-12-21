@@ -4,7 +4,7 @@
  * baterías, y el hélix guardado frente a la capacidad del depósito.
  */
 import {
-  BATTERY, BUILDINGS, SHIP_CLASSES, cellChargeRate, cellChargerMax, setCellPct, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatioOn, batteryInputs, productionRates,
+  BATTERY, BUILDINGS, SHIP_CLASSES, batteriesOf, batteryCapacity, batteryPlantMax, energyBreakdown, helixCapacity, helixPlantCap, helixRatioOn, batteryInputs, productionRates,
   setBatteryPct, setHelixPct, setHelixFromStock, TANKER, type GameState, type Planet,
 } from "@nova/engine";
 import { PctSlider, type Act } from "./common";
@@ -52,9 +52,6 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
   const state = rate > 0 ? "carga" : rate < 0 ? "descarga" : "quieta";
   const plantMax = batteryPlantMax(planet, game.speed);
   const { sources, consumers } = energyBreakdown(planet, game.research);
-  const cellRate = cellChargeRate(planet, e, game.speed);
-  const cellMax = cellChargerMax(planet, game.speed);
-  const charger = planet.buildings.cargador_celdas ?? 0;
 
   const hx = planet.goods?.helix ?? 0;
   const hxCap = helixCapacity(planet);
@@ -67,7 +64,7 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
   let batNote: string;
   if (rate > 0) batNote = `Cargando ${num(rate)} baterías/h · llenas en ${duration(((cap - bat) / rate) * HOUR)} · gasta ${num(rate * batteryInputs(planet).silicio)} de silicio/h`;
   else if (rate < 0) batNote = `Cubriendo un déficit: gasta ${num(-rate)} baterías/h · vacías en ${duration((bat / -rate) * HOUR)}`;
-  else if (plant === 0) batNote = "Sin Planta de baterías: no se fabrican. Constrúyela en Planeta → Energía.";
+  else if (plant === 0) batNote = "Sin Planta de baterías: no se fabrican. Constrúyela en Planeta → Energía y hélix.";
   else if (bat >= cap) batNote = "Banco lleno: la planta espera. Amplía el Banco de baterías para guardar más.";
   else if ((planet.batteryPct ?? 100) === 0) batNote = "Planta parada (ritmo 0 %).";
   else if (bal <= 0) batNote = "No sobra energía: la planta solo carga con la energía sobrante.";
@@ -79,7 +76,7 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
         <div className="lbl">Energía y hélix · {planet.name}</div>
         <div className="small muted">
           Las centrales y los satélites dan energía. El Cargador de celdas carga las celdas de munición con la energía que sobra
-          (sale en el consumo mientras carga; nunca gasta baterías ni frena las minas). Lo que queda lo convierte en baterías la Planta de baterías
+          (se maneja en Munición y celdas; nunca gasta baterías ni frena las minas). Lo que queda lo convierte en baterías la Planta de baterías
           (al ritmo que elijas) y se guardan en el Banco de baterías hasta su tope. Si falta energía, el planeta gasta baterías y no pierde producción hasta vaciarlas. Las baterías se venden
           en el mercado y las llevan los transportes.
         </div>
@@ -92,19 +89,6 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
           <Tile k="Consumida" v={num(e.consumed)} sub="por hora" />
           <Tile k="Balance" v={signed(bal)} tone={bal >= 0 ? "good" : e.fromBattery ? "warn" : "bad"} sub={bal >= 0 ? "sobra para baterías" : e.fromBattery ? "tirando de baterías" : "falta energía"} />
           <Tile k="Rendimiento" v={`${Math.round(e.ratio * 100)} %`} tone={e.ratio < 1 ? "bad" : "good"} sub="minas y fábricas" />
-        </div>
-      </section>
-
-      <section className="panel">
-        <div className="lbl">Cargador de celdas · nivel {charger}</div>
-        <div className="etiles">
-          <Tile k="Cargando" v={`${num(cellRate)}/h`} sub={`hasta ${num(cellMax)} celdas/h`} tone={cellRate > 0 ? "good" : undefined} />
-          <Tile k="Energía que usa" v={num(e.cells ?? 0)} sub="solo de la que sobra" />
-          <Tile k="Depósito de celdas" v={`${num(planet.depot?.celda ?? 0)}`} sub="munición de láser, plasma e iónicas" />
-        </div>
-        <PctSlider label="Ritmo del Cargador de celdas" value={planet.cellPct ?? 100} onCommit={(v) => act((g, now) => setCellPct(g, planet.id, v, now))} />
-        <div className="small muted">
-          {charger === 0 ? "Sin Cargador: solo la armería del planeta carga unas pocas por hora. Constrúyelo en Planeta → Energía (pide Arsenal 1)." : "Cada celda gasta 2 de energía y 3 de silicio. Con el depósito lleno no gasta nada."}
         </div>
       </section>
 
@@ -141,11 +125,11 @@ export function EnergyView({ game, planet, act }: { game: GameState; planet: Pla
         <div className="bar helixbar"><span style={{ width: `${hxCap > 0 ? Math.min(100, (100 * hx) / hxCap) : 0}%` }} /></div>
         <div className="small muted">
           {hx >= hxCap
-            ? "Almacén lleno: la Planta de hélix se detiene y el helio-3 se queda como materia prima. Amplía el Almacén de hélix (Planeta → Almacenes)."
+            ? "Almacén lleno: la Planta de hélix se detiene y el helio-3 se queda como materia prima. Amplía el Almacén de hélix (Planeta → Energía y hélix)."
             : rates.helix > 0
               ? `Lleno en ${duration(((hxCap - hx) / rates.helix) * HOUR)} · consume ${num(rates.helix * ratio)} de helio-3/h`
               : hxPlant === 0
-                ? "Sin Planta de hélix: constrúyela en Planeta → Extracción."
+                ? "Sin Planta de hélix: constrúyela en Planeta → Energía y hélix."
                 : "La planta no refina ahora (ritmo 0 % o sin helio-3 recién extraído)."}
         </div>
         <div className="etiles">

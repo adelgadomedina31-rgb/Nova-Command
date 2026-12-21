@@ -8,8 +8,8 @@ import type { TechId } from "./research";
 import { AMMO_RECIPES } from "./ammo";
 import { SHIP_CLASSES, VARIANTS } from "./ships";
 
-export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "astillero_orbital" | "centro_defensa" | "fabrica_municion" | "dique_lunar";
-export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "centro_defensa", "fabrica_municion", "dique_lunar"];
+export type FacilityId = "hangar" | "astillero_pequeno" | "astillero_mediano" | "astillero_orbital" | "centro_defensa" | "fabrica_municion" | "dique_lunar" | "dique_reparacion";
+export const FACILITIES: FacilityId[] = ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital", "centro_defensa", "fabrica_municion", "dique_lunar", "dique_reparacion"];
 
 export const FACILITY_NAMES: Record<FacilityId, string> = {
   hangar: "Hangar de cazas",
@@ -19,6 +19,7 @@ export const FACILITY_NAMES: Record<FacilityId, string> = {
   centro_defensa: "Centro de defensa",
   fabrica_municion: "Arsenal",
   dique_lunar: "Dique lunar",
+  dique_reparacion: "Dique de reparaciones",
 };
 
 export interface ProductionDef {
@@ -162,6 +163,21 @@ export const MAX_PRODUCTION_QUEUE = 5;
 export const DEFENSE_REBUILD = 0.7;
 /** Reparar en el astillero cuesta esta fracción del coste por cada 100 % de casco perdido. */
 export const REPAIR_COST_FRACTION = 0.3;
+/**
+ * Dique de reparaciones: plazas = base + nivel; cada nave ocupa según su casco.
+ * Como trabaja en varias a la vez, cada una tarda más que en su astillero.
+ */
+export const REPAIR_DOCK = {
+  baseBays: 3,
+  baysPerLevel: 1,
+  bays: { caza: 1, S: 2, M: 3, L: 6, XL: 12 },
+  /** Tiempo de una reparación completa, en parte de lo que tarda fabricarla (en el astillero, 0,5). */
+  repairTime: 0.75,
+  /** Tiempo de un desguace, en parte de lo que tarda fabricarla. */
+  scrapTime: 0.5,
+  /** Una nave con el casco a 0 devuelve esta parte de lo que daría sana. */
+  scrapWreck: 0.5,
+} as const;
 /**
  * Satélites solares destruidos en cada ataque al planeta (fracción de los que hay,
  * mínimo 1): entre min y max según el resultado. Están expuestos en órbita.

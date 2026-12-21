@@ -13,7 +13,7 @@ import {
   buildCost, buildCredits, buildGoods, buildTimeMs, canAfford, energyBalance, hoursUntilAffordable, payCost, renumberBuilds, renumberResearch, researchCost, researchGoods,
   researchTimeMs, type QueueResult,
 } from "./economy";
-import { fundedUnits, nextUnitCost, nextUnitGoods, productionStepMs } from "./fleet";
+import { dockBays, dockBaysOf, dockBaysUsed, fundedUnits, nextUnitCost, nextUnitGoods, productionStepMs } from "./fleet";
 import { goodsShort, payGoods, refundGoods } from "./industry";
 import type { Goods } from "../data/goods";
 import { academyDurationMs } from "./army";
@@ -31,6 +31,8 @@ export type Order = OrderRef & {
   running: boolean;
   /** Es el primero de su cola: si no está en marcha, es el siguiente en empezar allí. */
   head: boolean;
+  /** Dique de reparaciones: naves que entran a la vez en la próxima tanda. */
+  batch?: number;
 };
 
 const ZERO = (): Resources => ({ ferrita: 0, silicio: 0, helio3: 0 });
@@ -49,6 +51,10 @@ export function planetOrders(state: GameState, p: Planet): Order[] {
     if (item.planetId === p.id) out.push({ q: "investigacion", item, prio: item.prio ?? 0, running: item.startedAt !== null, head: i === 0 });
   });
   for (const f of FACILITIES) {
+    if (f === "dique_reparacion") {
+      out.push(...dockOrders(p));
+      continue;
+    }
     (p.production?.[f] ?? []).forEach((item, i) =>
       out.push({ q: "fabrica", facility: f, item, prio: item.prio ?? 0, running: item.nextAt !== null, head: i === 0 }),
     );
@@ -57,13 +63,37 @@ export function planetOrders(state: GameState, p: Planet): Order[] {
   return out.sort((a, b) => a.prio - b.prio);
 }
 
+/**
+ * Órdenes del Dique de reparaciones: pueden ir varias a la vez mientras queden
+ * plazas. Se reparten por orden de cola; si la siguiente no cabe, las de
+ * detrás esperan (así una nave grande no se queda sin sitio para siempre).
+ */
+function dockOrders(p: Planet): Order[] {
+  let free = dockBays(p.buildings.dique_reparacion ?? 0) - dockBaysUsed(p);
+  let full = false;
+  return (p.production?.dique_reparacion ?? []).map((item) => {
+    const base = { q: "fabrica" as const, facility: "dique_reparacion" as const, item, prio: item.prio ?? 0 };
+    if (item.nextAt !== null) return { ...base, running: true, head: true, batch: item.batch ?? 1 };
+    const bays = dockBaysOf(item.unitId);
+    let batch = full ? 0 : Math.min(item.count - item.done, Math.floor(free / bays));
+    if (batch < 1) {
+      full = true;
+      return { ...base, running: false, head: false, batch: 1 };
+    }
+    // Si no alcanza para toda la tanda, entran las que se puedan pagar.
+    while (batch > 1 && !canAfford(p, nextUnitCost(item, batch))) batch--;
+    free -= batch * bays;
+    return { ...base, running: false, head: true, batch };
+  });
+}
+
 /** Lo que cuesta empezar (o seguir) una orden ahora: recursos y créditos. */
 export function orderNeed(o: Order): Need {
   if (o.q === "obra") return { cost: buildCost(o.item.building, o.item.targetLevel), credits: buildCredits(o.item.building, o.item.targetLevel), goods: buildGoods(o.item.building, o.item.targetLevel) };
   if (o.q === "investigacion") return { cost: researchCost(o.item.tech, o.item.targetLevel), credits: 0, goods: researchGoods(o.item.tech, o.item.targetLevel) };
   if (o.q === "academia") return { cost: o.item.cost, credits: o.item.creditCost };
   if (fundedUnits(o.item) > o.item.done || o.item.done >= o.item.count) return { cost: ZERO(), credits: 0 };
-  return { cost: nextUnitCost(o.item), credits: 0, goods: nextUnitGoods(o.item) };
+  return { cost: nextUnitCost(o.item, o.batch), credits: 0, goods: nextUnitGoods(o.item) };
 }
 
 /** Lo que pide una orden: recursos, créditos y materiales. */
@@ -112,9 +142,10 @@ function startOrder(state: GameState, p: Planet, o: Order, at: number) {
     resume(academyDurationMs(state, p, o.item), o.item);
   } else {
     const it = o.item;
+    if (o.batch) it.batch = o.batch;
     if (fundedUnits(it) <= it.done) {
       for (const r of RESOURCES) it.paid[r] += need.cost[r];
-      it.funded = it.done + 1;
+      it.funded = it.done + (o.batch ?? 1);
     }
     it.startedAt ??= at;
     it.unitMs = productionStepMs(state, p, o.facility, it);
@@ -190,6 +221,7 @@ export function pauseOrder(state: GameState, p: Planet, o: Order, now: number) {
   const it = o.item;
   it.progress = frac(it.nextAt! - (it.unitMs ?? 0), it.nextAt!);
   it.nextAt = null;
+  delete it.batch;
   const funded = fundedUnits(it);
   if (funded > it.done) {
     const back = funded > 0 ? (funded - it.done) / funded : 0;

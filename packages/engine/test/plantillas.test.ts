@@ -29,7 +29,7 @@ describe("plantillas de misión", () => {
   });
 
   it("guardado v33: viajan en la partida y una v32 se migra con la lista vacía", () => {
-    expect(SCHEMA_VERSION).toBe(33);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(33);
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     saveMissionTemplate(g, { name: "X", kind: "ataque", ships: { caza_ligero: 4 } });
     expect(missionTemplatesOf(deserialize(serialize(g)))).toHaveLength(1);
@@ -37,7 +37,7 @@ describe("plantillas de misión", () => {
     old.schemaVersion = 32;
     delete old.missionTemplates;
     const m = deserialize(JSON.stringify(old));
-    expect(m.schemaVersion).toBe(33);
+    expect(m.schemaVersion).toBe(SCHEMA_VERSION);
     expect(m.missionTemplates).toEqual([]);
   });
 });

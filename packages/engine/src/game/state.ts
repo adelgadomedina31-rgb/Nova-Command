@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 33;
+export const SCHEMA_VERSION = 34;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -77,11 +77,11 @@ export interface ResearchItem {
 
 /** Una orden de fabricación (naves o defensas) o de reparación en una instalación. */
 export interface ProductionItem {
-  kind: "unidad" | "reparacion";
+  kind: "unidad" | "reparacion" | "desguace";
   unitId: string;
   count: number;
   done: number;
-  /** Reparación: casco de cada unidad, en el orden en que se reparan. */
+  /** Reparación o desguace: casco de cada unidad, en el orden en que se atienden. */
   hulls?: number[];
   /** Lo pagado hasta ahora (cada unidad se paga al empezar a fabricarla). */
   paid: Resources;
@@ -94,9 +94,11 @@ export interface ProductionItem {
   prio?: number;
   /** En pausa: fracción hecha de la unidad en curso. */
   progress?: number;
+  /** Dique de reparaciones: naves que ocupan plaza ahora mismo (terminan juntas). */
+  batch?: number;
   unitMs: number | null;
   startedAt: number | null;
-  /** Cuándo termina la próxima unidad. */
+  /** Cuándo termina la próxima unidad (o la tanda del dique). */
   nextAt: number | null;
 }
 
@@ -662,7 +664,7 @@ export interface SiegeReport {
 
 export type GameEvent =
   | { at: number; type: "edificio_terminado"; planetId: string; building: BuildingId; level: number }
-  | { at: number; type: "produccion_terminada"; planetId: string; unitId: string; count: number; repair: boolean }
+  | { at: number; type: "produccion_terminada"; planetId: string; unitId: string; count: number; repair: boolean; scrap?: boolean }
   | { at: number; type: "batalla"; reportId: number; title: string; outcome: BattleReport["outcome"] }
   | { at: number; type: "informe"; reportId: number; title: string }
   | { at: number; type: "flota_regresa"; planetId: string; missionId: number }
@@ -1006,7 +1008,7 @@ export const emptyMilitary = () => ({
 });
 
 export const emptyProduction = () =>
-  ({ hangar: [], astillero_pequeno: [], astillero_mediano: [], astillero_orbital: [], centro_defensa: [], fabrica_municion: [], dique_lunar: [] }) as Record<FacilityId, ProductionItem[]>;
+  ({ hangar: [], astillero_pequeno: [], astillero_mediano: [], astillero_orbital: [], centro_defensa: [], fabrica_municion: [], dique_lunar: [], dique_reparacion: [] }) as Record<FacilityId, ProductionItem[]>;
 
 const NEST_PLACES: { dSystem: number; terrainId: string }[] = [
   { dSystem: 0, terrainId: "abierto" },

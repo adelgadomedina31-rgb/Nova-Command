@@ -62,7 +62,7 @@ export function AcademyView({ game, planet, act }: { game: GameState; planet: Pl
         <div className="lbl">Academia espacial · {planet.name} · nivel {lvl}</div>
         {lvl === 0 ? (
           <div>
-            Aquí no hay academia. Constrúyela en Planeta → Ciencia (pide Laboratorio 2 y Hangar 1). Forma a los oficiales que mandan tus
+            Aquí no hay academia. Constrúyela en Planeta → Mando y ciencia (pide Laboratorio 2 y Hangar 1). Forma a los oficiales que mandan tus
             flotas y entrena a las tripulaciones hasta Experimentado.
           </div>
         ) : (

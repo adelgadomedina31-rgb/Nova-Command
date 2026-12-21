@@ -73,13 +73,13 @@ function entryOf(game: GameState, planet: Planet, o: Order, i: number, n: number
   const unpaid = q.count - fundedUnits(q);
   const afford = q.kind === "unidad" ? maxAffordable(planet, q.unitId) : 0;
   return {
-    ...base, key: `f-${q.prio}`, title: `${q.kind === "reparacion" ? "Reparar " : ""}${unitName(q.unitId)}`,
-    detail: `${num(q.done)}/${num(q.count)}`, where: FACILITY_NAMES[o.facility],
-    thumb: unitIcon(q.unitId) ?? unitArt(q.unitId), glyph: <span aria-hidden>{q.kind === "reparacion" ? "🔧" : "▲"}</span>,
+    ...base, key: `f-${q.prio}`, title: `${q.kind === "reparacion" ? "Reparar " : q.kind === "desguace" ? "Desguazar " : ""}${unitName(q.unitId)}`,
+    detail: `${num(q.done)}/${num(q.count)}${running && (q.batch ?? 1) > 1 ? ` · ${num(q.batch!)} a la vez` : ""}`, where: FACILITY_NAMES[o.facility],
+    thumb: unitIcon(q.unitId) ?? unitArt(q.unitId), glyph: <span aria-hidden>{q.kind === "unidad" ? "▲" : "🔧"}</span>,
     start: running ? q.nextAt! - q.unitMs! : null, end: running ? q.nextAt : null,
     duration: q.kind === "unidad" ? unitTimeMs(q.unitId, Math.max(1, planet.buildings[o.facility] ?? 1), game.speed, ratio) * (q.count - q.done) : undefined,
     note: q.kind === "unidad" && unpaid > 1 && afford < unpaid ? `Hay recursos para ${num(afford)} de ${num(unpaid)}; el resto, al llegar` : undefined,
-    refundText: "¿Cancelar la orden? Se devuelve lo pagado de lo que falta.",
+    refundText: q.kind === "desguace" ? "¿Cancelar el desguace? Las naves que faltan vuelven a la flota." : "¿Cancelar la orden? Se devuelve lo pagado de lo que falta.",
     qty: q.kind === "unidad" ? { n: q.count, min: productionMinCount(q) } : undefined,
   };
 }
