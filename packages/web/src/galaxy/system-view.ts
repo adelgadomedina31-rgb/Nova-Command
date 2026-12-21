@@ -9,8 +9,9 @@ import {
   NPC_WORLD_KINDS, SETTLEMENT_NAMES, WORLD_EVENTS, eventReachable, isExplored, liveClusterAt, natalReserved, ownerOf, raidIntel, systemClusters, targetCoords, visibleRaids, worldById,
   type Body, type ClusterView, type GameState, type NpcWorld, type Planet, type StarSystem,
 } from "@nova/engine";
-import { entryAngle, type Flight, type Vec3 } from "./model";
-import { planetSpot, regionObjects, targetSpot, type MapObject, type MapRef, type Spot } from "./objects";
+import { entryAngle, eventLook, missionLook, raidLook, type Flight, type Vec3 } from "./model";
+import { planetSpot, regionObjects, targetSpot, type MapObject, type MapRef, type Side, type Spot } from "./objects";
+import type { ModelId } from "./ships";
 
 export type NodeTone = "natal" | "colonia" | "puesto" | "luna" | "jugador" | "mundo" | "pirata" | "libre";
 
@@ -31,6 +32,10 @@ export interface SysNode {
   parent?: string;
   /** Qué ficha abre. */
   ref: MapRef;
+  /** Naves 3D de un punto suelto (un convoy, una banda…), si tiene. */
+  hulls?: ModelId[];
+  /** De quién es ese punto. */
+  side?: Side;
   /** Lo que hay junto a él: cada cosa con su propia ficha. */
   objects: MapObject[];
 }
@@ -151,7 +156,7 @@ export function systemView(game: GameState, sys: StarSystem): SystemView {
   };
   let extra = 0;
   for (const o of [...objects].sort((x, y) => first(x) - first(y))) {
-    if (o.kind === "mundo") continue; // ya es un planeta
+    if (o.kind === "mundo" || o.kind === "puesto") continue; // ya están: son un planeta o un asteroide
     const node = nodeOf(o.spot);
     if (node) {
       node.objects.push(o);
@@ -164,7 +169,7 @@ export function systemView(game: GameState, sys: StarSystem): SystemView {
     add({
       key: nest ? `n${o.spot.nest}` : `o${o.spot.position}`, kind: "punto", pos: clearSide(r + (taken ? GAP / 2 : 0), extra * 3), r: 1.3,
       look: o.kind === "nido" || o.kind === "senal" ? "nido" : "suceso", name: o.label, chip: o.kind === "nido" ? "Nido pirata" : null, tone: o.side === "pirata" || o.side === "enemigo" ? "pirata" : "libre",
-      position: o.spot.position, ref: o.ref, objects: [],
+      position: o.spot.position, ref: o.ref, hulls: o.hulls, side: o.side, objects: [],
     });
     extra++;
   }
@@ -210,8 +215,9 @@ function systemFlights(game: GameState, sys: StarSystem, place: (s: Spot) => Vec
     const leg = Math.max(1, m.arriveAt - m.departAt);
     const kind = !m.owner || m.owner === game.player.id ? "propia" : "jugador";
     const ref: MapRef = { type: "mision", id: m.id };
-    if (m.phase === "ida") push({ key: `m${m.id}`, progress: part(m.departAt, m.arriveAt), kind, ref }, m.id, base, dest);
-    else push({ key: `m${m.id}`, progress: part(m.returnAt - leg, m.returnAt), kind, ref }, m.id, dest, base);
+    const look = missionLook(game, m);
+    if (m.phase === "ida") push({ key: `m${m.id}`, progress: part(m.departAt, m.arriveAt), kind, ref, ...look }, m.id, base, dest);
+    else push({ key: `m${m.id}`, progress: part(m.returnAt - leg, m.returnAt), kind, ref, ...look }, m.id, dest, base);
   }
   for (const r of visibleRaids(game)) {
     const p = game.planets.find((x) => x.id === r.planetId);
@@ -219,13 +225,13 @@ function systemFlights(game: GameState, sys: StarSystem, place: (s: Spot) => Vec
     const nest = game.nests.find((n) => n.id === r.nestId);
     const src = raidIntel(r).source !== undefined ? (r.worldId ? worldById(game, r.worldId)?.coords : nest?.coords) : undefined;
     const from: Spot | null = src && here(src) ? { position: src.position, ...(r.worldId ? {} : { nest: r.nestId }) } : null;
-    push({ key: `r${r.id}`, progress: part(r.launchAt, r.arriveAt), kind: "incursion", ref: { type: "incursion", id: r.id } }, r.id, from, here(p.coords) ? planetSpot(p) : null);
+    push({ key: `r${r.id}`, progress: part(r.launchAt, r.arriveAt), kind: "incursion", ref: { type: "incursion", id: r.id }, ...raidLook(r) }, r.id, from, here(p.coords) ? planetSpot(p) : null);
   }
   for (const e of game.world?.events ?? []) {
     if (e.done || !e.from || e.departAt == null || e.arriveAt == null || e.departAt > game.now || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
     push(
-      { key: `e${e.id}`, progress: part(e.departAt, e.arriveAt), kind: side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral", ref: { type: "suceso", id: e.id } },
+      { key: `e${e.id}`, progress: part(e.departAt, e.arriveAt), kind: side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral", ref: { type: "suceso", id: e.id }, ...eventLook(game, e) },
       e.id, here(e.from) ? { position: e.from.position } : null, here(e.coords) ? { position: e.coords.position } : null,
     );
   }

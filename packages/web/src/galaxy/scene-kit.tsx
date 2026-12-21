@@ -10,22 +10,16 @@ import { Billboard, QuadraticBezierLine, Stars } from "@react-three/drei";
 import { createRng } from "@nova/engine";
 import type { Flight, Quality, Vec3 } from "./model";
 import type { Side } from "./objects";
+import { Squad } from "./ship-model";
 
-export const FLIGHT_COLORS: Record<Flight["kind"], string> = {
-  propia: "#35d0e6",
-  jugador: "#b07cff",
-  incursion: "#ff4d5e",
-  enemiga: "#ff6b6b",
-  aliada: "#4fd18b",
-  neutral: "#ffc457",
-};
+/** Azul lo tuyo, verde los aliados, naranja los piratas y rojo los enemigos (otros jugadores y civilizaciones en guerra). */
 export const SIDE_COLORS: Record<Side, string> = {
   propio: "#35d0e6",
-  jugador: "#b07cff",
   aliado: "#4fd18b",
-  enemigo: "#ff5a5a",
-  pirata: "#ff5a5a",
-  neutral: "#ffc457",
+  pirata: "#ff8a2b",
+  jugador: "#ff4d5e",
+  enemigo: "#ff4d5e",
+  neutral: "#ffd98a",
 };
 
 /** Tamaño aparente acotado: lejos, la estrella no desaparece; cerca, no tapa a sus vecinas. */
@@ -71,9 +65,27 @@ export function Fleet({ ships, color, down }: { ships: number; color: string; do
   );
 }
 
+/** Resplandor del color del bando, detrás de una nave: se sabe de quién es de lejos. */
+export function Glow({ color, size }: { color: string; size: number }) {
+  return (
+    <sprite scale={[size, size, 1]}>
+      <spriteMaterial map={halo()} color={color} transparent opacity={0.55} depthWrite={false} blending={THREE.AdditiveBlending} />
+    </sprite>
+  );
+}
+
+/** Luces para los modelos 3D donde no hay una estrella que alumbre. */
+export const ModelLights = () => (
+  <>
+    <hemisphereLight args={["#dfeaff", "#34405c", 2.4]} />
+    <directionalLight position={[60, 120, 80]} intensity={2.4} />
+  </>
+);
+
 /* Marco de lo elegido: cuatro esquinas que giran y un aro que late, como el de los sistemas. */
 const G_FRAME = [0, 1, 2, 3].map((i) => new THREE.RingGeometry(1.62, 1.86, 12, 1, i * (Math.PI / 2) + 0.24, Math.PI / 2 - 0.48));
-const PICK_COLOR = "#ff9a3c";
+/** Blanco: el naranja es de los piratas. */
+export const PICK_COLOR = "#ffffff";
 
 export function PickFrame() {
   const ref = useRef<THREE.Group>(null);
@@ -104,17 +116,20 @@ const FW = new THREE.Vector3();
 /** Punto lejano desde el que entra una flota cuyo origen no ves. */
 export const entryPoint = (to: Vec3, angle: number): Vec3 => [to[0] + Math.cos(angle) * 95, to[1] + 30, to[2] + Math.sin(angle) * 95];
 
-export function FlightArc({ f, a, b, on, faded, onPick }: { f: Flight; a: Vec3; b: Vec3; on: boolean; faded: boolean; onPick: () => void }) {
+export function FlightArc({ f, a, b, on, faded, onPick, size = 5.4 }: { f: Flight; a: Vec3; b: Vec3; on: boolean; faded: boolean; onPick: () => void; size?: number }) {
   const line = useRef<{ material: { dashOffset: number } } | null>(null);
   const dotRef = useRef<THREE.Group>(null);
   const noseRef = useRef<THREE.Group>(null);
-  const color = FLIGHT_COLORS[f.kind];
-  const { mid, dot, ahead } = useMemo(() => {
+  const color = SIDE_COLORS[f.side];
+  const { mid, dot, ahead, heading } = useMemo(() => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
     const M = A.clone().lerp(B, 0.5);
     M.y += 6 + A.distanceTo(B) * 0.28;
     const curve = new THREE.QuadraticBezierCurve3(A, M, B);
-    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3, ahead: curve.getTangent(f.progress) };
+    const ahead = curve.getTangent(f.progress);
+    // El morro de los modelos mira a +Z.
+    const heading = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(ahead, new THREE.Vector3(), new THREE.Vector3(0, 1, 0)));
+    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3, ahead, heading };
   }, [a, b, f.progress]);
   useFrame(({ camera, size }, dt) => {
     if (line.current) line.current.material.dashOffset -= dt * (f.kind === "incursion" ? 6 : 3.5);
@@ -144,9 +159,10 @@ export function FlightArc({ f, a, b, on, faded, onPick }: { f: Flight; a: Vec3; 
       />
       <group position={dot} ref={dotRef}>
         <Billboard>
-          <group ref={noseRef}><Fleet ships={1} color={color} /></group>
-          {on && <PickFrame />}
+          {f.hulls ? <Glow color={color} size={size * 1.5} /> : <group ref={noseRef}><Fleet ships={f.ships ?? 1} color={color} /></group>}
+          {on && <group scale={f.hulls ? size / 3.2 : 1}><PickFrame /></group>}
         </Billboard>
+        {f.hulls && <group quaternion={heading}><Squad hulls={f.hulls} size={size} fallback={<group rotation-x={Math.PI / 2}><Fleet ships={f.ships ?? 1} color={color} /></group>} /></group>}
         <mesh
           onClick={(e) => { e.stopPropagation(); if (e.delta <= 6) onPick(); }}
           onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}

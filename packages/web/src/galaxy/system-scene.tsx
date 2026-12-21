@@ -5,20 +5,21 @@
  * (system-ui.tsx); aquí se colocan en cada fotograma sin que se pisen.
  */
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Billboard } from "@react-three/drei";
 import { createRng, type StarSystem } from "@nova/engine";
 import type { Quality } from "./model";
 import { refKey, type MapObject, type MapRef } from "./objects";
-import { Backdrop, Fleet, FlightArc, PickFrame, Pulse, SIDE_COLORS, halo } from "./scene-kit";
+import { Backdrop, Fleet, FlightArc, Glow, PickFrame, Pulse, SIDE_COLORS, halo } from "./scene-kit";
 import { Rig } from "./scene-rig";
+import { Model, Squad, Turn, Wreck } from "./ship-model";
 import type { SceneProps } from "./scene";
 import type { NodeTone, SysNode, SystemView } from "./system-view";
 
 export const TONE_COLORS: Record<NodeTone, string> = {
-  natal: "#35d0e6", colonia: "#4fd18b", puesto: "#ffc457", luna: "#9db8ff", jugador: "#b07cff", mundo: "#8fb3d9", pirata: "#ff5a5a", libre: "#6f7f9c",
+  natal: "#35d0e6", colonia: "#4fd18b", puesto: "#ffc457", luna: "#9db8ff", jugador: "#b07cff", mundo: "#8fb3d9", pirata: "#ff8a2b", libre: "#6f7f9c",
 };
 
 const hash = (s: string) => {
@@ -49,6 +50,8 @@ export function SystemWorld(props: SceneProps & { inside: { sys: StarSystem; vie
     <>
       <Backdrop seed={game.seed + sys.galaxy * 7919} quality={quality} />
       <ambientLight intensity={0.55} />
+      {/* Desde arriba: sin ella, las naves y la estación se verían a contraluz. */}
+      <directionalLight position={[20, 60, 30]} intensity={1.6} />
       <pointLight position={[0, 0, 0]} intensity={3.2} decay={0} color={sys.star.color} />
       <Star color={sys.star.color} quality={quality} onPick={onStar} />
       {view.orbits.map((o) => <Orbit key={o.position} r={o.r} belt={o.belt} seed={hash(`${sys.galaxy}:${sys.system}:${o.position}`)} />)}
@@ -56,7 +59,7 @@ export function SystemWorld(props: SceneProps & { inside: { sys: StarSystem; vie
         <Node key={n.key} n={n} seed={hash(`${sys.galaxy}:${sys.system}:${n.key}`)} on={refKey(n.ref) === picked} picked={picked} onPick={onPickNode} onHover={(on) => hover(on ? n.key : null)} onFly={() => setFocus((f) => ({ system: i, n: (f?.n ?? 0) + 1 }))} />
       ))}
       {view.flights.map((f) => (
-        <FlightArc key={f.key} f={f} a={f.a} b={f.b} on={refKey(f.ref) === picked} faded={flightPicked && refKey(f.ref) !== picked} onPick={() => onPickNode(f.ref)} />
+        <FlightArc key={f.key} f={f} a={f.a} b={f.b} on={refKey(f.ref) === picked} faded={flightPicked && refKey(f.ref) !== picked} onPick={() => onPickNode(f.ref)} size={4} />
       ))}
       <SystemLabelPlacer view={view} layer={sysLabels} />
       <Rig layout={layout} mode={mode} fly={focus} zoom={zoom} drawerOpen={drawerOpen} cardOpen={picked !== null} listOpen={false} regionKey={`${sys.galaxy}:${sys.system}`} near={[26, 40]} far={3.6} fit={[1.38, 2.1]} arrive />
@@ -127,8 +130,14 @@ function Node({ n, seed, on, picked, onPick, onHover, onFly }: { n: SysNode; see
     if (spin.current) spin.current.rotation.y += dt * 0.12;
   });
   const color = TONE_COLORS[n.tone];
-  const docked = n.objects.find((o) => o.kind === "atracada");
-  const siege = n.objects.find((o) => o.kind === "bloqueo");
+  // En un asteroide, la estación es más grande que la roca.
+  const reach = n.tone === "puesto" && n.look === "asteroide" ? 1.9 : n.r;
+  // Cada flota da vueltas en su propia órbita: la atracada más cerca, el bloqueo por fuera y al revés.
+  const around = n.objects.filter((o) => o.kind === "atracada" || o.kind === "orbita" || o.kind === "mineria" || o.kind === "bloqueo" || (o.kind === "suceso" && o.hulls)).slice(0, 4);
+  const debris = n.objects.find((o) => o.kind === "escombros");
+  // Los restos, por el lado de la estrella: hacia fuera están las lunas.
+  const far = Math.hypot(n.pos[0], n.pos[2]) || 1;
+  const wreckAt: [number, number, number] = [(-n.pos[0] / far) * (n.r + 3.2), 0.5, (-n.pos[2] / far) * (n.r + 3.2)];
   const click = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
     if (e.delta <= 6) onPick(n.ref);
@@ -144,37 +153,62 @@ function Node({ n, seed, on, picked, onPick, onHover, onFly }: { n: SysNode; see
           <meshBasicMaterial color={color} transparent opacity={0.95} toneMapped={false} side={THREE.DoubleSide} depthWrite={false} />
         </mesh>
       )}
-      {docked && <Patrol o={docked} r={n.r + 1.9} on={refKey(docked.ref) === picked} onPick={onPick} />}
-      {siege && <Patrol o={siege} r={n.r + 3.1} back on={refKey(siege.ref) === picked} onPick={onPick} />}
-      {on && <Billboard scale={(n.r + 0.8) / 1.5}><PickFrame /></Billboard>}
+      {n.tone === "puesto" && <group position-y={n.look === "asteroide" ? 1.5 : n.r + 0.8}><Turn><Model id="estacion" size={n.look === "asteroide" ? 4.8 : 3.4} /></Turn></group>}
+      {n.look === "nido" && n.chip && <Orbiter r={3.2} speed={0.18}><Model id="pirata" size={2.8} /></Orbiter>}
+      {around.map((o, i) => <Patrol key={o.key} o={o} r={n.r + 2.2 + i * 1.4} back={o.kind === "bloqueo"} on={refKey(o.ref) === picked} onPick={onPick} />)}
+      {debris && (
+        <group position={wreckAt}>
+          <Glow color="#ff9a4a" size={3.8} />
+          <Wreck seed={seed} size={2} />
+          {refKey(debris.ref) === picked && <Billboard scale={1.1}><PickFrame /></Billboard>}
+          <Hit r={1.8} onPick={() => onPick(debris.ref)} />
+        </group>
+      )}
+      {on && <Billboard scale={(reach + 0.8) / 1.5} position-y={reach - n.r}><PickFrame /></Billboard>}
       <mesh onClick={click} onDoubleClick={(e) => { e.stopPropagation(); onFly(); }} onPointerOver={(e) => { e.stopPropagation(); onHover(true); }} onPointerOut={() => onHover(false)}>
-        <sphereGeometry args={[Math.max(1.5, n.r + 0.4), 12, 8]} />
+        <sphereGeometry args={[Math.max(1.5, reach + 0.4), 12, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} />
       </mesh>
     </group>
   );
 }
 
-/** La flota atracada, dando vueltas a su mundo en formación. */
-function Patrol({ o, r, back, on, onPick }: { o: MapObject; r: number; back?: boolean; on: boolean; onPick: (r: MapRef) => void }) {
+/** Zona invisible que se puede tocar. */
+function Hit({ r, onPick }: { r: number; onPick: () => void }) {
+  return (
+    <mesh onClick={(e) => { e.stopPropagation(); if (e.delta <= 6) onPick(); }} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => (document.body.style.cursor = "")}>
+      <sphereGeometry args={[r, 8, 6]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+    </mesh>
+  );
+}
+
+/** Da vueltas a su mundo con el morro (+Z) hacia donde va. */
+function Orbiter({ r, back, speed = 0.3, children }: { r: number; back?: boolean; speed?: number; children: ReactNode }) {
   const ref = useRef<THREE.Group>(null);
-  useFrame(({ clock }) => {
-    if (ref.current) ref.current.rotation.y = clock.elapsedTime * (back ? -0.22 : 0.3) + (back ? 2 : 0);
+  const ship = useRef<THREE.Group>(null);
+  useFrame(({ clock, camera }) => {
+    if (ref.current) ref.current.rotation.y = clock.elapsedTime * (back ? -speed : speed) + (back ? 2 : 0);
+    // De lejos se agrandan, para que se distingan desde la vista general del sistema.
+    if (ship.current) ship.current.scale.setScalar(Math.max(1, Math.min(1.8, camera.position.distanceTo(ship.current.getWorldPosition(V)) / 45)));
   });
   return (
     <group ref={ref}>
-      <group position={[r, 0, 0]}>
-        {/* Tumbada en el plano, con el morro hacia donde gira. */}
-        <group rotation-x={-Math.PI / 2} rotation-z={back ? Math.PI : 0} scale={0.62}>
-          <Fleet ships={o.ships} color={SIDE_COLORS[o.side]} />
-        </group>
-        {on && <Billboard scale={0.9}><PickFrame /></Billboard>}
-        <mesh onClick={(e) => { e.stopPropagation(); if (e.delta <= 6) onPick(o.ref); }} onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }} onPointerOut={() => (document.body.style.cursor = "")}>
-          <sphereGeometry args={[1.2, 8, 6]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} />
-        </mesh>
-      </group>
+      <group ref={ship} position={[r, 0, 0]} rotation-y={back ? 0 : Math.PI}>{children}</group>
     </group>
+  );
+}
+
+/** Una flota junto a su mundo: con su modelo si lo tiene o, si no, en formación. */
+function Patrol({ o, r, back, on, onPick }: { o: MapObject; r: number; back?: boolean; on: boolean; onPick: (r: MapRef) => void }) {
+  const color = SIDE_COLORS[o.side];
+  const wedge = <group rotation-x={Math.PI / 2} scale={0.62}><Fleet ships={o.ships} color={color} /></group>;
+  return (
+    <Orbiter r={r} back={back} speed={o.kind === "mineria" ? 0.14 : back ? 0.22 : 0.3}>
+      {o.hulls ? <><Glow color={color} size={3.4} /><Squad hulls={o.hulls} size={2.6} fallback={wedge} /></> : wedge}
+      {on && <Billboard scale={0.9}><PickFrame /></Billboard>}
+      <Hit r={1.2} onPick={() => onPick(o.ref)} />
+    </Orbiter>
   );
 }
 
@@ -200,10 +234,14 @@ function Look({ n, seed }: { n: SysNode; seed: number }) {
   if (n.look === "nido") {
     return (
       <>
-        <mesh geometry={G_NEST} scale={[0.8, 1.35, 0.8]}><meshStandardMaterial color="#7a2430" emissive="#ff3b4e" emissiveIntensity={0.45} flatShading /></mesh>
-        <mesh rotation-x={Math.PI / 2}><torusGeometry args={[1.35, 0.1, 6, 24]} /><meshStandardMaterial color="#8a5560" emissive="#ff3b4e" emissiveIntensity={0.25} /></mesh>
+        <mesh geometry={G_NEST} scale={[0.8, 1.35, 0.8]}><meshStandardMaterial color="#7a3a1c" emissive="#ff7a1a" emissiveIntensity={0.45} flatShading /></mesh>
+        <mesh rotation-x={Math.PI / 2}><torusGeometry args={[1.35, 0.1, 6, 24]} /><meshStandardMaterial color="#8a6550" emissive="#ff7a1a" emissiveIntensity={0.25} /></mesh>
       </>
     );
+  }
+  if (n.look === "suceso" && n.hulls) {
+    const color = SIDE_COLORS[n.side ?? "neutral"];
+    return <><Glow color={color} size={4.4} /><Squad hulls={n.hulls} size={3} fallback={<Billboard><Pulse color={color} /></Billboard>} /></>;
   }
   if (n.look === "suceso") return <Billboard><mesh><circleGeometry args={[0.5, 20]} /><meshBasicMaterial color="#ffc457" toneMapped={false} /></mesh><Pulse color="#ffc457" /></Billboard>;
   if (n.look === "asteroide") {

@@ -5,7 +5,7 @@
  * candado y dice qué lo abre. «Detalle» abre la ventana completa de la flota.
  */
 import type { ReactNode } from "react";
-import { Anchor, Ban, Globe, Moon, Mountain, Pickaxe, Radar, Recycle, Rocket, Skull, Swords, X } from "lucide-react";
+import { Anchor, Ban, Globe, Moon, Mountain, Pickaxe, Radar, Rocket, Skull, Swords, X } from "lucide-react";
 import {
   DIPLO_STATUS, EMBASSY, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, cargoCapacity, diploStatus, eventRoles, eventShipsKnown, eventTarget, fleetAllocation,
   fleetGroupsOf, groupMission, guardPreview, missionName, powerText, raidTitle, seenFleet, seenNest, seenRaid, seenWorld, targetName, visibleRaids,
@@ -24,7 +24,8 @@ import { bodyOptions, bodyTypeName, bonusParts } from "./bodies";
 import { Fact, Facts, FleetBreakdown, IntelSteps, Progress, Versus } from "./fleet-ui";
 import { RAID_STEPS, countShips, dockedFleet, worldIntel, type Ships } from "./fleet-view";
 import { raidReadout } from "./model";
-import { refKey, type MapObject, type MapRef } from "./objects";
+import { raidSide, refKey, type MapObject, type MapRef } from "./objects";
+import { WreckIcon } from "./system-ui";
 import { worthText } from "./power-tag";
 
 interface Card {
@@ -146,7 +147,7 @@ function buildCard(props: Props): Card | null {
       const force = seenRaid(game, r);
       const target = game.planets.find((x) => x.id === r.planetId)?.name ?? "tu planeta";
       return {
-        tone: "bad", icon: <Swords />, kicker: raidTitle(r), title: `Ataca ${target}`,
+        tone: raidSide(r) === "pirata" ? "pirata" : "bad", icon: <Swords />, kicker: raidTitle(r), title: `Ataca ${target}`,
         body: (
           <>
             {ro.percent !== undefined && <Progress value={ro.percent / 100} from={ro.origin ?? "Origen"} to={target} />}
@@ -175,7 +176,7 @@ function buildCard(props: Props): Card | null {
       const p = b && game.planets.find((x) => x.id === b.planetId);
       if (!b || !p) return null;
       return {
-        tone: "bad", icon: <Ban />, kicker: "Bloqueo en curso", title: `${b.name} bloquea ${p.name}`,
+        tone: b.nestId ? "pirata" : "bad", icon: <Ban />, kicker: "Bloqueo en curso", title: `${b.name} bloquea ${p.name}`,
         body: (
           <>
             <Facts>
@@ -199,7 +200,7 @@ function buildCard(props: Props): Card | null {
       const need = Math.ceil((d.ferrita + d.silicio) / Math.max(1, cargoCapacity({ reciclador: 1 })));
       const have = game.planets.reduce((a, p) => a + (p.ships.reciclador ?? 0), 0);
       return {
-        tone: "info", icon: <Recycle />, kicker: "Escombros de una batalla", title: at.site === "planeta" ? `Órbita de ${place?.name ?? "tu planeta"}` : place?.name ?? "Nido",
+        tone: "info", icon: <WreckIcon size={26} />, kicker: "Escombros de una batalla", title: at.site === "planeta" ? `Órbita de ${place?.name ?? "tu planeta"}` : place?.name ?? "Nido",
         body: (
           <>
             <Facts>
@@ -219,7 +220,7 @@ function buildCard(props: Props): Card | null {
       if (!n) return null;
       const intel = n.intel;
       return {
-        tone: "bad", icon: <Skull />, kicker: `Nido pirata · ${PIRATE_TIERS[n.tier - 1]?.name ?? `nivel ${n.tier}`}`, title: `${n.name} ${at3(n.coords)}`,
+        tone: "pirata", icon: <Skull />, kicker: `Nido pirata · ${PIRATE_TIERS[n.tier - 1]?.name ?? `nivel ${n.tier}`}`, title: `${n.name} ${at3(n.coords)}`,
         body: (
           <>
             {intel && (
@@ -404,7 +405,7 @@ function buildCard(props: Props): Card | null {
       const known = eventShipsKnown(e, game);
       const flying = e.departAt != null && e.arriveAt != null && e.departAt <= game.now && e.arriveAt > game.now;
       return {
-        tone: def.side === "amiga" ? "good" : def.side === "enemiga" ? "bad" : "gold", icon: EV_ICON[e.kind], kicker: `Suceso · ${def.name}`, title: e.title,
+        tone: def.side === "amiga" ? "good" : def.side === "enemiga" ? "pirata" : "gold", icon: EV_ICON[e.kind], kicker: `Suceso · ${def.name}`, title: e.title,
         body: (
           <>
             <div className="small">{e.text}</div>

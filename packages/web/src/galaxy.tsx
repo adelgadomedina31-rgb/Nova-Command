@@ -32,8 +32,8 @@ import { StarMap2D } from "./galaxy/map2d";
 import { SystemOverview } from "./galaxy/overview-ui";
 import { overviewRows, readListOpen, saveListOpen } from "./galaxy/overview";
 import { layoutRegion } from "./galaxy/layout";
-import { ownShips, regionIcons, regionObjects, refKey, type MapRef } from "./galaxy/objects";
-import { FleetGlyph, SystemLabels } from "./galaxy/system-ui";
+import { regionObjects, refKey, systemBadges, type MapRef } from "./galaxy/objects";
+import { FleetGlyph, SystemBadges, SystemLabels, WreckIcon } from "./galaxy/system-ui";
 import { systemView } from "./galaxy/system-view";
 import { UniverseMap } from "./galaxy/universe-map";
 import { MapCard } from "./galaxy/mapcard";
@@ -45,6 +45,16 @@ const GalaxyScene = lazy(() => import("./galaxy/scene"));
 
 const REGIONS_PER_GALAXY = regionOf(SYSTEMS_PER_GALAXY);
 export const SECURITY_TEXT: Record<Security, string> = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" };
+/** De quién es cada flota, por su color. */
+const FleetLegend = () => (
+  <>
+    <span><FleetGlyph side="propio" /> Tuyas</span>
+    <span><FleetGlyph side="aliado" /> Aliadas</span>
+    <span><FleetGlyph side="pirata" /> Piratas</span>
+    <span><FleetGlyph side="jugador" /> Enemigas</span>
+  </>
+);
+
 export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null; onOpen: (planetId: string, tab: Tab) => void }) {
   const home = homePlanet(game).coords;
   const start = focus ?? planet.coords;
@@ -68,7 +78,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
   const layout = useMemo(() => layoutRegion(game.seed, systems), [game.seed, systems]);
   const shown = useMemo(() => (cluster === null ? systems : systems.filter((s) => s.constellation === cluster)), [systems, cluster]);
   const objects = regionObjects(game, shown);
-  const fleetsAt = ownShips(objects);
+  const badges = systemBadges(objects);
   const flights = regionFlights(game, shown);
   const tick = Math.floor(game.now / 10_000);
   const rows = useMemo(() => overviewRows(game, shown, planet.coords), [game, shown, planet.coords.galaxy, planet.coords.system, tick, game.explored.length, game.missions.length, game.planets.length]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -100,8 +110,8 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
     return !o;
   });
   const ownedHere = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === gal).map((p) => p.coords.system)), [game.planets, game.planets.length, gal]);
-  // Siempre con nombre: natal, colonias, el elegido, el que señalas y donde hay flotas o vuelos.
-  const busy = new Set<number>([...objects.filter((o) => o.kind === "atracada" || o.kind === "mineria" || o.kind === "orbita").map((o) => o.system), ...flights.flatMap((f) => [f.from, f.to])]);
+  // Siempre con nombre: natal, colonias, el elegido, el que señalas y donde hay flotas, escombros o vuelos.
+  const busy = new Set<number>([...badges.keys(), ...flights.flatMap((f) => [f.from, f.to])]);
   const always = (s: number) => s === sel || s === hover || ownedHere.has(s) || busy.has(s);
 
   const use3d = webgl && !failed3d;
@@ -207,7 +217,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
                 systems={shown}
                 layout={layout}
                 cluster={cluster}
-                objects={regionIcons(objects)}
+                objects={objects}
                 picked={pick ? refKey(pick) : null}
                 flights={flights}
                 onPick={(ref, s) => { setPick(ref); setSel(s); setPlan(null); }}
@@ -236,7 +246,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
         {use3d && <div className={`g3-veil ${veil ? "on" : ""}`} aria-hidden />}
         {view && <SystemLabels game={game} view={view} layer={sysLabels} picked={pick ? refKey(pick) : null} hover={hoverNode} onPick={(r) => { setPick(r); setPlan(null); }} />}
         {use3d && !view && (
-          <div className="g3-labels" ref={labelLayer} aria-hidden>
+          <div className="g3-labels" ref={labelLayer}>
             {cluster === null && layout.clusters.map((c) => (
               <button key={`c${c.id}`} data-cl={c.id} className="g3-cl" onClick={() => focusCluster(c.id)} title="Ver solo este cúmulo">
                 Cúmulo {c.name}
@@ -245,10 +255,15 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             {rows.map((r) => (
               <div key={r.system} data-sys={r.system} data-always={always(r.system) ? "1" : "0"} className={`g3-label ${r.system === sel ? "sel" : ""} ${r.system === home.system && gal === home.galaxy ? "home" : ownedHere.has(r.system) ? "own" : ""} ${r.state !== "explorado" ? "unx" : ""}`}>
                 <span className="g3-name">{r.name} <span className="mono">{r.system}</span></span>
-                {(fleetsAt.get(r.system) ?? 0) > 0 && <span className="g3-fl"><FleetGlyph className="own" /> {num(fleetsAt.get(r.system)!)}</span>}
-                {r.planets !== null && (
-                  <span className="g3-sub">{r.planets}p · {r.moons}l{r.clusters > 0 ? " · ☄" : ""}{r.bestHab !== null ? ` · h${r.bestHab}` : ""}</span>
+                {badges.has(r.system) && (
+                  <SystemBadges game={game} list={badges.get(r.system)!} onPick={(b) => {
+                    if (b.kind === "flota" && b.side === "propio") return enter(r.system);
+                    setPick(b.refs[0]!);
+                    setSel(r.system);
+                    setPlan(null);
+                  }} />
                 )}
+                {(r.planets !== null || r.system === sel || r.system === hover) && <span className="g3-sub">{r.planets === null ? "Sin explorar" : `${r.planets} ${r.planets === 1 ? "planeta" : "planetas"}${r.moons ? ` · ${r.moons} ${r.moons === 1 ? "luna" : "lunas"}` : ""}${(r.bestHab ?? 0) >= 60 ? " · habitable" : ""}`}</span>}
               </div>
             ))}
           </div>
@@ -329,8 +344,8 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             <span><i className="lg post" /> Puesto</span>
             <span><i className="lg moon" /> Luna</span>
             <span><i className="lg npc" /> Mundo NPC</span>
-            <span><FleetGlyph className="own" /> Flota atracada</span>
-            <span><FleetGlyph className="raid" /> Enemigos</span>
+            <FleetLegend />
+            <span><WreckIcon /> Escombros</span>
             <span className="hide-sm g3-help">Toca un planeta, una luna o una flota para ver su ficha · Escape: volver</span>
           </div>
         ) : (
@@ -341,10 +356,9 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             <span><i className="lg mk signal">?</i> Señal</span>
             <span><i className="lg mk world" /> Mundo NPC</span>
             <span><i className="lg mk event" /> Suceso</span>
-            <span><FleetGlyph className="own" /> Naves tuyas</span>
             <span><i className="lg mk battle" /> Batalla</span>
-            <span><i className="lg mk debris" /> Escombros</span>
-            <span><FleetGlyph className="raid" /> Incursión</span>
+            <FleetLegend />
+            <span><WreckIcon /> Escombros</span>
             <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: entrar en el sistema" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
           </div>
         )}
@@ -376,7 +390,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             key={refKey(pick)}
             game={game}
             at={pick}
-            others={view ? objects.filter((o) => o.system === inside && o.kind !== "mundo") : regionIcons(objects).filter((o) => o.system === sel)}
+            others={view ? objects.filter((o) => o.system === inside && o.kind !== "mundo") : objects.filter((o) => o.system === sel && (o.side !== "propio" || o.kind === "puesto"))}
             inside={!!view}
             onPick={setPick}
             onOpen={onOpen}

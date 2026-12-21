@@ -1315,11 +1315,9 @@ button.did { animation: didPulse 0.85s ease-out; }
 .uv-life-ico svg { width: 100%; height: 100%; }
 @media (max-width: 560px) { .uv-life-row { grid-template-columns: 26px 1fr; } .uv-life-row > .row { grid-column: 2; } }
 .lg.mk { border-radius: 0; }
-.lg.mk.nest { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #ff6b6b; }
+.lg.mk.nest { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #ff8a2b; }
 .lg.mk.signal { width: auto; height: auto; color: #ff9b6b; font-style: normal; font-weight: 800; font-size: 11px; }
 .lg.mk.world { width: 8px; height: 8px; background: #4fd18b; transform: rotate(45deg); }
-.lg.mk.debris { width: 9px; height: 7px; background: radial-gradient(circle at 25% 35%, #b9c4d2 2px, transparent 2.5px), radial-gradient(circle at 75% 40%, #b9c4d2 1.8px, transparent 2.3px), radial-gradient(circle at 50% 85%, #b9c4d2 2px, transparent 2.5px); }
-.lg.mk.raid { width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 9px solid #ff3b4e; }
 .lg.mk.event { border-radius: 50%; background: #ffc457; box-shadow: 0 0 0 2px #ffc45755; }
 
 /* Enlace de Flotas a Piratas */
@@ -1970,18 +1968,24 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .g3-zoom { position: absolute; right: 10px; bottom: 54px; z-index: 10; display: flex; flex-direction: column; gap: 6px; }
 .g3-zoom .icon-btn { width: 36px; height: 36px; }
 .g3-legend { position: absolute; left: 84px; bottom: 10px; z-index: 10; display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 6px 10px; border-radius: var(--radius); max-width: calc(100% - 150px); }
+.galaxy-stage:has(.g3-drawer, .g3-card) .g3-legend { max-width: calc(100% - 510px); }
 .g3-help { color: var(--muted); }
 .g3-stats { position: absolute; right: 10px; top: 10px; z-index: 10; padding: 6px 10px; border-radius: var(--radius); }
 
 .g3-labels { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
-.g3-label { position: absolute; left: 0; top: 0; visibility: hidden; display: flex; flex-direction: column; align-items: center; font-size: 10px; line-height: 1.15; white-space: nowrap; color: #b9c6e0; text-shadow: 0 1px 3px #000, 0 0 2px #000; will-change: transform, opacity; font-variant-numeric: tabular-nums; pointer-events: none; padding-bottom: 2px; }
-.g3-label .g3-name { padding: 0 3px; }
-.g3-label.unx { color: #8592ad; }
+.g3-label { position: absolute; left: 0; top: 0; visibility: hidden; display: flex; flex-direction: column; align-items: center; gap: 3px; line-height: 1.2; white-space: nowrap; color: #dbe6fa; text-shadow: 0 1px 3px #000, 0 0 2px #000; will-change: transform, opacity; font-variant-numeric: tabular-nums; pointer-events: none; padding-bottom: 3px; }
+.g3-label.sel { min-height: 0; }
+.g3-label .g3-name { font-size: 13px; font-weight: 600; padding: 1px 6px; border: 1px solid transparent; border-radius: 4px; }
+.g3-label.unx { color: #97a5c2; }
 .g3-label.own { color: #9be8b9; }
-.g3-label.home { color: var(--accent); font-weight: 700; }
-.g3-label.sel .g3-name { color: #fff; font-weight: 700; padding: 1px 6px; border: 1px solid #ff9a3c99; background: #0b1222cc; border-radius: 3px; font-size: 11px; }
-.g3-label .mono { color: var(--muted); font-size: 9px; }
-.g3-sub { font-size: 9px; color: #8fa3c4; letter-spacing: 0.02em; transition: opacity 0.2s; opacity: 0; }
+.g3-label.home { color: var(--accent); }
+.g3-label.home .g3-name, .g3-label.own .g3-name { font-weight: 700; background: #0b1222b0; }
+.g3-label.sel .g3-name { color: #fff; font-weight: 700; border-color: #ffffffb0; background: #0b1222e0; }
+.g3-label .mono { color: var(--muted); font-size: 11px; font-weight: 400; }
+.g3-label:has(.g3-badges) { background: #0b1222d0; border: 1px solid var(--line2); border-radius: 8px; padding: 5px 8px; }
+.g3-badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; max-width: 280px; text-shadow: none; }
+.g3-sub { display: none; font-size: 12px; color: #a9b8d4; }
+.g3-labels.near .g3-sub, .g3-label.sel .g3-sub { display: block; }
 .g3-cl { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: auto; background: #0b122299; border: 1px solid #4ea1ff44; color: #9cc3ff; font: inherit; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .g3-cl:hover { border-color: var(--accent); color: #fff; }
 .g3-cl-sel { max-width: 190px; }
@@ -1989,8 +1993,9 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .g3-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .g3-card-head .icon-btn { width: 28px; height: 28px; flex: none; }
 .g3-card.t-own { border-color: var(--accent); }
-.g3-card.t-player { border-color: #b07cff; }
+.g3-card.t-player { border-color: #ff4d5e; }
 .g3-card.t-bad { border-color: #ff5a5a; }
+.g3-card.t-pirata { border-color: #ff8a2b; }
 .g3-card.t-warn, .g3-card.t-gold { border-color: #ffb347; }
 .g3-card.t-good { border-color: #4fd18b; }
 .g3-card.t-info { border-color: #8fb3d9; }
@@ -2752,7 +2757,8 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .mc-ico { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--radius); border: 1px solid currentColor; color: #8fb3d9; background: rgba(143, 179, 217, 0.1); }
 .mc-ico svg { width: 21px; height: 21px; }
 .t-own .mc-ico { color: var(--accent); background: rgba(53, 208, 230, 0.1); }
-.t-player .mc-ico { color: #b07cff; background: rgba(176, 124, 255, 0.1); }
+.t-player .mc-ico { color: #ff4d5e; background: rgba(255, 77, 94, 0.1); }
+.t-pirata .mc-ico { color: #ff8a2b; background: rgba(255, 138, 43, 0.1); }
 .t-bad .mc-ico { color: #ff6b6b; background: rgba(255, 90, 90, 0.1); }
 .t-warn .mc-ico, .t-gold .mc-ico { color: #ffb347; background: rgba(255, 179, 71, 0.1); }
 .t-good .mc-ico { color: #4fd18b; background: rgba(79, 209, 139, 0.1); }
@@ -2790,9 +2796,14 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .mc-others { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; border-top: 1px solid rgba(120, 160, 220, 0.16); max-height: 34%; overflow-y: auto; }
 .mc-other { font: inherit; font-size: 11.5px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line2); background: none; color: var(--text); cursor: pointer; }
 .mc-other:hover, .mc-other:focus-visible { border-color: var(--accent); outline: none; }
-.mc-other.s-propio { border-color: #1d7f8f; } .mc-other.s-pirata, .mc-other.s-enemigo { border-color: #7a2e35; } .mc-other.s-aliado { border-color: #2e7a55; }
-.lg-fleet { vertical-align: -2px; margin-right: 3px; fill: #35d0e6; }
-.lg-fleet.raid { fill: #ff3b4e; transform: rotate(180deg); }
+.mc-other.s-propio { border-color: #1d7f8f; } .mc-other.s-pirata { border-color: #a35a1f; } .mc-other.s-enemigo, .mc-other.s-jugador { border-color: #9a2f3b; } .mc-other.s-aliado { border-color: #2e7a55; }
+/* Bandos: azul lo tuyo, verde los aliados, naranja los piratas, rojo los enemigos. */
+.lg-fleet { vertical-align: -2px; margin-right: 3px; fill: #ffd98a; }
+.lg-fleet.s-propio { fill: #35d0e6; } .lg-fleet.s-aliado { fill: #4fd18b; }
+.lg-fleet.s-pirata { fill: #ff8a2b; transform: rotate(180deg); }
+.lg-fleet.s-jugador, .lg-fleet.s-enemigo { fill: #ff4d5e; transform: rotate(180deg); }
+.wreck-ico { flex: none; vertical-align: -4px; }
+.wreck-ico .w-hull { fill: #a9b6c8; stroke: #5b6a82; stroke-width: 0.6; stroke-linejoin: round; } .wreck-ico .w-hot { fill: #ff9a3c; } .wreck-ico .w-bit { fill: #8d9bb0; }
 .lg.mk.battle { width: 11px; height: 11px; background: linear-gradient(45deg, transparent 42%, #ffc457 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, #ff5a5a 42% 58%, transparent 58%); }
 @media (max-width: 860px) {
   .g3-card { display: block; overflow-y: auto; max-height: 60%; border-width: 3px 0 0; }
@@ -2850,29 +2861,28 @@ button.um-dot:hover::before { transform: scale(1.2); }
 /* ───────────── Interior de un sistema ───────────── */
 .g3-veil { position: absolute; inset: 0; z-index: 9; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 50%, #cfe9ff 0, #17305c 14%, #03060d 55%); transition: opacity 0.42s ease-in; }
 .g3-veil.on { opacity: 1; }
-.g3-fl { display: inline-flex; align-items: center; gap: 2px; font-size: 9.5px; font-weight: 600; color: #8fdcec; font-variant-numeric: tabular-nums; }
-.g3-fl .lg-fleet { width: 11px; height: 9px; margin: 0; }
 .sy-label { --tone: #8592ad; position: absolute; left: 0; top: 0; visibility: hidden; display: flex; flex-direction: column; align-items: center; gap: 3px; width: max-content; max-width: 210px; }
 .sy-label.t-natal { --tone: #35d0e6; } .sy-label.t-colonia { --tone: #4fd18b; } .sy-label.t-puesto { --tone: #ffc457; } .sy-label.t-luna { --tone: #9db8ff; }
-.sy-label.t-jugador { --tone: #b07cff; } .sy-label.t-mundo { --tone: #8fb3d9; } .sy-label.t-pirata { --tone: #ff6b6b; }
-.sy-name { pointer-events: auto; cursor: pointer; font: inherit; font-size: 12px; line-height: 1.2; color: #dbe6fa; background: #0b1222b0; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.sy-label.t-jugador { --tone: #b07cff; } .sy-label.t-mundo { --tone: #8fb3d9; } .sy-label.t-pirata { --tone: #ff8a2b; }
+.sy-name { pointer-events: auto; cursor: pointer; font: inherit; font-size: 13px; line-height: 1.2; color: #dbe6fa; background: #0b1222b0; border: 1px solid transparent; border-radius: 4px; padding: 2px 6px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .sy-label:not(.t-libre) .sy-name { font-weight: 700; color: #fff; border-color: color-mix(in srgb, var(--tone) 55%, transparent); }
-.sy-label.t-libre .sy-name { font-size: 11px; color: #a9b8d4; background: #0b122280; }
+.sy-label.t-libre .sy-name { font-size: 12px; color: #a9b8d4; background: #0b122280; }
 .sy-name:hover, .sy-name:focus-visible { border-color: var(--tone); outline: none; }
-.sy-label.on .sy-name { border-color: #ff9a3c; }
-.sy-chip { font-size: 10px; font-weight: 600; color: var(--tone); }
+.sy-label.on .sy-name { border-color: #fff; }
+.sy-chip { font-size: 11px; font-weight: 600; color: var(--tone); }
 .sy-lead { display: none; position: absolute; height: 1px; background: var(--tone); opacity: 0.7; transform-origin: 0 0; }
 .sy-objs { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; }
-.sy-pill { pointer-events: auto; cursor: pointer; font: inherit; font-size: 11.5px; font-weight: 600; line-height: 1; display: inline-flex; align-items: center; gap: 4px; min-height: 22px; padding: 2px 7px; border-radius: 4px; border: 1px solid #ffffff22; background: #0b1222e0; color: #dbe6fa; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sy-pill { pointer-events: auto; cursor: pointer; font: inherit; font-size: 12.5px; font-weight: 600; line-height: 1; display: inline-flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 8px; border-radius: 4px; border: 1px solid #ffffff22; background: #0b1222e0; color: #dbe6fa; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sy-pill > span { max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
 .sy-pill .lg-fleet { margin: 0; }
-.sy-pill.p-own { border-color: #35d0e677; color: #a9ecf7; }
-.sy-pill.p-bad { border-color: #ff5a5a99; color: #ffb3b3; background: #2a0e16e6; }
+.sy-pill.p-propio { border-color: #35d0e677; color: #a9ecf7; }
+.sy-pill.p-aliado { border-color: #4fd18b88; color: #b2f0cd; background: #0b2018e6; }
+.sy-pill.p-pirata { border-color: #ff8a2baa; color: #ffc894; background: #2a1708e6; }
+.sy-pill.p-enemigo, .sy-pill.p-jugador { border-color: #ff4d5eaa; color: #ffb3ba; background: #2a0e16e6; }
 .sy-pill.p-gold { border-color: #ffc45788; color: #ffdfa0; }
 .sy-pill:hover, .sy-pill:focus-visible { border-color: #fff; outline: none; }
-.sy-pill.on { border-color: #ff9a3c; box-shadow: 0 0 0 1px #ff9a3c; animation: sy-on 1.4s ease-in-out infinite; }
-@keyframes sy-on { 50% { box-shadow: 0 0 0 3px #ff9a3c66; } }
-.lg-fleet.player { fill: #b07cff; }
+.sy-pill.on { border-color: #fff; box-shadow: 0 0 0 1px #fff; animation: sy-on 1.4s ease-in-out infinite; }
+@keyframes sy-on { 50% { box-shadow: 0 0 0 3px #ffffff66; } }
 .lg.post { background: #ffc457; } .lg.moon { background: #9db8ff; } .lg.npc { background: #8fb3d9; }
 .body-pick { font: inherit; font-weight: 700; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 .body-pick:hover, .body-pick:focus-visible { color: var(--accent); outline: none; text-decoration: underline; }
