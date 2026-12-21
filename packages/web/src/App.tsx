@@ -36,7 +36,8 @@ import { m } from "framer-motion";
 import { AcademyView, unitName } from "./army";
 import { GuardView } from "./defense";
 import { EnergyView } from "./energy";
-import { StoreChips, StoreStock, VaultPanel } from "./storage-ui";
+import { StoreStock, VaultPanel } from "./storage-ui";
+import { MobileDock, ResourceBar, WorldPicker } from "./header";
 import { InfoProvider, InfoTitle, useInfo } from "./info";
 
 const SLOT = "principal";
@@ -519,7 +520,8 @@ function Game(props: {
             <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>
           <span className="brand mobile-only">NOVA</span>
-          <PlanetSwitcher game={g} value={planet.id} onChange={setPlanetId} />
+          <WorldPicker game={g} value={planet.id} onChange={setPlanetId} />
+          <EventTicker game={g} />
           <span className="spacer" />
           <button className={`icon-btn reports-btn ${unread > 0 ? "has" : ""}`} onClick={() => setTab("informes")} aria-label="Informes">
             <Icon name="report" size={20} />
@@ -597,6 +599,7 @@ function Game(props: {
 
       <QueueFab game={g} planet={planet} onOpen={() => setQueueOpen(true)} pulse={queuePulse} navMini={navCollapsed} />
       {queueOpen && <QueueModal game={g} planet={planet} act={act} onClose={() => setQueueOpen(false)} />}
+      <MobileDock game={g} tab={view} onTab={setTab} onMenu={() => setNavOpen(true)} />
       {toast && <div className="toast">{toast}</div>}
       {!toast && notice && <div className="toast info">{notice}</div>}
       </div>
@@ -605,125 +608,6 @@ function Game(props: {
 }
 
 type Jump = { kind: GoToKind; id: string; n: number };
-
-/* ───────────── Selector de planeta ───────────── */
-
-function PlanetSwitcher({ game, value, onChange }: { game: GameState; value: string; onChange: (id: string) => void }) {
-  if (game.planets.length <= 1) return null;
-  const label = (p: Planet) =>
-    `${p.name} [${p.coords.galaxy}:${p.coords.system}:${p.coords.position}]${p.id === game.homeId ? "" : ` · ${SETTLEMENT_NAMES[p.kind].toLowerCase()}`}`;
-  return (
-    <select className="sel planet-sel" value={value} onChange={(e) => onChange(e.target.value)} aria-label="Planeta">
-      {game.planets.map((p) => (
-        <option key={p.id} value={p.id}>{label(p)}</option>
-      ))}
-    </select>
-  );
-}
-
-/* ───────────── Recursos ───────────── */
-
-function ResourceBar({ game, planet }: { game: GameState; planet: Planet }) {
-  const ctx = { speed: game.speed, research: game.research, state: game };
-  const rates = productionRates(planet, ctx);
-  const cap = capacities(planet);
-  const e = rates.energy;
-  const cr = creditRates(game);
-  const unpaidNow = unpaid(game);
-  const bunk = bunkerCapacity(planet);
-  const items: { k: keyof Resources; label: string; cls: string }[] = [
-    { k: "ferrita", label: "Ferrita", cls: "fe" },
-    { k: "silicio", label: "Silicio", cls: "si" },
-    { k: "helio3", label: "Helio-3", cls: "he" },
-  ];
-  return (
-    <div className="resbar">
-      {items.map(({ k, label, cls }) => {
-        const have = planet.resources[k];
-        const full = have >= cap[k];
-        const near = !full && have >= cap[k] * 0.85;
-        const rate = rates.perHour[k];
-        const fillH = !full && rate > 0 ? (cap[k] - have) / rate : null;
-        return (
-          <Tip key={k} content={<><b>{label}</b><TipRows rows={[
-            ["Flujo neto", `${signed(rate)}/h`],
-            ["Actual / máximo", `${num(have)} / ${num(cap[k])}`],
-            ["Protegido (búnker)", num(bunk[k])],
-            ["Se llena en", full ? "lleno: no se produce más" : fillH == null ? "no sube" : duration(fillH * 3_600_000)],
-          ]} /></>}>
-          <div className={`res ${cls} ${near ? "near" : ""}`}>
-            <ResIcon r={k} size={44} />
-            <div className="res-txt">
-              <div className="lbl">{label}</div>
-              <div className={`val ${full ? "bad" : ""}`}>{num(have)}</div>
-              <div className="sub">
-                {signed(rate)}/h<span className="cap"> · cap {compact(cap[k])}</span>
-              </div>
-            </div>
-          </div>
-          </Tip>
-        );
-      })}
-      <div className={`res en ${e.ratio < 1 ? "alert" : ""}`}>
-        <EnergyIcon />
-        <div className="res-txt">
-        <div className="lbl">Energía</div>
-        <div className={`val ${e.ratio < 1 ? "bad" : ""}`}>
-          {num(e.produced - e.consumed)}
-        </div>
-        <div className="sub" title={`${num(e.consumed)} usada / ${num(e.produced)} producida · baterías ${num(batteriesOf(planet))} / ${num(batteryCapacity(planet))}`}>
-          {e.ratio < 1 ? `rinde ${Math.round(e.ratio * 100)} %` : e.fromBattery ? "tirando de baterías" : `${num(e.consumed)} / ${num(e.produced)}`}
-          <span className="cap"> · 🔋 {compact(batteriesOf(planet))}/{compact(batteryCapacity(planet))}</span>
-        </div>
-        </div>
-      </div>
-      <div className="res cr">
-        <Glyph kind="creditos" />
-        <div className="res-txt">
-          <div className="lbl">Créditos</div>
-          <div className={`val ${unpaidNow ? "bad" : ""}`}>{num(game.credits)}</div>
-          <div className={`sub ${cr.net < 0 ? "bad" : ""}`} title={`Impuestos ${num(cr.taxes)}/h · mantenimiento de puestos ${num(cr.upkeep)}/h`}>
-            {unpaidNow ? "sin mantenimiento" : `${signed(cr.net)}/h`}
-          </div>
-        </div>
-      </div>
-      <div className="res hx" title={`Hélix: el combustible de las naves. Población ${num(population(planet))}`}>
-        <GoodIcon g="helix" size={40} />
-        <div className="res-txt">
-          <div className="lbl">Hélix</div>
-          <div className={`val ${(planet.goods?.helix ?? 0) >= helixCapacity(planet) ? "bad" : ""}`}>{num(planet.goods?.helix ?? 0)}</div>
-          <div className="sub" title={`Capacidad ${num(helixCapacity(planet))}`}>{signed(rates.helix)}/h<span className="cap"> · cap {compact(helixCapacity(planet))}</span></div>
-        </div>
-      </div>
-      <StoreChips planet={planet} />
-    </div>
-  );
-}
-
-/** Iconos provisionales (vectoriales) para lo que aún no tiene arte. */
-function Glyph({ kind }: { kind: "creditos" | "poblacion" }) {
-  const path = {
-    creditos: (
-      <>
-        <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
-        <path d="M15 8.5a4 4 0 1 0 0 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      </>
-    ),
-    poblacion: (
-      <>
-        <circle cx="9" cy="8" r="3.2" fill="currentColor" />
-        <circle cx="16.5" cy="9" r="2.6" fill="currentColor" opacity="0.7" />
-        <path d="M3 20c0-4 2.7-6.5 6-6.5s6 2.5 6 6.5z" fill="currentColor" />
-        <path d="M14 20c0-2.6-.6-4.3-1.6-5.4.9-.6 2-.9 3.1-.9 2.7 0 4.5 2.2 4.5 6.3z" fill="currentColor" opacity="0.7" />
-      </>
-    ),
-  }[kind];
-  return (
-    <span className={`glyph g-${kind}`} aria-hidden>
-      <svg viewBox="0 0 24 24" width="26" height="26">{path}</svg>
-    </span>
-  );
-}
 
 /* ───────────── Planeta ───────────── */
 
@@ -1196,6 +1080,19 @@ function TechCard({ id, game, planet, act, ratio }: { id: TechId; game: GameStat
 }
 
 /* ───────────── Sucesos (resumen al volver) ───────────── */
+
+/** Fase 10 · Ticker de sucesos: lo último que pasó en el imperio, junto al selector de mundos (solo escritorio). */
+function EventTicker({ game }: { game: GameState }) {
+  const last = [...game.log].reverse().find((e) => describe(e) !== "");
+  if (!last) return <span className="ticker hide-sm" />;
+  return (
+    <span className="ticker hide-sm" title="Último suceso del imperio">
+      <span key={`${last.at}:${last.type}`} className="ticker-in">
+        <span className="mono muted">{clock(last.at)}</span> {describe(last)}
+      </span>
+    </span>
+  );
+}
 
 function describe(e: GameEvent): string {
   switch (e.type) {

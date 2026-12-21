@@ -1,4 +1,5 @@
 import { createContext, useContext, useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { quickQty } from "./hud";
 import * as RTooltip from "@radix-ui/react-tooltip";
 import type { GameState, GoodId, Goods, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
@@ -21,6 +22,24 @@ export function Fold({ head, children, className, open }: { head: ReactNode; chi
  * gris) y en el móvil sale el teclado numérico. Si se deja vacío, vuelve el
  * valor que tenía.
  */
+/**
+ * Fase 10 · Botones rápidos de cantidad: +1, +10, la mitad y el máximo.
+ * `max` es lo que se puede (disponibles o lo que alcanza a pagar).
+ */
+export function QuickQty({ value, onChange, max, min = 0, label }: { value: string | number; onChange: (s: string) => void; max: number; min?: number; label?: string }) {
+  const cur = Number(value) || 0;
+  const set = (k: "+1" | "+10" | "half" | "max") => onChange(String(quickQty(k, cur, max, min)));
+  const top = Math.max(min, Math.floor(max));
+  return (
+    <span className="qq" role="group" aria-label={label ? `Cantidad rápida de ${label}` : "Cantidad rápida"}>
+      <button type="button" className="qq-b" onClick={() => set("+1")} disabled={cur >= top}>+1</button>
+      <button type="button" className="qq-b" onClick={() => set("+10")} disabled={cur >= top}>+10</button>
+      <button type="button" className="qq-b" onClick={() => set("half")} disabled={top <= min}>50 %</button>
+      <button type="button" className="qq-b max" onClick={() => set("max")} disabled={top <= min || cur === top}>MÁX</button>
+    </span>
+  );
+}
+
 export function NumInput({ value, onChange, decimal, max, placeholder, onFocus, onBlur, className, ...rest }: {
   value: string | number;
   onChange: (s: string) => void;

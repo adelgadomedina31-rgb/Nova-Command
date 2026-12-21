@@ -13,7 +13,8 @@ import {
   hullClassOf, type HullClass, type FacilityId, type GameState, type Planet, type ShipClass,
   unitCostFactor, capitalYardLevels, biomeSpeed,
 } from "@nova/engine";
-import { CostLine, Fold, NumInput, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+import { CostLine, Fold, NumInput, QuickQty, ReqList, ShortageNote, queueLabel, type Act } from "./common";
+
 import { UnitArt } from "./cardart";
 import { duration, num } from "./format";
 import { CrewBadge, unitName } from "./army";
@@ -147,6 +148,13 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
 /** Fase 8B: nombre de la pestaña del tipo base (fragatas y destructores: el de combate). */
 const BASE_TAB: Record<string, string> = { fragata_escolta: "Escolta", destructor: "Escolta" };
 
+/** Fase 10: tope de los botones rápidos: lo que alcanza a pagar ahora (al menos 1; con cola espera recursos), sin pasar del máximo por planeta. */
+function unitQtyMax(planet: Planet, id: string, k: number, left?: number): number {
+  const afford = Math.floor(maxAffordable(planet, id) / Math.max(1, k));
+  const top = Math.max(1, afford);
+  return left !== undefined ? Math.max(1, Math.min(top, left)) : top;
+}
+
 export function UnitCard(props: { id: string; role: string; game: GameState; planet: Planet; act: Act; ratio: number }) {
   const { game, planet, act } = props;
   const [qty, setQty] = useState("1");
@@ -197,7 +205,7 @@ export function UnitCard(props: { id: string; role: string; game: GameState; pla
           <div className="small muted">⏱ {duration(time)} cada una{n > 1 ? ` · ${duration(time * n)} en total` : ""}</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Cantidad" />
-            <button className="btn ghost small" onClick={() => setQty(String(Math.max(1, Math.floor(maxAffordable(planet, id) / k))))}>Máx.</button>
+            <QuickQty value={qty} onChange={setQty} min={1} max={unitQtyMax(planet, id, k, d.maxPerPlanet ? d.maxPerPlanet - have : undefined)} label={c.name} />
             <button
               className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
               disabled={!check.ok}
@@ -460,6 +468,7 @@ function AmmoCard(props: { id: string; game: GameState; planet: Planet; act: Act
           <div className="small muted">⏱ {duration(time)} cada lote de {AMMO_LOT} · transforma {AMMO_LOT} cargas básicas del depósito</div>
           <div className="qty">
             <NumInput min={1} value={qty} onChange={(s) => setQty(s)} aria-label="Lotes" />
+            <QuickQty value={qty} onChange={setQty} min={1} max={Math.max(1, maxAffordable(planet, id))} label={a.name} />
             <button
               className={`btn ${check.ok ? (short ? "queue" : "pri") : ""}`}
               disabled={!check.ok}

@@ -18,7 +18,7 @@ import {
   FIRE_ORDERS, FIRE_ORDER_TEXT, FLEET_STANCES, FLEET_STANCE_TEXT, type FireOrder, type FleetStance,
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
-import { CostLine, NumInput, ReqList, type Act } from "./common";
+import { CostLine, NumInput, QuickQty, ReqList, type Act } from "./common";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -1178,8 +1178,7 @@ export function ShipPicker({ ids, available, sel, setSel, note }: {
                 <div className="stepper">
                   <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
                   <NumInput min={0} max={available[id]} value={sel[id] ?? "0"} onChange={(s) => setSel({ ...sel, [id]: s })} aria-label={shipName(id)} />
-                  <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
-                  <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
+                  <QuickQty value={n} onChange={(v) => setN(id, Number(v))} max={available[id]!} label={shipName(id)} />
                 </div>
               </div>
             );

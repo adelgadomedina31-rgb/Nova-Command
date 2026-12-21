@@ -10,7 +10,7 @@ import {
 } from "@nova/engine";
 import { useEffect } from "react";
 import { QueuePanel, type QueueEntry, type QueueStatus } from "./common";
-import { num } from "./format";
+import { duration, num } from "./format";
 import { BUILDING_RES, RES_ICON, buildingArt, unitArt, unitIcon } from "./res";
 import { unitName } from "./army";
 import type { Act } from "./common";
@@ -144,20 +144,35 @@ export function OrdersPanel({ game, planet, act }: { game: GameState; planet: Pl
 }
 
 /** Cuántas órdenes tiene el planeta y si alguna espera recursos. */
-export function queueSummary(game: GameState, planet: Planet): { n: number; lacking: boolean } {
+export function queueSummary(game: GameState, planet: Planet): { n: number; lacking: boolean; ring: number | null; nextMs: number | null } {
   const prod = Object.values(planet.production).flat();
   const n = planet.queue.length + (planet.kind === "planeta" ? game.researchQueue.length : 0) + prod.length + planet.academy.length;
   const lacking =
     planet.queue.some((q) => q.startedAt === null && !!shortageOf(game, planet, buildCost(q.building, q.targetLevel))) ||
     prod.some((q) => q.nextAt === null && q.done < q.count);
-  return { n, lacking };
+  // Fase 10: anillo de progreso con lo que termina antes (obra, investigación o la próxima unidad).
+  const running: { start: number; end: number }[] = [];
+  for (const q of planet.queue) if (q.startedAt != null && q.finishAt != null) running.push({ start: q.startedAt, end: q.finishAt });
+  if (planet.kind === "planeta") for (const q of game.researchQueue) if (q.startedAt != null && q.finishAt != null) running.push({ start: q.startedAt, end: q.finishAt });
+  for (const q of prod) if (q.nextAt != null && q.unitMs) running.push({ start: q.nextAt - q.unitMs, end: q.nextAt });
+  const soon = running.filter((r) => r.end > game.now).sort((a, b) => a.end - b.end)[0];
+  const ring = soon ? Math.max(0, Math.min(1, (game.now - soon.start) / Math.max(1, soon.end - soon.start))) : null;
+  return { n, lacking, ring, nextMs: soon ? soon.end - game.now : null };
 }
 
-/** Botón redondo abajo a la izquierda, en todas las pantallas: abre la cola. */
+/** Botón redondo abajo a la izquierda, en todas las pantallas: abre la cola. Fase 10: anillo con lo que termina antes. */
 export function QueueFab({ game, planet, onOpen, pulse, navMini }: { game: GameState; planet: Planet; onOpen: () => void; pulse?: number; navMini?: boolean }) {
-  const { n, lacking } = queueSummary(game, planet);
+  const { n, lacking, ring, nextMs } = queueSummary(game, planet);
+  const R = 27;
+  const C = 2 * Math.PI * R;
   return (
-    <button key={pulse} className={`qfab ${n ? "" : "idle"} ${pulse ? "bump" : ""} ${navMini ? "nav-mini" : ""}`} onClick={onOpen} aria-label={`Ver la cola (${n})`} title="Cola de órdenes">
+    <button key={pulse} className={`qfab ${n ? "" : "idle"} ${pulse ? "bump" : ""} ${navMini ? "nav-mini" : ""}`} onClick={onOpen} aria-label={`Ver la cola (${n})`} title={nextMs != null ? `Cola de órdenes · lo próximo termina en ${duration(nextMs)}` : "Cola de órdenes"}>
+      {ring != null && (
+        <svg className="qfab-ring" viewBox="0 0 60 60" aria-hidden>
+          <circle cx="30" cy="30" r={R} className="bg" />
+          <circle cx="30" cy="30" r={R} className="fg" strokeDasharray={`${C * ring} ${C}`} />
+        </svg>
+      )}
       <svg viewBox="0 0 24 24" aria-hidden><path d="M4 6h16M4 12h16M4 18h10" /></svg>
       <span className="qfab-n mono">{n}</span>
       {lacking && <span className="warn" aria-hidden />}
