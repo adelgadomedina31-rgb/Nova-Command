@@ -13,9 +13,10 @@ import {
   type GameState, type StarSystem,
 } from "@nova/engine";
 import { debrisLeft } from "../reports-groups";
+import { countShips as count, dockedFleet } from "./fleet-view";
 
 export type Side = "propio" | "jugador" | "aliado" | "enemigo" | "pirata" | "neutral";
-export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "escombros" | "nido" | "senal" | "mundo" | "suceso";
+export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "bloqueo" | "batalla" | "escombros" | "nido" | "senal" | "mundo" | "suceso";
 
 export type MapRef =
   | { type: "planeta"; id: string }
@@ -25,7 +26,11 @@ export type MapRef =
   | { type: "senal"; id: string }
   | { type: "mundo"; id: string }
   | { type: "suceso"; id: number }
+  | { type: "bloqueo"; id: number }
   | { type: "escombros"; site: "planeta" | "nido"; id: string };
+
+/** Identidad de lo que señala una referencia (para saber qué está elegido). */
+export const refKey = (r: MapRef): string => (r.type === "escombros" ? `${r.type}:${r.site}:${r.id}` : `${r.type}:${r.id}`);
 
 export interface MapObject {
   key: string;
@@ -39,8 +44,6 @@ export interface MapObject {
   ships: number;
 }
 
-const count = (ships: Record<string, number> | undefined) => Object.values(ships ?? {}).reduce((a, n) => a + (n > 0 ? n : 0), 0);
-
 /** ¿Es tuyo? (en multijugador, lo de otro jugador es «jugador»). */
 export const sideOf = (game: GameState, owner: string | undefined): Side => (!owner || owner === game.player.id ? "propio" : "jugador");
 
@@ -52,7 +55,8 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
   const out: MapObject[] = [];
 
   for (const p of game.planets) {
-    const n = count(p.ships);
+    // Solo la flota que puede defender: mineras, cargueros y sondas aparcados no son una flota atracada.
+    const n = count(dockedFleet(p).fleet);
     if (n > 0 && here(p.coords)) {
       out.push({ key: `p${p.id}`, galaxy: gal, system: p.coords.system, kind: "atracada", side: sideOf(game, p.owner), ref: { type: "planeta", id: p.id }, label: `Flota atracada en ${p.name}`, ships: n });
     }
@@ -82,6 +86,12 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     if (!here(c)) continue;
     out.push({ key: `r${r.id}`, galaxy: gal, system: c.system, kind: "incursion", side: "enemigo", ref: { type: "incursion", id: r.id }, label: raidTitle(r), ships: (r.intelLevel ?? 0) >= 4 ? count(r.ships) : 0 });
   }
+  // Bloqueos en marcha: la flota que se quedó en la órbita de tu mundo.
+  for (const b of game.blockades ?? []) {
+    const p = game.planets.find((x) => x.id === b.planetId);
+    if (!p || !here(p.coords)) continue;
+    out.push({ key: `b${b.id}`, galaxy: gal, system: p.coords.system, kind: "bloqueo", side: "enemigo", ref: { type: "bloqueo", id: b.id }, label: `${p.name} bloqueado por ${b.name}`, ships: count(b.ships) });
+  }
   // Escombros de una batalla: en la órbita de un planeta o en un nido que conoces.
   for (const p of game.planets) {
     if (!here(p.coords)) continue;
@@ -109,7 +119,7 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     // Un suceso al que ya no llegas a tiempo sale del mapa.
     if (e.done || e.kind === "senales" || !here(e.coords) || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
-    out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "enemigo" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(e.ships) });
+    out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: e.sides || e.kind === "guerra_piratas" ? "batalla" : "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "enemigo" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(e.ships) });
   }
   return out;
 }
@@ -118,9 +128,9 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
 export function dangerSystems(objects: MapObject[], raidTargets: Iterable<number>): Map<number, "rojo" | "ambar"> {
   const out = new Map<number, "rojo" | "ambar">();
   for (const s of raidTargets) out.set(s, "rojo");
-  for (const o of objects) if (o.kind === "incursion") out.set(o.system, "rojo");
+  for (const o of objects) if (o.kind === "incursion" || o.kind === "bloqueo") out.set(o.system, "rojo");
   for (const o of objects) {
-    if (o.kind === "nido" || (o.kind === "suceso" && o.side === "enemigo")) out.set(o.system, "rojo");
+    if (o.kind === "nido" || ((o.kind === "suceso" || o.kind === "batalla") && o.side === "enemigo")) out.set(o.system, "rojo");
     else if (o.kind === "senal" && !out.has(o.system)) out.set(o.system, "ambar");
   }
   return out;

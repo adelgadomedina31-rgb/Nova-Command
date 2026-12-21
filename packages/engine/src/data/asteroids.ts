@@ -105,9 +105,9 @@ export function oreWeights(vein: OreId, security: Security): Record<OreId, numbe
   return w;
 }
 
-/** Un cúmulo concreto (hueco `slot`, generación `gen`), determinista. */
+/** Un cúmulo concreto (hueco `slot`, generación `gen`), determinista. `rich`: tierra de nadie, más mena y más rara. */
 export function generateCluster(
-  seed: number, galaxy: number, system: number, slot: number, gen: number, vein: OreId, security: Security, belts: number[],
+  seed: number, galaxy: number, system: number, slot: number, gen: number, vein: OreId, security: Security, belts: number[], rich?: { oreK: number; rareK: number },
 ): ClusterSpec {
   const rng = createRng(mix(seed, 0xa5ae, galaxy, system, slot, gen));
   const roll = rng.next();
@@ -115,6 +115,7 @@ export function generateCluster(
   const spec = ASTEROIDS.sizes[size];
   const n = spec.n[0] + rng.int(spec.n[1] - spec.n[0] + 1);
   const w = oreWeights(vein, security);
+  if (rich) for (const o of ["titanita", "neodimio"] as const) w[o] *= rich.rareK;
   const total = ORES.reduce((a, o) => a + w[o], 0);
   const letter = GREEK[rng.int(GREEK.length)]!;
   const position = belts.length > 0 && rng.next() < 0.7 ? belts[rng.int(belts.length)]! : 1 + rng.int(15);
@@ -124,7 +125,7 @@ export function generateCluster(
     let ore: OreId = "ferrita";
     for (const o of ORES) if ((r -= w[o]) < 0) { ore = o; break; }
     const base = spec.amount[0] + rng.next() * (spec.amount[1] - spec.amount[0]);
-    asteroids.push({ label: `${letter[0]!.toUpperCase()}-${i + 1}`, ore, amount: Math.round((base * ASTEROIDS.amountK[ore]) / 100) * 100 });
+    asteroids.push({ label: `${letter[0]!.toUpperCase()}-${i + 1}`, ore, amount: Math.round((base * ASTEROIDS.amountK[ore] * (rich?.oreK ?? 1)) / 100) * 100 });
   }
   return { slot, gen, name: `Cúmulo ${letter}`, size, position, asteroids };
 }

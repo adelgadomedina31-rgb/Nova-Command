@@ -1,9 +1,12 @@
-import { createContext, useContext, useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useRef, useState, type InputHTMLAttributes, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { quickQty } from "./hud";
+import { useGoTo, type GoToKind } from "./links/goto";
 import * as RTooltip from "@radix-ui/react-tooltip";
 import type { GameState, GoodId, Goods, Resources, Shortage } from "@nova/engine";
 import { duration, num } from "./format";
 import { Amt, ItemAmt, RES_NAME } from "./res";
+
+export { GoToCtx, useGoTo, type GoToKind } from "./links/goto";
 
 export type Act = (fn: (g: GameState, now: number) => { ok: boolean; reason?: string } | boolean) => void;
 
@@ -95,11 +98,6 @@ export function CostLine({ cost, have, goods, haveGoods, n = 1 }: { cost: Resour
  * Lista de requisitos de algo bloqueado: todos a la vez, con lo que ya
  * cumples marcado, en vez de solo el primero que falta.
  */
-export type GoToKind = "edificio" | "tecnologia";
-/** Lleva a la tarjeta de un edificio o una tecnología (cambia de pestaña y la centra en pantalla). */
-export const GoToCtx = createContext<((kind: GoToKind, id: string) => void) | null>(null);
-export const useGoTo = () => useContext(GoToCtx);
-
 type Req = { kind?: string; id?: string; label: string; ok: boolean; have?: number; need?: number };
 
 export function ReqList({ reqs }: { reqs: Req[] }) {

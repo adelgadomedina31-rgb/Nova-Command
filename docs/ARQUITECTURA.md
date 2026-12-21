@@ -170,8 +170,9 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `natalSlots(semilla, galaxia)` da los planetas natales previstos. Solo depende de la semilla, así que todos los jugadores ven el mismo universo. `natalSystem` da a todos lo mismo: planeta de 163 casillas con una luna, un segundo mundo habitable con luna, a veces un tercero y tres asteroides grandes (sitio para varios puestos avanzados).
 - `pickNatalSlot(semilla, ocupados, tirada)` elige el sitio de un jugador nuevo y llena las regiones de una en una. Con el universo lleno devuelve null. `createGame` acepta `taken`; quien reparta de verdad será el servidor (pista M).
 - El natal de otro jugador y su luna no se colonizan (`natalReserved`); el resto de su sistema, sí.
+- **Tierra de nadie** (`NEUTRAL`, `inNeutralZone`): en la galaxia 5 los asteroides llevan 2,5 veces más mena y más rara, los sucesos dan el doble (`enrich`), los convoyes sufren el doble de emboscadas y tus defensores pueden emboscar sin Sensores 4. Vale también para las partidas de antes, salvo si su capital está allí.
 - **Conquistar puestos** de otros jugadores es una regla acordada con AD que necesita el servidor compartido: todavía no está en el motor.
-- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado y conservan su universo entero: sistemas, seguridad y mena.
+- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado y conservan sus sistemas, su seguridad y su mena fuera de la galaxia 5.
 - `web/src/galaxy/universe-map.tsx`: el Mapa del universo, desde el botón «Universo» de la Galaxia.
 
 ## Galaxia 3D táctica (U2, sin cambio de guardado)

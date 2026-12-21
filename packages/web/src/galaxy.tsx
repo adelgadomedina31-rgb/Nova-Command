@@ -23,6 +23,7 @@ import { PowerTag } from "./galaxy/power-tag";
 import { EV_ICON } from "./universe";
 import { MissionComposer, type Plan } from "./military";
 import type { Act } from "./common";
+import type { Tab } from "./nav";
 import { dec, num } from "./format";
 import { ResIcon } from "./res";
 import { ClusterList } from "./asteroids-ui";
@@ -30,7 +31,7 @@ import { StarMap2D } from "./galaxy/map2d";
 import { SystemOverview } from "./galaxy/overview-ui";
 import { overviewRows, readListOpen, saveListOpen } from "./galaxy/overview";
 import { layoutRegion } from "./galaxy/layout";
-import { regionObjects, type MapRef } from "./galaxy/objects";
+import { regionObjects, refKey, type MapRef } from "./galaxy/objects";
 import { UniverseMap } from "./galaxy/universe-map";
 import { MapCard } from "./galaxy/mapcard";
 import { FleetModal, type FleetRef } from "./fleetmodal";
@@ -55,7 +56,7 @@ export function bonusParts(bonus: Partial<Record<keyof typeof RES_SHORT, number>
     .map((r) => [r, Math.round((bonus[r] ?? 0) * 100)]);
 }
 
-export function GalaxyView({ game, planet, act, focus }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null }) {
+export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null; onOpen: (planetId: string, tab: Tab) => void }) {
   const home = homePlanet(game).coords;
   const start = focus ?? planet.coords;
   const [gal, setGal] = useState(start.galaxy);
@@ -161,11 +162,12 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
                 layout={layout}
                 cluster={cluster}
                 objects={objects}
+                picked={pick ? refKey(pick) : null}
                 flights={flights}
                 onPick={(ref, s) => { setPick(ref); setSel(s); setPlan(null); }}
                 selected={sel}
-                onSelect={(s) => { setSel(s); setPlan(null); }}
-                onFly={(s) => { setSel(s); setPlan(null); flyTo(s); }}
+                onSelect={(s) => { setSel(s); setPick(null); setPlan(null); }}
+                onFly={(s) => { setSel(s); setPick(null); setPlan(null); flyTo(s); }}
                 filters={filters}
                 mode={mode}
                 quality={quality}
@@ -174,7 +176,8 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
                 zoom={zoom}
                 onHover={setHover}
                 labels={labelLayer}
-                drawerOpen={!!selected}
+                drawerOpen={!!selected || !!pick}
+                listOpen={listOpen}
               />
             </Suspense>
           </SceneBoundary>
@@ -256,8 +259,10 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
           <span><i className="lg mk signal">?</i> Señal</span>
           <span><i className="lg mk world" /> Mundo NPC</span>
           <span><i className="lg mk event" /> Suceso</span>
+          <span><FleetGlyph className="own" /> Flota atracada</span>
+          <span><i className="lg mk battle" /> Batalla</span>
           <span><i className="lg mk debris" /> Escombros</span>
-          <span><i className="lg mk raid" /> Incursión</span>
+          <span><FleetGlyph className="raid" /> Incursión</span>
           <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: volar" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
         </div>
 
@@ -285,15 +290,19 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
 
         {pick && (
           <MapCard
+            key={refKey(pick)}
             game={game}
             at={pick}
+            others={objects.filter((o) => o.system === sel)}
+            onPick={setPick}
+            onOpen={onOpen}
             onClose={() => setPick(null)}
             onPlan={(p) => { setPlan(p); setPick(null); }}
             onDetail={(f) => setDetail(f)}
           />
         )}
 
-        {selected && (
+        {selected && !pick && (
           <aside className="g3-drawer glass" aria-label={`Sistema ${selected.name}`}>
             <SystemPanel game={game} planet={planet} sys={selected} onPlan={setPlan} onClose={() => { setSel(-1); setPick(null); }} onFly={() => flyTo(selected.system)} flat />
           </aside>
@@ -306,6 +315,13 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
     </>
   );
 }
+
+/** Formación de navecitas de la leyenda (la misma que dibuja la escena). */
+const FleetGlyph = ({ className }: { className: string }) => (
+  <svg className={`lg-fleet ${className}`} viewBox="0 0 26 20" width="17" height="13" aria-hidden>
+    {[[13, 6], [6, 12], [20, 12]].map(([x, y]) => <path key={x} d={`M${x} ${y! - 6}l4 11-4-3-4 3z`} />)}
+  </svg>
+);
 
 /** Alto del escenario: del borde superior hasta el final de la pantalla (sin scroll vertical). */
 function useStageHeight() {

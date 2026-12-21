@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  GALAXIES, NEUTRAL_GALAXY, SYSTEMS_PER_GALAXY, colonyCheck, createGame, deserialize, foundSettlement, generateSystem, homePlanet, isNatalHome, legacyHome, natalReserved,
-  natalSlots, npcWorldAt, outpostCheck, pickNatalSlot, region, regionOf, regionSystems, securityAt, serialize, systemAt, systemRole, type GameState,
+  GALAXIES, NEUTRAL_GALAXY, SYSTEMS_PER_GALAXY, canAmbush, colonyCheck, convoyRiskParts, createGame, deserialize, enrich, foundSettlement, generateSystem, homePlanet, isNatalHome, legacyHome, natalReserved,
+  natalSlots, npcWorldAt, outpostCheck, pickNatalSlot, region, regionOf, regionSystems, securityAt, serialize, systemAt, systemClusters, systemRole, type GameState, type WorldEvent,
 } from "../src";
 
 const T0 = 1_700_000_000_000;
@@ -116,6 +116,29 @@ describe("universo repartido: un jugador por sistema", () => {
       foundSettlement(g, at, b, "puesto", T0);
     }
     expect(g.planets.filter((p) => p.kind === "puesto" && p.coords.system === s.system)).toHaveLength(3);
+  });
+
+  it("la galaxia 5 es tierra de nadie: más mena y más rara, botín doble y emboscadas más fáciles", () => {
+    const g = createGame({ seed: 5, nowMs: T0 });
+    const h = homePlanet(g).coords;
+    const ore = (galaxy: number) => {
+      const all = Array.from({ length: 200 }, (_, i) => systemClusters(g, { galaxy, system: i + 1 })).flat().flatMap((c) => c.asteroids);
+      const sum = (xs: typeof all) => xs.reduce((a, x) => a + x.amount, 0);
+      return { total: sum(all), rare: sum(all.filter((x) => x.ore === "neodimio" || x.ore === "titanita")) / sum(all) };
+    };
+    const [five, mine] = [ore(NEUTRAL_GALAXY), ore(h.galaxy)];
+    expect(five.total).toBeGreaterThan(mine.total * 1.8);
+    expect(five.rare).toBeGreaterThan(mine.rare * 1.5);
+
+    const at = (galaxy: number, system: number) => ({ galaxy, system, position: 5 });
+    const frontier = Array.from({ length: 100 }, (_, i) => i + 1).find((system) => systemRole({ galaxy: h.galaxy, system }) === "frontera")!;
+    expect(convoyRiskParts(g, at(5, 50), at(5, 50), 0).base).toBeCloseTo(2 * convoyRiskParts(g, at(h.galaxy, frontier), at(h.galaxy, frontier), 0).base);
+    expect(canAmbush(g, at(5, 50))).toBe(true);
+    expect(canAmbush(g, h)).toBe(false);
+
+    const e = { loot: { ferrita: 100, silicio: 50, helio3: 10 }, goods: { neodimio: 7 }, reward: 1000 } as unknown as WorldEvent;
+    enrich(e);
+    expect([e.loot, e.goods, e.reward]).toEqual([{ ferrita: 200, silicio: 100, helio3: 20 }, { neodimio: 14 }, 2000]);
   });
 
   it("una partida de antes conserva su universo y no reserva nada", () => {

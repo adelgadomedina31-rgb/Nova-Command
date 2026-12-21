@@ -24,7 +24,7 @@ describe("asistente: cisternas", () => {
     // Un nido conocido pero lejos: la ida ya no cabe en los tanques de los cazas.
     const far = g.nests[0]!;
     far.seen = true;
-    far.coords = { ...far.coords, system: 100 };
+    far.coords = { ...far.coords, system: g.planets[0]!.coords.system > 250 ? 1 : 499 };
     const target = { type: "nido" as const, nestId: far.id };
     const ships = { caza_ligero: 400 };
     const free = { caza_ligero: 400, cisterna_ligera: 50 };

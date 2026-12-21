@@ -1063,7 +1063,7 @@ export function makeNest(
 }
 
 /**
- * Nidos al empezar: los tres de siempre cerca del planeta natal (Guarida, Nido
+ * Nidos al empezar (cada uno en un sistema para NPC): los tres de siempre cerca del planeta natal (Guarida, Nido
  * y Fortín, de saqueadores) y otros repartidos por la galaxia, de varias
  * clases y niveles: cuanto más lejos, más fuertes.
  */
@@ -1078,10 +1078,13 @@ export function createNests(seed: number, home: Coords, nowMs: number, speed: Ga
     const place = NEST_PLACES[i]!;
     const boss = pick();
     let system = Math.max(1, Math.min(499, home.system + place.dSystem));
-    if (shared) system = nearestNpcSystem(home.galaxy, system, taken);
+    if (shared) system = nearestNpcSystem(home.galaxy, home.system, taken);
     taken.add(system);
     const position = system === home.system ? (home.position <= 13 ? home.position + 2 : home.position - 2) : 1 + rng.int(15);
-    return makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
+    const n = makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
+    // Los tres primeros se conocen desde el principio, aunque no estén en tu sistema.
+    if (shared) n.seen = true;
+    return n;
   });
   for (let i = 0; i < PIRATES.extraNests; i++) {
     const n = spreadNest(seed, rng, `n${i + 4}`, home, pick(), nowMs, speed, 1, taken);

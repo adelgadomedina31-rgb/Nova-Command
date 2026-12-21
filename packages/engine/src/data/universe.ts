@@ -174,12 +174,13 @@ export function region(seed: number, galaxy: number, r: number, home?: HomeSpot)
   const rng = createRng(mix(seed, 0x2e610, galaxy, r));
   const roll = rng.next();
   let security: Security;
-  if (home && !isNatalHome(seed, home)) {
+  // En la tierra de nadie solo la región central (la del Centro Vanguardia) tiene algo de vigilancia.
+  if (home && inNeutralZone(galaxy, home)) security = r === 3 ? "baja" : "sin_ley";
+  else if (home && !isNatalHome(seed, home)) {
     // Partidas de antes del reparto: la seguridad que ya tenían.
     const isHome = home.galaxy === galaxy && regionOf(home.system) === r;
     security = isHome ? "alta" : roll < 0.45 ? "alta" : roll < 0.8 ? "baja" : "sin_ley";
   } else {
-    // En la galaxia neutral solo la región central (la del Centro Vanguardia) tiene algo de vigilancia.
     security = galaxy !== NEUTRAL_GALAXY ? "alta" : r === 3 ? "baja" : "sin_ley";
   }
   const first = (r - 1) * SYSTEMS_PER_REGION + 1;
@@ -202,6 +203,20 @@ export interface HomeSpot {
 
 /** Galaxia sin planetas natales: se disputa entre todos. */
 export const NEUTRAL_GALAXY = 5;
+
+/** Lo que vale (y lo que cuesta) la tierra de nadie. */
+export const NEUTRAL = {
+  /** Mena de cada asteroide y peso de la mena rara en sus cúmulos. */
+  oreK: 2.5,
+  rareK: 2,
+  /** Botín, bienes y pagos de los sucesos. */
+  lootK: 2,
+  /** Riesgo de emboscada a los convoyes. */
+  ambushK: 2,
+} as const;
+
+/** ¿Es tierra de nadie? (Una partida de antes con la capital en esa galaxia la conserva como era.) */
+export const inNeutralZone = (galaxy: number, home: { galaxy: number }) => galaxy === NEUTRAL_GALAXY && home.galaxy !== NEUTRAL_GALAXY;
 
 /** Para qué es cada sistema: un jugador, libre, mundos NPC y piratas, o frontera. */
 export type SystemRole = "natal" | "libre" | "npc" | "frontera";

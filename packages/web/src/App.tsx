@@ -491,8 +491,22 @@ function Game(props: {
       // La investigación es de todo el imperio: desde una luna o un puesto se va al planeta natal.
       if (!tabAllowed(planet, "investigacion")) setPlanetId(homePlanet(g).id);
       setTab("investigacion");
-    } else setTab("planeta");
+    } else {
+      // Si aquí no se puede construir (un edificio de luna, o solo de la capital), se va al asentamiento donde sí.
+      const b = id as BuildingId;
+      const fits = (p: Planet) => !placementLock(p, b, g);
+      if (!fits(planet)) {
+        const home = homePlanet(g);
+        const there = g.planets.filter(fits);
+        const to = there.find((p) => (p.buildings[b] ?? 0) > 0) ?? there.find((p) => p.id === home.id) ?? there[0];
+        if (!to) return setToast(`${BUILDINGS[b].name}: ${placementLock(planet, b, g)}`);
+        setPlanetId(to.id);
+      }
+      setTab("planeta");
+    }
     setNavOpen(false);
+    setQueueOpen(false);
+    setIntercept(null);
     setJump({ kind, id, n: Date.now() });
   };
   const toggleNav = () => {
@@ -512,6 +526,7 @@ function Game(props: {
   };
 
   return (
+    <GoToCtx.Provider value={goTo}>
     <div className={`app ${navCollapsed ? "nav-collapsed" : ""}`}>
       <SideNav
         game={g} planet={planet} tab={view} onTab={setTab} collapsed={navCollapsed} onCollapse={toggleNav} open={navOpen} onClose={() => setNavOpen(false)}
@@ -558,7 +573,6 @@ function Game(props: {
         </div>
       )}
 
-      <GoToCtx.Provider value={goTo}>
       <InfoProvider game={g} planet={planet} buildingEffect={(id) => effectLine(g, planet, id)} buildingLevel={(id, n) => levelOutput(g, planet, id, n)}>
       <TreeProvider game={g} planet={planet}>
       <main className={`layout ${view === "galaxia" ? "galaxy-mode" : ""}`}>
@@ -578,7 +592,7 @@ function Game(props: {
           {view === "mundos" && <WorldsView game={g} planet={planet} act={act} nav={uniNav} />}
           {view === "diplomacia" && <DiplomacyView game={g} planet={planet} act={act} nav={uniNav} />}
           {view === "guardia" && <GuardView game={g} planet={planet} act={act} />}
-          {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} />}
+          {view === "galaxia" && <GalaxyView key={`${planet.id}:${focus ? `${focus.galaxy}:${focus.system}:${focus.n}` : ""}`} game={g} planet={planet} act={act} focus={focus} onOpen={(id, t) => { setPlanetId(id); setTab(t); }} />}
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} planet={planet} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
@@ -598,7 +612,6 @@ function Game(props: {
       </main>
       </TreeProvider>
       </InfoProvider>
-      </GoToCtx.Provider>
 
       <QueueFab game={g} planet={planet} onOpen={() => setQueueOpen(true)} pulse={queuePulse} navMini={navCollapsed} />
       {queueOpen && <QueueModal game={g} planet={planet} act={act} onClose={() => setQueueOpen(false)} />}
@@ -607,6 +620,7 @@ function Game(props: {
       {!toast && notice && <div className="toast info">{notice}</div>}
       </div>
     </div>
+    </GoToCtx.Provider>
   );
 }
 

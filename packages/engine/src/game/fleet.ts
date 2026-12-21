@@ -49,7 +49,7 @@ import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
   payTerraformTick, systemAt, terraformCheck, terraformTickMs,
 } from "./colonies";
-import { bodyKey, findBody, systemKey, systemSecurity, type Security } from "../data/universe";
+import { bodyKey, findBody, inNeutralZone, systemKey, systemSecurity, type Security } from "../data/universe";
 import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, PLAYER_ID, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
@@ -3396,7 +3396,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     name: p.name,
     fleets: teamFleets(state, team, p, t),
     bonus: playerBonus(state.research),
-    ambushReady: canAmbush(state),
+    ambushReady: canAmbush(state, getPlanet(state, raid.planetId).coords),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
   rememberPlayer(state, raid, teamShips(team), t);
@@ -3469,7 +3469,8 @@ export const guardOf = (p: Planet): PlanetGuard => (p.guard ??= defaultGuard());
 
 /** Sensores con los que tus defensores e interceptores pueden tender una emboscada (doctrina emboscada en terreno que lo permite). */
 export const AMBUSH_SENSORS = 4;
-export const canAmbush = (state: GameState) => (state.research.sensores ?? 0) >= AMBUSH_SENSORS;
+export const canAmbush = (state: GameState, c?: { galaxy: number }) =>
+  (state.research.sensores ?? 0) >= AMBUSH_SENSORS || (!!c && inNeutralZone(c.galaxy, homePlanet(state).coords));
 
 /** Cambia la defensa del planeta (flotas defensoras, munición, helio-3, doctrina y órdenes del resto). */
 export function setGuard(state: GameState, planetId: string, patch: Partial<PlanetGuard>): boolean {
@@ -3812,7 +3813,7 @@ function raidArrives(state: GameState, raidIdx: number) {
   let pirateSurvivors = raid.ships;
   const shipsBack: { ships: Record<string, number>; damaged: DamagedShip[] } = { ships: {}, damaged: [] };
   if (fleets.length > 0) {
-    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research), ambushReady: canAmbush(state) };
+    const defender: SideInput = { name: p.name, fleets, bonus: playerBonus(state.research), ambushReady: canAmbush(state, p.coords) };
     battle = resolveBattle({
       attacker, defender, terrainId: ground.terrainId, seed: battleSeed(state, raid.id * 11),
       siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,

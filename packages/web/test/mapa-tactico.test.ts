@@ -63,7 +63,7 @@ describe("mapa táctico: lo que vive en el mapa", () => {
 
   it("tu flota atracada aparece en tu sistema natal como tuya", () => {
     const { g, home, systems } = setup();
-    homePlanet(g).ships.sonda = 3;
+    homePlanet(g).ships.crucero = 3;
     const docked = regionObjects(g, systems).find((o) => o.kind === "atracada");
     expect(docked?.system).toBe(home.system);
     expect(docked?.side).toBe("propio");
@@ -76,7 +76,7 @@ describe("mapa táctico: lo que vive en el mapa", () => {
     expect(sideOf(g, "j2")).toBe("jugador");
     const p = homePlanet(g);
     p.owner = "j2";
-    p.ships.sonda = 1;
+    p.ships.crucero = 1;
     const { systems } = setup();
     expect(regionObjects(g, systems).find((o) => o.kind === "atracada")?.side).toBe("jugador");
   });

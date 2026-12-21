@@ -10,7 +10,7 @@
 import {
   ASTEROIDS, ORE_INFO, clusterSlots, generateCluster, isRawGood, oreValue, regionVein, type ClusterSpec, type OreId,
 } from "../data/asteroids";
-import { regionOf, systemSecurity, type Security } from "../data/universe";
+import { NEUTRAL, inNeutralZone, regionOf, systemSecurity, type Security } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
 import type { Goods } from "../data/goods";
 import { systemAt } from "./colonies";
@@ -90,7 +90,7 @@ export function clusterAt(state: GameState, c: { galaxy: number; system: number 
   const vein = regionVein(state.seed, c.galaxy, regionOf(c.system));
   const security = securityOf(state, c);
   const belts = [...new Set(sys.bodies.filter((b) => b.kind === "asteroide").map((b) => b.position))];
-  const spec = generateCluster(state.seed, c.galaxy, c.system, slot, rec.gen, vein, security, belts);
+  const spec = generateCluster(state.seed, c.galaxy, c.system, slot, rec.gen, vein, security, belts, inNeutralZone(c.galaxy, homePlanet(state).coords) ? NEUTRAL : undefined);
   const asteroids = spec.asteroids.map((a, i) => ({ index: i, label: a.label, ore: a.ore, amount: a.amount, left: Math.max(0, a.amount - (rec.taken[i] ?? 0)) }));
   const left = asteroids.reduce((a, x) => a + x.left, 0);
   const empty = rec.emptyAt != null && left <= 0;

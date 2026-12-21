@@ -5,9 +5,10 @@
  */
 import { useEffect, useState } from "react";
 import {
-  GALAXIES, NEUTRAL_GALAXY, SYSTEMS_PER_GALAXY, generateSystem, homePlanet, isNatalHome, region, regionOf, systemRole,
+  GALAXIES, NEUTRAL, NEUTRAL_GALAXY, SYSTEMS_PER_GALAXY, generateSystem, homePlanet, inNeutralZone, isNatalHome, region, regionOf, systemRole,
   type GameState, type SystemRole,
 } from "@nova/engine";
+import { dec } from "../format";
 
 const REGIONS = regionOf(SYSTEMS_PER_GALAXY);
 const PER_REGION = 50;
@@ -46,7 +47,7 @@ export function UniverseMap({ game, galaxy, regionId, onGo, onClose }: {
         </div>
         {!shared && (
           <p className="small um-note">
-            Tu partida empezó antes de este reparto: conserva tu sistema, tus colonias y tus vecinos. Aquí ves dónde irán los demás jugadores en el universo compartido.
+            Tu partida empezó antes de este reparto: conserva tu sistema, tus colonias y tus vecinos; solo cambia la galaxia 5. Aquí ves dónde irán los demás jugadores en el universo compartido.
           </p>
         )}
         <div className="um-cols">
@@ -63,7 +64,7 @@ export function UniverseMap({ game, galaxy, regionId, onGo, onClose }: {
                     );
                   })}
                 </div>
-                <small>{g === NEUTRAL_GALAXY ? "Neutral: se pelea" : `${PER_REGION * REGIONS} jugadores`}{g === home.galaxy ? " · la tuya" : ""}</small>
+                <small>{g === NEUTRAL_GALAXY ? "Tierra de nadie" : `${PER_REGION * REGIONS} jugadores`}{g === home.galaxy ? " · la tuya" : ""}</small>
               </article>
             ))}
           </div>
@@ -80,6 +81,12 @@ export function UniverseMap({ game, galaxy, regionId, onGo, onClose }: {
                 return <button key={system} className={`um-dot r-${role} ${isHome ? "home" : mine.has(system) ? "own" : ""}`} title={label} aria-label={label} onClick={() => onGo(at.g, system)} />;
               })}
             </div>
+            {inNeutralZone(at.g, home) && (
+              <p className="small um-note war">
+                Tierra de nadie. Los asteroides traen {dec(NEUTRAL.oreK)} veces más mena y más titanita y neodimio, y los sucesos dan el doble de botín.
+                A cambio, los convoyes sufren el doble de emboscadas. Tus defensores también pueden emboscar aquí sin Sensores 4.
+              </p>
+            )}
             <ul className="um-roles">
               {ROLE_IDS.filter((r) => count(r) > 0).map((r) => (
                 <li key={r}><i className={`um-dot r-${r}`} /><span><b>{count(r)} · {ROLES[r].name}</b><small>{ROLES[r].text}</small></span></li>
