@@ -10,7 +10,7 @@ import {
   routeConvoys, routeItemName, routeLimit, routeLock, routePlan, routeRisk, stockOf, stopRoute,
   type GameState, type Planet, type Route, type RouteItem, type RouteRule, type ItemId,
 } from "@nova/engine";
-import { NumInput, type Act } from "./common";
+import { NumInput, QuickQty, type Act } from "./common";
 import { clock, num } from "./format";
 import { Amts, GoodsLine, ItemIcon } from "./res";
 
@@ -268,7 +268,10 @@ function RouteForm({ game, planet, route, act, onDone }: { game: GameState; plan
           {carriers.map((id) => (
             <label key={id} className="pick">
               <span>{SHIP_CLASSES[id]!.name} <span className="muted small">(de {have(id)})</span></span>
-              <NumInput min={0} placeholder="0" value={sel[id] ?? ""} onChange={(s) => setSel({ ...sel, [id]: s })} />
+              <span className="row nomt">
+                <NumInput min={0} max={have(id)} placeholder="0" value={sel[id] ?? ""} onChange={(s) => setSel({ ...sel, [id]: s })} />
+                <QuickQty value={sel[id] ?? "0"} onChange={(s) => setSel({ ...sel, [id]: s })} max={have(id)} label={SHIP_CLASSES[id]!.name} />
+              </span>
             </label>
           ))}
         </div>
@@ -282,7 +285,10 @@ function RouteForm({ game, planet, route, act, onDone }: { game: GameState; plan
           {escorts.map((id) => (
             <label key={id} className="pick">
               <span>{SHIP_CLASSES[id]!.name} <span className="muted small">(de {have(id)})</span></span>
-              <NumInput min={0} placeholder="0" value={esc[id] ?? ""} onChange={(s) => setEsc({ ...esc, [id]: s })} />
+              <span className="row nomt">
+                <NumInput min={0} max={have(id)} placeholder="0" value={esc[id] ?? ""} onChange={(s) => setEsc({ ...esc, [id]: s })} />
+                <QuickQty value={esc[id] ?? "0"} onChange={(s) => setEsc({ ...esc, [id]: s })} max={have(id)} label={SHIP_CLASSES[id]!.name} />
+              </span>
             </label>
           ))}
         </div>

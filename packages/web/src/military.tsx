@@ -18,7 +18,9 @@ import {
   FIRE_ORDERS, FIRE_ORDER_TEXT, FLEET_STANCES, FLEET_STANCE_TEXT, type FireOrder, type FleetStance,
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
-import { CostLine, NumInput, ReqList, type Act } from "./common";
+import { CostLine, NumInput, QuickQty, ReqList, type Act } from "./common";
+import { SimulatePanel } from "./simulate-ui";
+import { MissionAssistant } from "./assistant-ui";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -390,6 +392,11 @@ function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnTy
     const w = worldById(game, target.worldId);
     if (w) return { advice: scanAdvice(w.ships, w.defenses), at: game.now, title: `${w.name} · guarnición (Embajada)`, ships: w.ships, defenses: w.defenses };
   }
+  // Fase 10: sin Embajada, lo que vio tu última sonda.
+  if (target.type === "mundo") {
+    const w = worldById(game, target.worldId);
+    if (w?.intel) return { advice: scanAdvice(w.intel.ships, w.intel.defenses), at: w.intel.at, title: `${w.name} · sonda`, ships: w.intel.ships, defenses: w.intel.defenses };
+  }
   return null;
 }
 
@@ -742,6 +749,33 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               <ShipPicker ids={ids} available={myFree} sel={d.sel} setSel={(sel) => setD({ sel })} />
             )}
           </div>
+          {combat && ids.length > 0 && plan.kind !== "mineria" && (
+            <MissionAssistant
+              game={game} planet={planet} kind={plan.kind} target={plan.target} act={act}
+              ships={ships} free={myFree} orders={mine.orders}
+              enemy={intel ? { ships: intel.ships, defenses: intel.defenses } : undefined}
+              current={{ doctrine: d.doctrine, formation: d.formation, fireOrder: d.fireOrder, objective: shared.objective, noQuarter: shared.noQuarter }}
+              supply={v && v.ammoCapacity > 0 ? {
+                low: v.supplyLow,
+                pct: Math.round((100 * SUPPLY_IDS.reduce((a, l) => a + v.supply[l], 0)) / Math.max(1, SUPPLY_IDS.reduce((a, l) => a + v.supplyCap[l], 0))),
+                onRearm: () => act((g) => rearmFleet(g, planet.id, 100)),
+              } : undefined}
+              onApply={(a) => {
+                const patch: Partial<Draft> = {};
+                if (a.ships) {
+                  const sel: Record<string, string> = {};
+                  for (const id of ids) sel[id] = String(Math.min(myFree[id] ?? 0, a.ships[id] ?? 0));
+                  patch.sel = sel;
+                }
+                if (a.picks) patch.picks = a.picks;
+                if (a.doctrine) patch.doctrine = a.doctrine;
+                if (a.formation) patch.formation = a.formation;
+                if (a.fireOrder) patch.fireOrder = a.fireOrder;
+                setD(patch);
+                if (a.objective !== undefined || a.noQuarter !== undefined) setShared({ ...shared, ...(a.objective ? { objective: a.objective } : {}), noQuarter: !!a.noQuarter });
+              }}
+            />
+          )}
           {(plan.kind === "ataque" || plan.kind === "escolta") && <TransportHint game={game} planet={planet} ids={ids} ships={ships} />}
           {multi && (
             <div className="cmp-sec">
@@ -861,6 +895,16 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             </div>
           ) : null}
           {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
+          {plan.kind === "ataque" && plan.reinforce == null && (
+            <SimulatePanel
+              game={game} target={plan.target}
+              enemy={intel && (intel.ships || intel.defenses) ? { ships: intel.ships ?? {}, defenses: intel.defenses } : null}
+              launches={[
+                ...live.map((r) => ({ planetId: planet.id, ships: r.ships, orders: r.orders })),
+                ...remoteAll.map((r) => ({ planetId: r.g.planetId, ships: r.ships, orders: r.orders })),
+              ]}
+            />
+          )}
 
           {fights && (
             <div className="orders">
@@ -1178,8 +1222,7 @@ export function ShipPicker({ ids, available, sel, setSel, note }: {
                 <div className="stepper">
                   <button className="btn small ghost" onClick={() => setN(id, n - 1)} aria-label="Menos">−</button>
                   <NumInput min={0} max={available[id]} value={sel[id] ?? "0"} onChange={(s) => setSel({ ...sel, [id]: s })} aria-label={shipName(id)} />
-                  <button className="btn small ghost" onClick={() => setN(id, n + 1)} aria-label="Más">+</button>
-                  <button className="btn small ghost" onClick={() => setN(id, available[id]!)}>Máx.</button>
+                  <QuickQty value={n} onChange={(v) => setN(id, Number(v))} max={available[id]!} label={shipName(id)} />
                 </div>
               </div>
             );
@@ -1235,7 +1278,7 @@ function CargoPanel(props: {
                       <span><ItemIcon item={it} /> {ITEM_NAMES[it]} <span className="muted small">(hay {num(have(it))}{ITEM_VOLUME[it] > 1 ? ` · ocupa ${ITEM_VOLUME[it]}` : ""})</span></span>
                       <span className="row nomt">
                         <NumInput min={0} value={val} onChange={(s) => set(s)} />
-                        <button className="btn ghost small" onClick={() => set(String(Math.max(0, max)))}>Máx.</button>
+                        <QuickQty value={val} onChange={set} max={Math.max(0, max)} label={ITEM_NAMES[it]} />
                       </span>
                     </label>
                   );
@@ -1374,6 +1417,20 @@ export function ReportsView({ game, planet, act, rerender, focus }: { game: Game
   );
 }
 
+/** Fase 10: desde un espionaje, atacar el objetivo (el compositor ya trae el escaneo y «Simular combate»). */
+function SpyAttack({ game, r, onPlan }: { game: GameState; r: BattleReport; onPlan: (p: Plan) => void }) {
+  const nest = r.nestId ? game.nests.find((n) => n.id === r.nestId && n.destroyedAt === null && !n.gone) : undefined;
+  const world = r.worldId ? worldById(game, r.worldId) : undefined;
+  if (!nest && !world) return null;
+  const target: MissionTarget = nest ? { type: "nido", nestId: nest.id } : { type: "mundo", worldId: world!.id };
+  return (
+    <div className="row">
+      <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target })}>Planear el ataque</button>
+      <span className="small muted">Con este escaneo: el asistente elige munición y puedes simular el combate antes de enviar.</span>
+    </div>
+  );
+}
+
 function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; report: BattleReport; onDelete: () => void; onPlan: (p: Plan) => void }) {
   const site = reportDebrisSite(r);
   const left = site ? debrisLeft(game, site) : null;
@@ -1508,7 +1565,8 @@ function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; 
         <>
           <div className="lbl mt">Naves y defensas</div>
           <ShipList ships={{ ...r.intel.ships, ...r.intel.defenses }} />
-          <div className="small">Botín guardado: <Amts res={r.intel.loot} /></div>
+          {!r.worldId && <div className="small">Botín guardado: <Amts res={r.intel.loot} /></div>}
+          <SpyAttack game={game} r={r} onPlan={onPlan} />
         </>
       )}
       {r.collected && <div className="small">Recogido: <Amts res={r.collected} /></div>}

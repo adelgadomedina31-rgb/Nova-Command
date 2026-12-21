@@ -2,7 +2,7 @@
 
 Juego de estrategia espacial en un universo eterno: construcción y gestión de recursos al estilo OGame, con la economía, los mercados regionales y la conquista de EVE. Primero para un jugador contra la IA, en el navegador; más adelante como app y con multijugador.
 
-> Estado: **fase 4, ejército con calidad**. Academia espacial con oficiales (nivel 1 a 10 con estrellas) que mandan las flotas, tripulaciones que suben de Recluta a As, munición especial de la Fábrica de munición, doctrinas al atacar, destructores, cruceros, cruceros pesados, cruceros de batalla, acorazados y bombarderos de línea con sus variantes, Astillero orbital y 21 defensas nuevas. La partida se puede seguir en varios dispositivos. Sigue todo lo de las fases 1 a 3. Además: menú lateral plegable, barra de recursos fija y diseño para móvil; requisitos completos en cada tarjeta; minería con naves mineras; depósito de munición básica; lunas con Dique lunar para atracar, repostar y reparar; escudos, warp y salto hiperespacial; informes con papelera.
+> Estado: **fase 10, interfaz y experiencia de juego**. Cabecera de recursos en dos niveles (flujo por hora, tope, lo protegido y avisos de color), selector de mundos con su bioma, barra de navegación fija en el móvil, botones rápidos +1/+10/50 %/MÁX, visor de batalla ronda a ronda con el terreno y el desglose de daño, «Simular combate» antes de atacar y un asistente de misiones (cisternas, cazas a bordo, munición óptima y plantillas). Antes: industria, almacenes y Bóveda, capital y eras del Alto Mando, lunas, rutas logísticas, guerra electrónica, fuerzas de tarea, escuadrones, bloqueos orbitales e IA adaptativa.
 
 **Jugar en la web:** https://adelgadomedina31-rgb.github.io/Nova-Command/ (se publica sola con cada cambio en main).
 

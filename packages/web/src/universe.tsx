@@ -10,7 +10,7 @@ import {
   isWarship, legOf, nestSignal, nestVisible, officerExp, officerTitle, payRansom, scanAdvice, securityAt, sensorRange, sysGap, unitCost,
   type BattleReport, type Coords, type GameState, type MissionKind, type MissionTarget, type NestTypeId, type NpcWorld, type PirateNest,
   type Planet, type WorldEvent, type WorldEventCat, type WorldEventKind,
-  RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, DIPLO_STATUS, diploStatus, eventShipsKnown, seenFleet, seenNest, seenRaid, seenWorld,
+  RAID_SIZE_NAMES, raidIntel, raidWho, DIPLO, TEMPERS, EMBASSY, embassyLevel, DIPLO_STATUS, diploStatus, eventShipsKnown, seenFleet, seenNest, seenRaid, seenWorld,
 } from "@nova/engine";
 import { AdaptNote, PowerTag } from "./galaxy/power-tag";
 import { NumInput, type Act } from "./common";
@@ -745,7 +745,7 @@ export function WorldsView({ game, planet, act, nav }: { game: GameState; planet
                   <PowerTag p={seenWorld(game, w)} />
                   <div className="small muted">{NPC_WORLD_KINDS[w.kind].text}</div>
                   <div className="small"><span className="mono">{coords(w.coords)}</span> · <span className={`chip sec-${sec}`}>{SECURITY_TEXT[sec]}</span> · a {sysGap(planet.coords, w.coords)} sist.</div>
-                  <div className="small">Guarnición: {num(Object.values(w.ships).reduce((a, n) => a + n, 0))} naves · {num(Object.values(w.defenses).reduce((a, n) => a + n, 0))} defensas</div>
+                  <WorldGarrison game={game} w={w} />
                   <div className="uv-sub">
                     {sacked && <span className="chip uv-chip bad">Saqueado · se recupera</span>}
                     {parent && <span className="chip uv-chip">Colonia de {parent.name}</span>}
@@ -809,3 +809,13 @@ export function NpcTraffic({ game, planet, act }: { game: GameState; planet: Pla
   );
 }
 
+/**
+ * Fase 10: la guarnición de un mundo vecino solo se conoce con la Embajada
+ * (Inteligencia) o por tu última sonda, igual que la de un nido pirata.
+ */
+function WorldGarrison({ game, w }: { game: GameState; w: NpcWorld }) {
+  const sum = (o: Record<string, number>) => num(Object.values(o).reduce((a, n) => a + n, 0));
+  if (embassyLevel(game) >= EMBASSY.intelLevel) return <div className="small">Guarnición: {sum(w.ships)} naves · {sum(w.defenses)} defensas <span className="muted">(Embajada)</span></div>;
+  if (w.intel) return <div className="small">Guarnición: {sum(w.intel.ships)} naves · {sum(w.intel.defenses)} defensas <span className="muted">(sonda de hace {duration(game.now - w.intel.at)})</span></div>;
+  return <div className="small muted">Guarnición desconocida: espíalo o sube la Embajada a Inteligencia.</div>;
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { ROWS, SHIP_CLASSES, TERRAINS, defenseLayer, ORBITAL_LAYER, type BattleReport, type Row, type SideKey, type SideResult } from "@nova/engine";
+import { FAMILIES, ROWS, SHIP_CLASSES, TERRAINS, defenseLayer, ORBITAL_LAYER, type BattleReport, type Row, type SideKey, type SideResult, type Terrain, type WeaponFamily } from "@nova/engine";
+import { FAMILY_COLOR } from "./ammo-ui";
 import { compact, num } from "./format";
 import { UnitIcon, unitIcon } from "./res";
 import { unitName } from "./army";
@@ -96,6 +97,99 @@ function Column({ title, side, counts, lost, hp, mine }: { title: string; side: 
   );
 }
 
+/** Fase 10: qué cambia el terreno en la batalla, en frases cortas. */
+export function terrainEffects(t: Terrain): string[] {
+  const out: string[] = [];
+  if (Number.isFinite(t.frontage)) out.push(`frente estrecho: como mucho ${t.frontage} puntos de nave en primera línea`);
+  if (t.defenderCover > 0) out.push(`el defensor se cubre (−${Math.round(t.defenderCover * 100)} % de daño recibido)`);
+  if (t.sharedCover > 0) out.push(`cobertura para todos (−${Math.round(t.sharedCover * 100)} % de daño)`);
+  if (t.accuracyMod !== 0) out.push(`puntería ${t.accuracyMod > 0 ? "+" : "−"}${Math.round(Math.abs(t.accuracyMod) * 100)} %`);
+  if (t.heavyAccuracyMod) out.push(`armas pesadas y torpedos ×${(1 + t.heavyAccuracyMod).toFixed(2).replace(".", ",")} de puntería`);
+  if (t.shieldMod !== 1) out.push(`escudos al ${Math.round(t.shieldMod * 100)} %`);
+  if (t.guidedRecover) out.push("los misiles guiados recuperan parte de la puntería");
+  if (t.xlPerFrontage) out.push(`cabe una nave XL por cada ${t.xlPerFrontage} puntos de frente`);
+  if (t.allowsAmbush) out.push("se puede emboscar");
+  if (t.cellCost && t.cellCost !== 1) out.push(`las armas de energía gastan ×${String(t.cellCost).replace(".", ",")} células`);
+  return out.length > 0 ? out : ["sin efectos: combate limpio"];
+}
+
+type FireRow = NonNullable<NonNullable<BattleReport["battle"]>["rounds"][number]["fire"]>[SideKey];
+
+/** Fase 10: el daño de una ronda (o acumulado) repartido entre escudo y casco y por familia de armas. */
+function DamageSplit({ f, title, mine }: { f: FireRow; title: string; mine: boolean }) {
+  const dmg = f.damage;
+  const sh = f.shield ?? 0;
+  const hu = f.hull ?? 0;
+  const fams = (Object.entries(f.byFamily ?? {}) as [WeaponFamily, number][]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  const hit = f.shots > 0 ? Math.round((100 * f.hits) / f.shots) : 0;
+  return (
+    <div className={`bv-dmg ${mine ? "mine" : "them"}`}>
+      <div className="bv-dmg-head"><b>{title}</b><span className="mono">{compact(dmg)} daño · {hit} % acierto</span></div>
+      {sh + hu > 0 && (
+        <div className="bv-split" title={`Escudo ${compact(sh)} · casco ${compact(hu)}`}>
+          <span className="sh" style={{ width: `${(100 * sh) / (sh + hu)}%` }} />
+          <span className="hu" style={{ width: `${(100 * hu) / (sh + hu)}%` }} />
+        </div>
+      )}
+      {sh + hu > 0 && <div className="small muted bv-split-lbl"><span>▮ escudo {compact(sh)}</span><span>▮ casco {compact(hu)}</span></div>}
+      {fams.length > 0 && (
+        <div className="bv-fams">
+          {fams.map(([fam, n]) => (
+            <span key={fam} className="bv-fam" style={{ ["--c" as string]: FAMILY_COLOR[fam] ?? "#9fb0cf" }}>
+              <i style={{ width: `${Math.max(4, (100 * n) / Math.max(1, dmg))}%` }} />
+              <span>{FAMILIES[fam].name}</span><span className="mono">{Math.round((100 * n) / Math.max(1, dmg))} %</span>
+            </span>
+          ))}
+        </div>
+      )}
+      {dmg <= 0 && <div className="small muted">Sin daño esta ronda.</div>}
+    </div>
+  );
+}
+
+/** Suma el fuego de las rondas hasta `step` (incluida). */
+function sumFire(rounds: NonNullable<BattleReport["battle"]>["rounds"], step: number, k: SideKey): FireRow {
+  const out: FireRow = { shots: 0, hits: 0, damage: 0, shield: 0, hull: 0, byFamily: {} };
+  for (const r of rounds.slice(1, step + 1)) {
+    const f = r.fire?.[k];
+    if (!f) continue;
+    out.shots += f.shots; out.hits += f.hits; out.damage += f.damage;
+    out.shield! += f.shield ?? 0; out.hull! += f.hull ?? 0;
+    for (const [fam, n] of Object.entries(f.byFamily ?? {}) as [WeaponFamily, number][]) out.byFamily![fam] = (out.byFamily![fam] ?? 0) + n;
+  }
+  return out;
+}
+
+/** Fase 10: armas de toda la batalla (acierto, daño a escudo y casco) y munición gastada. */
+function WeaponsTable({ side, title }: { side: SideResult; title: string }) {
+  const rows = (Object.entries(side.fire ?? {}) as [WeaponFamily, NonNullable<SideResult["fire"]>[WeaponFamily]][]).filter(([, v]) => v && v.shots > 0)
+    .sort((a, b) => (b[1]!.shield + b[1]!.hull) - (a[1]!.shield + a[1]!.hull));
+  if (rows.length === 0) return null;
+  const used = side.supplyUsed;
+  return (
+    <div className="bv-wtab">
+      <div className="lbl">{title}</div>
+      <table className="mono small">
+        <thead><tr><th></th><th>Disparos</th><th>Acierto</th><th>A escudo</th><th>A casco</th></tr></thead>
+        <tbody>
+          {rows.map(([fam, v]) => (
+            <tr key={fam}>
+              <td><span className="fam-dot" style={{ background: FAMILY_COLOR[fam] ?? "#9fb0cf" }} />{FAMILIES[fam].name}</td>
+              <td>{num(v!.shots)}</td>
+              <td>{Math.round((100 * v!.hits) / Math.max(1, v!.shots))} %</td>
+              <td>{compact(v!.shield)}</td>
+              <td>{compact(v!.hull)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {used && (used.proyectil + used.misil + used.celda > 0 || (side.specialUsed ?? 0) > 0) && (
+        <div className="small muted">Munición gastada: {num(used.proyectil)} proyectiles · {num(used.misil)} misiles · {num(used.celda)} células{(side.specialUsed ?? 0) > 0 ? ` · ${num(side.specialUsed!)} especiales` : ""}</div>
+      )}
+    </div>
+  );
+}
+
 /** Visor de batalla: la batalla ronda a ronda, con trazadores, explosiones y fases. */
 export function BattleViewer({ report }: { report: BattleReport }) {
   const b = report.battle!;
@@ -106,6 +200,7 @@ export function BattleViewer({ report }: { report: BattleReport }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [cumulative, setCumulative] = useState(false);
   useEffect(() => {
     setStep(0);
     setPlaying(false);
@@ -155,7 +250,10 @@ export function BattleViewer({ report }: { report: BattleReport }) {
           <button key={i} className={`bv-tick ${i <= step ? "on" : ""} ${x.phase?.startsWith("Aproximación") ? "ap" : ""}`} onClick={() => setStep(i)} title={i === 0 ? "Inicio" : `Ronda ${x.round}${x.phase ? ` · ${x.phase}` : ""}`} />
         ))}
       </div>
-      <div className="bv-field" key={step}>
+      {b.terrainId && TERRAINS[b.terrainId] && (
+        <div className="bv-terrain small"><b>{TERRAINS[b.terrainId]!.name}:</b> {terrainEffects(TERRAINS[b.terrainId]!).join(" · ")}</div>
+      )}
+      <div className={`bv-field bg-${b.terrainId ?? "abierto"}`} key={step}>
         <Column title={title(meLeft ? meKey : themKey)} side={meLeft ? b[meKey] : b[themKey]} counts={tl[meLeft ? meKey : themKey][step]!} lost={meLeft ? lostMe : lostThem} hp={pts(meLeft ? meKey : themKey)} mine={meLeft} />
         <div className="bv-space" aria-hidden>
           {step > 0 && tracers("atacante").map((t) => <i key={`a${t.i}`} className={`tracer ${meLeft ? "ltr mine" : "ltr them"}`} style={{ top: `${t.top}%`, animationDelay: `${t.delay}s` }} />)}
@@ -179,7 +277,29 @@ export function BattleViewer({ report }: { report: BattleReport }) {
           ))}
         </div>
       )}
+      {step > 0 && r.fire && (r.fire.atacante.byFamily || r.fire.defensor.byFamily) && (
+        <div className="bv-dmgs">
+          <div className="bv-dmgs-head">
+            <span className="lbl">Desglose de daño</span>
+            <div className="seg small">
+              <button className={!cumulative ? "on" : ""} onClick={() => setCumulative(false)}>Esta ronda</button>
+              <button className={cumulative ? "on" : ""} onClick={() => setCumulative(true)}>Hasta aquí</button>
+            </div>
+          </div>
+          <div className="bv-dmgs-grid">
+            {([meKey, themKey] as SideKey[]).map((k) => (
+              <DamageSplit key={k} f={cumulative ? sumFire(b.rounds, step, k) : r.fire![k]} title={fireTitle(k)} mine={k === meKey} />
+            ))}
+          </div>
+        </div>
+      )}
       {finished && <div className={`bv-result ${report.outcome}`}>{b.reason}</div>}
+      {finished && (
+        <div className="bv-wtabs">
+          <WeaponsTable side={b[meKey]} title={npc ? title(meKey) : "Tus armas en toda la batalla"} />
+          <WeaponsTable side={b[themKey]} title={npc ? title(themKey) : "Armas enemigas"} />
+        </div>
+      )}
     </div>
   );
 }

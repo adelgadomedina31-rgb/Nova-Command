@@ -292,7 +292,7 @@ interface SideState {
   ammoShots: Partial<Record<WeaponFamily, number>>;
   fire: Partial<Record<WeaponFamily, FireStats>>;
   /** Disparos, impactos y daño de la ronda en curso. */
-  roundFire: { shots: number; hits: number; damage: number };
+  roundFire: { shots: number; hits: number; damage: number; shield: number; hull: number; byFamily: Partial<Record<WeaponFamily, number>> };
   /** Defensa de punto que le queda esta ronda (misiles que puede intentar derribar). */
   pd: number;
   intercepted: number;
@@ -481,7 +481,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     key, input, fleets, units,
     morale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc + (flags > 0 ? COMBAT.flagship.morale : 0),
     initialMorale: COMBAT.moraleBase + COMBAT.moralePerCommanderLevel * maxNc + (flags > 0 ? COMBAT.flagship.morale : 0),
-    retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
+    retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0, shield: 0, hull: 0, byFamily: {} },
     pd: 0, intercepted: 0, missilesFaced: 0, heldFire: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
     ewar: emptyEwar(), hasEwar: units.some((u) => !!u.cls.ewar),
     squads, fightersStart: units.filter((u) => u.cls.combatant && isFighter(u)).length, flakStart: 0,
@@ -958,8 +958,10 @@ export function resolveBattle(input: BattleInput): BattleResult {
   };
   const fireRow = (s: SideState) => {
     const f = s.roundFire;
-    s.roundFire = { shots: 0, hits: 0, damage: 0 };
-    return { shots: f.shots, hits: f.hits, damage: round2(f.damage) };
+    s.roundFire = { shots: 0, hits: 0, damage: 0, shield: 0, hull: 0, byFamily: {} };
+    const byFamily: Partial<Record<WeaponFamily, number>> = {};
+    for (const [k, v] of Object.entries(f.byFamily) as [WeaponFamily, number][]) if (v > 0) byFamily[k] = round2(v);
+    return { shots: f.shots, hits: f.hits, damage: round2(f.damage), shield: round2(f.shield), hull: round2(f.hull), byFamily };
   };
   const layered = att.units.some((u) => u.layer > 0) || def.units.some((u) => u.layer > 0) || !!input.siege;
   if (layered) {
@@ -1299,6 +1301,9 @@ export function resolveBattle(input: BattleInput): BattleResult {
                   st.shield += r.shield;
                   st.hull += r.hull;
                   s.roundFire.damage += r.shield + r.hull;
+                  s.roundFire.shield += r.shield;
+                  s.roundFire.hull += r.hull;
+                  s.roundFire.byFamily[fam] = (s.roundFire.byFamily[fam] ?? 0) + r.shield + r.hull;
                 }
               }
               const r = w.rapidFire
