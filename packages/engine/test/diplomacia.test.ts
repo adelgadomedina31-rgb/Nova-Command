@@ -157,7 +157,7 @@ describe("otros arreglos", () => {
 
   it("minería: sin límite de mineras, transportes ni logísticas", () => {
     const g = living();
-    expect(slotsCheck(g.planets[0]!, g.research, "mineria", { nave_minera: 400, carguero_pesado: 200, cisterna: 50 }).ok).toBe(true);
+    expect(slotsCheck("mineria", { nave_minera: 400, carguero_pesado: 200, cisterna: 50 }).ok).toBe(true);
   });
 
   it("casillas: mejorar no gasta casillas", () => {

@@ -91,24 +91,23 @@ describe("fabricación", () => {
 });
 
 describe("límites de flota y viajes", () => {
-  it("escuadrones y puestos crecen con el hangar y el astillero", () => {
+  it("los escuadrones de cazas crecen con el hangar", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     const p = g.planets[0]!;
     p.buildings.hangar = 1;
-    expect(fleetLimits(p)).toMatchObject({ squadron: 6, military: 2, support: 0, attackMissions: 1 });
+    expect(fleetLimits(p)).toEqual({ squadron: 6 });
     expect(fleetPositions(p, { caza_ligero: 12 }).military).toBe(2);
     expect(fleetPositions(p, { caza_ligero: 13 }).military).toBe(3);
     p.buildings.hangar = 5;
     p.buildings.astillero_pequeno = 3;
-    expect(fleetLimits(p)).toMatchObject({ squadron: 10, military: 6, support: 2 });
+    expect(fleetLimits(p)).toEqual({ squadron: 10 });
   });
 
-  it("no deja salir más naves de las que caben", () => {
+  it("las flotas no tienen tope de naves", () => {
     const g = armed();
     g.planets[0]!.ships = { caza_ligero: 40 };
     const r = planMission(g, "p1", "ataque", { type: "nido", nestId: "n1" }, { caza_ligero: 40 });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toContain("puestos");
+    expect(r.ok ? "" : r.reason).toBe("");
   });
 
   it("distancia, tiempo y combustible como en OGame", () => {

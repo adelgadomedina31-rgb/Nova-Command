@@ -879,8 +879,8 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
   }
   if (id === "fabrica_robots") return `Obras ×${lvl + 1} → ×${lvl + 2} más rápidas (no el Alto Mando) · ${signed(-(energyBalance(next).consumed - energyBalance(planet).consumed))} energía`;
   const en = () => signed(-(energyBalance(next).consumed - energyBalance(planet).consumed));
-  if (id === "hangar") return `Escuadrones de ${fleetLimits(next).squadron} cazas · cazas más rápidos · ${en()} energía`;
-  if (id === "astillero_pequeno") return `Naves más rápidas · más puestos de flota · ${en()} energía`;
+  if (id === "hangar") return `Cazas más rápidos · ${en()} energía`;
+  if (id === "astillero_pequeno") return `Naves más rápidas · ${en()} energía`;
   if (id === "astillero_mediano") return `Cruceros y terraformadoras · más puestos de flota · ${en()} energía`;
   if (id === "astillero_orbital") return `Cruceros de batalla, acorazados y bombarderos · ${en()} energía`;
   if (id === "academia") return `${lvl + 1} oficiales · cursos hasta nivel ${Math.min(4, Math.floor((lvl + 1) / 2))} · ${en()} energía`;
@@ -970,14 +970,12 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     case "fabrica_robots": return `Obras ${x} más rápidas${energyUse}`;
     case "laboratorio": return `Investigación ${x} más rápida${energyUse}`;
     case "hangar": {
-      const f = fleetLimits(p, game.research);
-      return `Cazas ${x} · escuadrones de ${f.squadron}${energyUse}`;
+      return `Cazas ${x} más rápidos${energyUse}`;
     }
     case "astillero_pequeno":
     case "astillero_mediano":
     case "astillero_orbital": {
-      const f = fleetLimits(p, game.research);
-      return `Naves ${x} · por flota: ${f.military} puestos militares, ${f.logistics} logísticos, ${f.transport} de transporte${energyUse}`;
+      return `Naves ${x} más rápidas${energyUse}`;
     }
     case "centro_defensa": return `Defensas ${x} más rápidas${energyUse}`;
     case "academia": return `${level} oficiales · cursos hasta nivel ${Math.min(4, Math.floor(level / 2))}${energyUse}`;

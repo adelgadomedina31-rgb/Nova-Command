@@ -20,7 +20,7 @@ Object.assign(p.buildings, {
 });
 Object.assign(g.research, {
   ingenieria_estructural: 8, balistica: 6, propulsion_combustion: 8, motor_fusion: 6, quimica: 4, escudos: 6, sensores: 4, electronica: 6, logistica_flota: 20,
-  quimica_municion: 3, laseres: 5, coheteria: 4, estado_mayor: 2, mando_escuadras: 18, intendencia: 6, canones_riel: 3,
+  quimica_municion: 3, laseres: 5, coheteria: 4, estado_mayor: 2, canones_riel: 3,
 });
 p.resources = { ferrita: 3e6, silicio: 2e6, helio3: 1e6 };
 addStock(p, "helix", 2e6);

@@ -554,6 +554,40 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   // partes iguales entre los tres tipos nuevos de su familia; las de piratas y
   // mundos NPC pasan al tipo de combate. Fuerzas de tarea: lista vacía.
   28: (raw) => ({ ...redistributeRetired(raw), schemaVersion: 29, taskForces: (raw.taskForces as unknown[]) ?? [] }),
+  // v29 → v30: las flotas ya no tienen puestos; se limita cuántas flotas de
+  // combate hay fuera a la vez (Estado mayor, que no pasa del Alto Mando).
+  // Mando de escuadras e Intendencia (que solo daban puestos) desaparecen: lo
+  // invertido en ellas (y lo pagado si estaban en cola) vuelve a la capital.
+  29: (raw) => {
+    const research = { ...((raw.research as Raw) ?? {}) } as Record<string, number>;
+    const refund = { ferrita: 0, silicio: 0, helio3: 0 };
+    for (const [tech, def] of Object.entries(RETIRED_TECHS)) {
+      for (let lvl = 1; lvl <= (research[tech] ?? 0); lvl++) {
+        const k = def.growth ** (lvl - 1);
+        for (const r of ["ferrita", "silicio", "helio3"] as const) refund[r] += Math.floor(def.base[r] * k);
+      }
+      delete research[tech];
+    }
+    const queue = ((raw.researchQueue as Raw[]) ?? []).filter((q) => {
+      if (!RETIRED_TECHS[q.tech as string]) return true;
+      const paid = (q.paid as Record<string, number>) ?? {};
+      for (const r of ["ferrita", "silicio", "helio3"] as const) refund[r] += paid[r] ?? 0;
+      return false;
+    });
+    const planets = ((raw.planets as Raw[]) ?? []).map((p) => {
+      if (p.id !== raw.homeId) return p;
+      const res = { ...((p.resources as Record<string, number>) ?? {}) };
+      for (const r of ["ferrita", "silicio", "helio3"] as const) res[r] = (res[r] ?? 0) + refund[r];
+      return { ...p, resources: res };
+    });
+    return { ...raw, schemaVersion: 30, research, researchQueue: queue, planets };
+  },
+};
+
+/** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */
+export const RETIRED_TECHS: Record<string, { base: { ferrita: number; silicio: number; helio3: number }; growth: number }> = {
+  mando_escuadras: { base: { ferrita: 2500, silicio: 2000, helio3: 800 }, growth: 2 },
+  intendencia: { base: { ferrita: 1500, silicio: 2000, helio3: 1000 }, growth: 2 },
 };
 
 /** Partes de la partida que son tuyas: ahí las naves retiradas se reparten entre los tres tipos. */

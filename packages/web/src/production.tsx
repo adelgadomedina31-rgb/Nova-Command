@@ -98,7 +98,7 @@ export function ShipyardView({ game, planet, act }: { game: GameState; planet: P
         <div className="lbl">Astillero · {planet.name}</div>
         <div className="small">
           {SHIPYARDS.map((f) => `${FACILITY_NAMES[f]} ${planet.buildings[f]}`).join(" · ")}. Fabrica una unidad tras otra y cada una se paga al empezarla:
-          puedes encargar aunque falten recursos y seguirá en cuanto lleguen. Escuadrones de {fleetLimits(planet).squadron} cazas.
+          puedes encargar aunque falten recursos y seguirá en cuanto lleguen.
           {ratio < 1 && <span className="bad"> Falta energía: fabrica al {Math.round(ratio * 100)} %.</span>}
         </div>
       </section>

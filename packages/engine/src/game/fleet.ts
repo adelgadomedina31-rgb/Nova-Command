@@ -50,7 +50,7 @@ import {
 import { bodyKey, findBody, region, regionOf, systemKey, type Security } from "../data/universe";
 import type { Requirement } from "./economy";
 import {
-  MAX_REPORTS, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
+  MAX_REPORTS, PLAYER_ID, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
   type BattleReport, type DockedOrder, type FleetGroup, type PlanetGuard, type SiegeReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
   type PirateNest, type Planet, type ProductionItem, type Raid, type TaskForce, type TaskForceFleet, type TradeOrders,
 } from "./state";
@@ -394,55 +394,34 @@ function processProduction(state: GameState, p: Planet, t: number): boolean {
 // ───────────────────────────── Límites de flota ─────────────────────────────
 
 export interface FleetLimits {
-  /** Cazas por escuadrón (cada escuadrón ocupa un puesto militar). */
+  /** Cazas por escuadrón: solo dice cómo se agrupan en pantalla y para la IA (ya no limita nada). */
   squadron: number;
-  /** Puestos militares de una flota de combate: una fragata o un escuadrón de cazas. */
-  military: number;
-  /** Antiguo: puestos de apoyo de los astilleros (base de los logísticos y de transporte). */
-  support: number;
-  /** Puestos logísticos (suministro, cisternas, reparación), de transporte y mineros de una flota de combate. */
-  logistics: number;
-  transport: number;
-  mining: number;
-  /** Flotas de combate (ataque y escolta) a la vez desde el asentamiento. */
-  attackMissions: number;
 }
 
 /**
- * Límites por hitos (documento: "Crecer de escuadrón a armada"). Los hitos de
- * los astilleros grandes piden Logística de flota (pequeño 5: 1, mediano: 2,
- * orbital: 3); sin ella, 2 puestos militares menos por nivel que falte.
- * Mando de escuadras, Intendencia, Coordinación minera y Estado mayor suben
- * cada tipo de puesto y las flotas a la vez.
+ * Las flotas no tienen puestos: llevan las naves que quieras, de cualquier
+ * tipo y en cualquier número. Lo que se limita es cuántas flotas de combate
+ * (ataque y escolta) tiene el imperio fuera a la vez: FLEET_COMMAND.
  */
-export function fleetLimits(p: Planet, research?: Record<TechId, number>): FleetLimits {
-  const h = p.buildings.hangar;
-  const a = p.buildings.astillero_pequeno;
-  const m = p.buildings.astillero_mediano ?? 0;
-  const o = p.buildings.astillero_orbital ?? 0;
-  let military = 2 + (h >= 3 ? 1 : 0) + (a >= 1 ? 1 : 0) + (h >= 5 && a >= 3 ? 2 : 0);
-  let support = (a >= 1 ? 1 : 0) + (a >= 3 ? 1 : 0);
-  let attackMissions = 1;
-  let logisticsNeeded = 0;
-  if (a >= 5) [military, support, attackMissions, logisticsNeeded] = [Math.max(military, 10), Math.max(support, 3), 2, 1];
-  if (m >= 1) [military, support, attackMissions, logisticsNeeded] = [15, 4, 3, 2];
-  if (o >= 1) [military, support, attackMissions, logisticsNeeded] = [20, 6, 4, 3];
-  const r = (t: TechId) => research?.[t] ?? 0;
-  const logistics = r("logistica_flota");
-  if (research && logisticsNeeded > logistics) military = Math.max(6, military - 2 * (logisticsNeeded - logistics));
-  military += SLOT_TECH.militaryPerLevel * r("mando_escuadras");
-  const intendencia = SLOT_TECH.supportPerLevel * r("intendencia");
-  return {
-    squadron: Math.min(12, 5 + h), military, support,
-    logistics: 1 + support + intendencia,
-    transport: 1 + support + intendencia,
-    mining: SLOT_TECH.miningBase + 3 * support + SLOT_TECH.miningPerLevel * r("coordinacion_minera"),
-    attackMissions: attackMissions + SLOT_TECH.fleetsPerLevel * r("estado_mayor"),
-  };
+export function fleetLimits(p: Planet): FleetLimits {
+  return { squadron: Math.min(12, 5 + p.buildings.hangar) };
 }
 
-/** Lo que suben los puestos y las flotas las investigaciones de mando. */
-export const SLOT_TECH = { militaryPerLevel: 2, supportPerLevel: 1, miningBase: 6, miningPerLevel: 3, fleetsPerLevel: 1 };
+/** Flotas de combate a la vez en todo el imperio: base + 1 por nivel de Estado mayor (que no pasa del Alto Mando). */
+export const FLEET_COMMAND = { base: 2, perLevel: 1 };
+
+/** Máximo de flotas de combate (ataque y escolta) fuera a la vez, en todo el imperio. */
+export function fleetCap(state: GameState): number {
+  return FLEET_COMMAND.base + FLEET_COMMAND.perLevel * (state.research.estado_mayor ?? 0);
+}
+
+/** Misiones que gastan una de esas flotas. */
+export const usesFleetSlot = (kind: MissionKind) => kind === "ataque" || kind === "escolta";
+
+/** Flotas de combate fuera ahora mismo (de un dueño; por defecto, las tuyas). */
+export function combatFleetsOut(state: GameState, owner = PLAYER_ID): number {
+  return state.missions.filter((m) => usesFleetSlot(m.kind) && (m.owner ?? PLAYER_ID) === owner).length;
+}
 
 const isFighter = (id: string) => SHIP_CLASSES[id]!.tags.includes("caza");
 /** Nave minera: lleva torretas, pero cuenta como apoyo y no sirve para atacar. */
@@ -464,22 +443,19 @@ export function isFreighter(id: string): boolean {
   return (!c.combatant || !!c.civil) && !c.mining && !c.logistics && !c.repair;
 }
 
-// ───────────────────────────── Puestos por rol ─────────────────────────────
+// ───────────────────────────── Papeles de las naves ─────────────────────────────
 
-/**
- * Cada flota tiene puestos de cuatro tipos: las naves de apoyo no quitan sitio
- * a las de combate. Las sondas no ocupan puesto.
- */
+/** Papel de una nave dentro de la flota (solo para agruparlas en pantalla; no limita). */
 export type SlotRole = "militar" | "logistico" | "transporte" | "minero";
 export const SLOT_ROLES: readonly SlotRole[] = ["militar", "logistico", "transporte", "minero"];
 export const SLOT_ROLE_NAMES: Record<SlotRole, { name: string; one: string; text: string }> = {
-  militar: { name: "Militares", one: "militar", text: "Naves de guerra. Una fragata o más grande ocupa un puesto; los cazas van por escuadrones." },
+  militar: { name: "Militares", one: "militar", text: "Naves de guerra: cazas, fragatas y más grandes." },
   logistico: { name: "Logísticos", one: "logístico", text: "Naves de suministro, cisternas y de reparación: munición, hélix y casco lejos de casa." },
   transporte: { name: "Transporte", one: "de transporte", text: "Cargueros y transportes (botín, mena y carga), recicladores y colonizadoras." },
   minero: { name: "Mineros", one: "minero", text: "Naves mineras, dragas y nodrizas mineras." },
 };
 
-/** Tipo de puesto que ocupa una nave (null: no ocupa, como las sondas). */
+/** Papel de una nave (null: ninguno, como las sondas). */
 export function slotRole(id: string): SlotRole | null {
   const c = SHIP_CLASSES[id];
   if (!c || c.immobile || id === "sonda") return null;
@@ -489,53 +465,7 @@ export function slotRole(id: string): SlotRole | null {
   return "militar";
 }
 
-/** Reparto de puestos según la misión: cuánto de cada tipo se lleva (sobre los de una flota de combate). */
-export type SlotProfile = "combate" | "extraccion";
-export const SLOT_PROFILES: Record<SlotProfile, { name: string; text: string; k: Record<SlotRole, number> }> = {
-  combate: {
-    name: "Flota de combate", text: "Ataque y escolta: todos los puestos militares, y logística y transportes para el botín. Sin mineras.",
-    k: { militar: 1, logistico: 1, transporte: 1, minero: 0 },
-  },
-  extraccion: {
-    name: "Flota de extracción", text: "Minería: todas las mineras, transportes y logísticas que quieras (sin límite), y la mitad de puestos militares para la escolta.",
-    k: { militar: 0.5, logistico: Infinity, transporte: Infinity, minero: Infinity },
-  },
-};
-
-/** Perfil de puestos de una misión (null: misión sin límite de puestos, como desplegar o transportar). */
-export function missionProfile(kind: MissionKind): SlotProfile | null {
-  if (kind === "ataque" || kind === "escolta") return "combate";
-  if (kind === "mineria") return "extraccion";
-  return null;
-}
-
-/** La nave insignia lleva el puente de mando: suma puestos de su tipo según su casco. */
-export const FLAGSHIP_BONUS: Record<HullClass, number> = { S: 0, M: 1, L: 2, XL: 3 };
-
-export function flagshipBonus(flagship: string | undefined): { role: SlotRole; n: number } | null {
-  const c = flagship ? SHIP_CLASSES[flagship] : undefined;
-  const role = flagship ? slotRole(flagship) : null;
-  if (!c || !role) return null;
-  const n = FLAGSHIP_BONUS[hullClassOf(c)] * (role === "minero" ? 2 : 1);
-  return n > 0 ? { role, n } : null;
-}
-
-/** Puestos de cada tipo que tiene una flota en esta misión (null: sin límite). */
-export function missionSlots(p: Planet, research: Record<TechId, number> | undefined, kind: MissionKind, flagship?: string): Record<SlotRole, number> | null {
-  const prof = missionProfile(kind);
-  if (!prof) return null;
-  const lim = fleetLimits(p, research);
-  const base: Record<SlotRole, number> = { militar: lim.military, logistico: lim.logistics, transporte: lim.transport, minero: lim.mining };
-  const k = SLOT_PROFILES[prof].k;
-  const out = {} as Record<SlotRole, number>;
-  // Infinity: sin límite de ese tipo (minería lleva todas las mineras, transportes y logísticas).
-  for (const r of SLOT_ROLES) out[r] = k[r] <= 0 ? 0 : k[r] === Infinity ? Infinity : Math.max(1, Math.ceil(base[r] * k[r]));
-  const fb = flagshipBonus(flagship);
-  if (fb && out[fb.role] > 0) out[fb.role] += fb.n;
-  return out;
-}
-
-/** Puestos que ocuparía un grupo de naves: militares (con escuadrones de cazas) y de cada tipo de apoyo. */
+/** Cuántas naves de cada papel lleva un grupo (los cazas, por escuadrones). */
 export function fleetPositions(p: Planet, ships: Record<string, number>): { military: number; support: number; roles: Record<SlotRole, number> } {
   const sq = fleetLimits(p).squadron;
   const roles: Record<SlotRole, number> = { militar: 0, logistico: 0, transporte: 0, minero: 0 };
@@ -550,19 +480,9 @@ export function fleetPositions(p: Planet, ships: Record<string, number>): { mili
   return { military: roles.militar, support, roles };
 }
 
-/** ¿Cabe la flota en sus puestos? Devuelve el primer tipo que se pasa. */
-export function slotsCheck(p: Planet, research: Record<TechId, number>, kind: MissionKind, ships: Record<string, number>, flagship?: string): FleetCheck {
-  const slots = missionSlots(p, research, kind, flagship);
-  if (!slots) return { ok: true };
-  const pos = fleetPositions(p, ships).roles;
-  const sq = fleetLimits(p).squadron;
-  for (const r of SLOT_ROLES) {
-    if (pos[r] <= slots[r]) continue;
-    const plural = (x: string) => (/[aeiou]$/.test(x) ? `${x}s` : `${x}es`);
-    if (slots[r] === 0) return { ok: false, reason: r === "minero" ? "Las naves mineras no van a atacar: mándalas a minar" : `Esta misión no lleva puestos ${plural(SLOT_ROLE_NAMES[r].one)}` };
-    const extra = r === "militar" ? ` (escuadrones de ${sq} cazas)` : "";
-    return { ok: false, reason: `Demasiadas naves en puestos ${r === "transporte" ? "de transporte" : plural(SLOT_ROLE_NAMES[r].one)}: ${pos[r]} de ${slots[r]}${extra}` };
-  }
+/** Las mineras no van a atacar ni a escoltar (cualquier otra mezcla vale, sin límite de naves). */
+export function slotsCheck(kind: MissionKind, ships: Record<string, number>): FleetCheck {
+  if (usesFleetSlot(kind) && Object.entries(ships).some(([id, n]) => n > 0 && isMiner(id))) return { ok: false, reason: "Las naves mineras no van a atacar: mándalas a minar" };
   return { ok: true };
 }
 
@@ -992,9 +912,6 @@ export interface MissionPlan {
   free: Holds;
   /** Minería: extracción por hora, bodega de mena y tiempo hasta llenarla. */
   mining?: { perHour: number; hold: number; fillMs: number; security: Security; pirateChance: number; escorts: number };
-  /** Puestos de cada tipo que ocupa la flota y los que tiene en esta misión (null: sin límite). */
-  slots: Record<SlotRole, number> | null;
-  used: Record<SlotRole, number>;
 }
 
 const hasHold = (id: string) => {
@@ -1256,17 +1173,15 @@ export function planMission(
     }
   }
 
-  // Puestos por tipo según la misión (militares, logísticos, de transporte y mineros) y la nave insignia.
+  // Sin puestos: la flota lleva lo que quieras. El límite es de flotas de combate a la vez en el imperio.
   if (orders.flagship && !chosen[orders.flagship]) return { ok: false, reason: "La nave insignia tiene que ir en la flota" };
-  const slots = missionSlots(p, state.research, kind, orders.flagship);
-  const used = fleetPositions(p, chosen).roles;
-  const fit = slotsCheck(p, state.research, kind, chosen, orders.flagship);
+  const fit = slotsCheck(kind, chosen);
   if (!fit.ok) return fit;
-  if (kind === "ataque" || kind === "escolta") {
-    const lim = fleetLimits(p, state.research);
-    const active = state.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planetId).length;
-    if (active >= lim.attackMissions)
-      return { ok: false, reason: lim.attackMissions === 1 ? "Ya hay una flota de combate fuera (Estado mayor sube el límite)" : `Ya hay ${active} flotas de combate fuera, el máximo (Estado mayor sube el límite)` };
+  if (usesFleetSlot(kind)) {
+    const cap = fleetCap(state);
+    const active = combatFleetsOut(state, p.owner ?? PLAYER_ID);
+    if (active >= cap)
+      return { ok: false, reason: `Ya tienes ${active} de ${cap} flotas de combate fuera (Estado mayor sube el límite; su tope lo marca el Alto Mando)` };
   }
 
   // Vuelta: al planeta de salida o a otro asentamiento propio que pueda recibir la flota.
@@ -1369,7 +1284,6 @@ export function planMission(
       ships: healthy, damaged, distance: leg.distance, travelMs: leg.ms,
       backMs: kind === "despliegue" ? 0 : drift ? driftMs(back.ms, fuel, fuelOneWay, fuelNeed) : back.ms,
       fuel, fuelNeed, fuelOneWay, combatReserve, tank, drift, cargo, holds, free, ammoCharges, ammoLoads, ammoRoom, supply, supplyCap, supplyLow, ammoCapacity, mining,
-      slots, used,
     },
   };
 }
