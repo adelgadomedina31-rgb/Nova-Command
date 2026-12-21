@@ -223,6 +223,7 @@ describe("piratas", () => {
 
   it("tras la protección llegan incursiones: las defensas combaten y se reconstruyen", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    g.nests = g.nests.slice(0, 1); // un solo nido: con la tregua entre oleadas, otro podría salir antes
     const p = g.planets[0]!;
     p.defenses = { centinela: 6, enjambre: 4 };
     p.resources = { ferrita: 8000, silicio: 8000, helio3: 2000 };
@@ -242,6 +243,7 @@ describe("piratas", () => {
 
   it("sin flota que los cubra, los satélites solares caen en cada ataque al planeta, aunque ganes", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    g.nests = g.nests.slice(0, 1); // un solo nido: con la tregua entre oleadas, otro podría salir antes
     const p = g.planets[0]!;
     p.defenses = { centinela: 6, enjambre: 4 };
     p.ships.satelite_solar = 40;
@@ -266,8 +268,10 @@ describe("piratas", () => {
 
   it("sin defensas, la incursión se lleva recursos", () => {
     const g = createGame({ seed: 5, nowMs: T0, speed: 1 });
+    g.nests = g.nests.slice(0, 1); // un solo nido: con la tregua entre oleadas, otro podría salir antes
     const p = g.planets[0]!;
     advance(g, g.nests[0]!.nextRaidAt + 1);
+    advance(g, g.raids[0]!.arriveAt - 1); // los recursos se fijan al llegar: así lo producido en el vuelo no tapa el robo
     p.resources = { ferrita: 8000, silicio: 8000, helio3: 2000 };
     advance(g, g.raids[0]!.arriveAt + 1);
     const r = g.reports.find((x) => x.kind === "defensa")!;

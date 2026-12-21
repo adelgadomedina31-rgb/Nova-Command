@@ -403,6 +403,8 @@ function NestRow({ game, planet, n, onOpen, onPlan }: { game: GameState; planet:
 function NestModal({ game, planet, n, nav, onClose, onPlan }: { game: GameState; planet: Planet; n: PirateNest; nav: UniverseNav; onClose: () => void; onPlan: (k: MissionKind) => void }) {
   const tier = PIRATE_TIERS[n.tier - 1]!;
   const dead = n.destroyedAt !== null;
+  // Tras una oleada todos los nidos esperan a que acabe la tregua.
+  const raidAt = Math.max(n.nextRaidAt, game.piratesCalmUntil);
   const sec = securityAt(game, n.coords);
   const debris = n.debris.ferrita + n.debris.silicio;
   const history = [...game.reports].filter((r) => r.nestId === n.id || (!r.nestId && r.title.includes(n.name))).reverse().slice(0, 8);
@@ -446,7 +448,7 @@ function NestModal({ game, planet, n, nav, onClose, onPlan }: { game: GameState;
       ) : (
         <div className="small muted">Sin informe. Manda una sonda para ver sus naves, defensas y botín.</div>
       )}
-      {!dead && <div className="small muted">Próxima incursión aproximada: {n.nextRaidAt > game.now ? `en unas ${Math.max(1, Math.round((n.nextRaidAt - game.now) / 3_600_000))} h` : "pronto"}.</div>}
+      {!dead && <div className="small muted">Próxima incursión aproximada: {raidAt > game.now ? `en unas ${Math.max(1, Math.round((raidAt - game.now) / 3_600_000))} h` : "pronto"}.</div>}
       {debris > 0 && <div className="row nomt"><span className="small">Escombros: <Amts res={n.debris} /></span><button className="btn small" onClick={() => onPlan("reciclaje")}>Reciclar</button></div>}
       <div className="lbl">Historial</div>
       {history.length === 0 ? <div className="small muted">Todavía no habéis cruzado disparos.</div> : (

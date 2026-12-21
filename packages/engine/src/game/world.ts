@@ -13,7 +13,7 @@
 import { RESOURCES, type Resources } from "../data/buildings";
 import { SHIP_CLASSES } from "../data/ships";
 import { GOODS, REF_PRICE, type GoodId, type Goods } from "../data/goods";
-import { NEST_TYPE_IDS, PIRATE_NAMES, PIRATE_TIERS, type AttackObjective } from "../data/pirates";
+import { NEST_TYPE_IDS, PIRATES, PIRATE_NAMES, PIRATE_TIERS, type AttackObjective } from "../data/pirates";
 import { NEUTRAL, constellationName, constellationOf, findBody, inNeutralZone, type Security } from "../data/universe";
 import { WORLD, WORLD_EVENTS, type EventJoin, type NpcSide, type NpcWorld, type WCoords, type WorldEvent, type WorldEventKind, type WorldState } from "../data/world";
 import { createWorld, makeNpcWorld, npcBody, npcGarrison } from "../data/worldgen";
@@ -469,6 +469,11 @@ const spawnElite: Spawner = (state, rng, t) => {
     });
 };
 
+/** Tras una oleada pirata (una incursión o una grande), todos los nidos esperan. `roll` va de 0 a 1. */
+export function startPirateCalm(state: GameState, from: number, roll: number) {
+  state.piratesCalmUntil = Math.max(state.piratesCalmUntil, from + gh(state, PIRATES.calmH * (0.75 + 0.5 * roll)));
+}
+
 const spawnGran: Spawner = (state, rng, t) => {
   const w = worldOf(state);
   if (t < state.createdAt + gh(state, 60 * 24)) return null; // ~7,5 días reales a x8
@@ -481,8 +486,11 @@ const spawnGran: Spawner = (state, rng, t) => {
     .sort((a, b) => sysGap(a.coords, p.coords) - sysGap(b.coords, p.coords))
     .slice(0, 2 + rng.int(2));
   if (ready.length < 2) return null;
-  w.lastGrandAt = t;
   const departAt = t + gh(state, 10 + rng.int(8));
+  if (departAt < state.piratesCalmUntil) return null;
+  w.lastGrandAt = t;
+  // Mientras se reúnen, nadie ataca por su cuenta: la gran incursión es la oleada.
+  state.piratesCalmUntil = departAt;
   return newEvent(state, "gran_incursion", t, p.coords, `Gran incursión contra ${p.name}`,
     `${ready.map((n) => n.name).join(", ")} se han unido para atacar ${p.name} a la vez. Cada nido que asaltes antes de que salgan se retira.`, departAt, {
       planetId: p.id, nestIds: ready.map((n) => n.id), departAt, nextAt: departAt,
@@ -1521,6 +1529,7 @@ function stepGran(state: GameState, e: WorldEvent, t: number) {
       state.raids.push(raid);
       stampDetection(state, raid, l.n.name);
     }
+    startPirateCalm(state, arriveAt, createRng(mixSeed(state.seed, 0xca1, e.id)).next());
     e.arriveAt = arriveAt;
     e.nestIds = legs.map((l) => l.n.id);
     e.nextAt = Infinity;
