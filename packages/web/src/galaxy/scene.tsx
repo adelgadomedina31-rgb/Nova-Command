@@ -21,7 +21,7 @@ import {
   type CameraMode, type FilterId, type Flight, type Quality, type Vec3,
 } from "./model";
 import { clusterLinks, type RegionLayout } from "./layout";
-import { dangerSystems, type MapObject, type MapRef, type Side } from "./objects";
+import { dangerSystems, refKey, type MapObject, type MapRef, type Side } from "./objects";
 
 const { ACTION } = CameraControlsImpl;
 
@@ -33,6 +33,8 @@ export interface SceneProps {
   /** Cúmulo enfocado (null: toda la región). */
   cluster: number | null;
   objects: MapObject[];
+  /** Lo que tiene la ficha abierta (refKey), para marcarlo. */
+  picked: string | null;
   flights: Flight[];
   selected: number;
   onSelect: (system: number) => void;
@@ -55,6 +57,8 @@ export interface SceneProps {
   labels: React.RefObject<HTMLDivElement | null>;
   /** El panel del sistema está abierto: la cámara deja el sistema a la vista (a la izquierda o arriba). */
   drawerOpen: boolean;
+  /** La vista general está desplegada a la izquierda (solo en escritorio). */
+  listOpen: boolean;
 }
 
 const ACCENT = "#35d0e6";
@@ -106,7 +110,7 @@ export default function GalaxyScene(props: SceneProps) {
 /* ───────────── Contenido de la escena ───────────── */
 
 function World(props: SceneProps) {
-  const { game, systems, layout, cluster, objects, flights, selected, onSelect, onFly, onPick, onHover, labels, drawerOpen, filters, mode, quality, fly, zoom } = props;
+  const { game, systems, layout, cluster, objects, picked, flights, selected, onSelect, onFly, onPick, onHover, labels, drawerOpen, listOpen, filters, mode, quality, fly, zoom } = props;
   const pos = layout.pos;
   const gal = systems[0]?.galaxy ?? 0;
   const owned = useMemo(() => ownedSystems(game, gal), [game, game.planets.length, gal]);
@@ -127,6 +131,7 @@ function World(props: SceneProps) {
     }
     return m;
   }, [objects]);
+  const flightPicked = picked !== null && flights.some((f) => refKey(f.ref) === picked);
   const otherPlayer = useMemo(() => new Set(game.planets.filter((p) => p.coords.galaxy === gal && p.owner && p.owner !== game.player.id).map((p) => p.coords.system)), [game, game.planets.length, gal]);
 
   useEffect(() => () => void (document.body.style.cursor = ""), []);
@@ -156,6 +161,7 @@ function World(props: SceneProps) {
             danger={danger.get(s.system) ?? null}
             hovered={s.system === hover}
             objects={bySystem.get(s.system)}
+            picked={picked}
             quality={quality}
             onSelect={onSelect}
             onFly={onFly}
@@ -168,10 +174,10 @@ function World(props: SceneProps) {
         );
       })}
       {flights.map((f) => (
-        <FlightArc key={f.key} f={f} a={f.from < 0 ? entryPoint(pos.get(f.to)!, f.entry ?? 0) : pos.get(f.from)!} b={pos.get(f.to)!} onPick={() => onPick(f.ref, f.to)} />
+        <FlightArc key={f.key} f={f} a={f.from < 0 ? entryPoint(pos.get(f.to)!, f.entry ?? 0) : pos.get(f.from)!} b={pos.get(f.to)!} on={refKey(f.ref) === picked} faded={flightPicked && refKey(f.ref) !== picked} onPick={() => onPick(f.ref, f.to)} />
       ))}
       <Labels pos={pos} layout={layout} layer={labels} extent={layout.extent} />
-      <Rig layout={layout} mode={mode} fly={fly} zoom={zoom} drawerOpen={drawerOpen} regionKey={`${gal}:${layout.clusters[0]?.systems[0] ?? 0}`} />
+      <Rig layout={layout} mode={mode} fly={fly} zoom={zoom} drawerOpen={drawerOpen} cardOpen={picked !== null} listOpen={listOpen} regionKey={`${gal}:${layout.clusters[0]?.systems[0] ?? 0}`} />
     </>
   );
 }
@@ -285,7 +291,7 @@ const apparent = (d: number) => Math.min(2.6, Math.max(0.8, d / 75));
 
 function StarNode(props: {
   s: StarSystem; p: Vec3; explored: boolean; asteroids: boolean; dim: boolean; highlight: boolean; selected: boolean;
-  own: keyof typeof OWN_COLORS | null; danger: "rojo" | "ambar" | null; hovered: boolean; objects: MapObject[] | undefined; quality: Quality;
+  own: keyof typeof OWN_COLORS | null; danger: "rojo" | "ambar" | null; hovered: boolean; objects: MapObject[] | undefined; picked: string | null; quality: Quality;
   onSelect: (s: number) => void; onFly: (s: number) => void; onPick: (ref: MapRef, system: number) => void; onHover: (on: boolean) => void;
 }) {
   const { s, p, explored, dim, selected, own, danger, hovered, quality } = props;
@@ -357,7 +363,7 @@ function StarNode(props: {
               ))}
             </group>
           )}
-          {props.objects && <Icons list={props.objects} onPick={props.onPick} />}
+          {props.objects && <Icons list={props.objects} picked={props.picked} onPick={props.onPick} />}
         </Billboard>
       )}
       {selected && <SelectRing />}
@@ -386,8 +392,8 @@ function SelectRing() {
 
 /* ───────────── Iconos de lo que hay en cada sistema (se pueden tocar) ───────────── */
 
-const G_ICON_HIT = new THREE.CircleGeometry(1.25, 12);
-const ORDER: MapObject["kind"][] = ["incursion", "atracada", "mineria", "orbita", "escombros", "nido", "senal", "mundo", "suceso"];
+const G_ICON_HIT = new THREE.CircleGeometry(1.5, 12);
+const ORDER: MapObject["kind"][] = ["incursion", "bloqueo", "atracada", "mineria", "orbita", "batalla", "escombros", "nido", "senal", "mundo", "suceso"];
 
 /** Anillo que late (sucesos e incursiones). */
 function Pulse({ color, r = 0.75 }: { color: string; r?: number }) {
@@ -406,13 +412,68 @@ function Pulse({ color, r = 0.75 }: { color: string; r?: number }) {
   );
 }
 
-function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, system: number) => void }) {
-  const sorted = [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind)).slice(0, 5);
+/* Formación en cuña: de tres navecitas (pocas naves) a siete (cien o más). */
+const WEDGE: [number, number][] = [[0, 0.55], [-0.55, -0.15], [0.55, -0.15], [-1.1, -0.85], [1.1, -0.85], [0, -0.75], [0, -1.6]];
+const shipShape = (x: number, y: number, k: number) => {
+  const s = new THREE.Shape();
+  s.moveTo(x, y + 0.5 * k);
+  s.lineTo(x + 0.3 * k, y - 0.4 * k);
+  s.lineTo(x, y - 0.18 * k);
+  s.lineTo(x - 0.3 * k, y - 0.4 * k);
+  s.closePath();
+  return s;
+};
+const wedge = (n: number) => new THREE.ShapeGeometry(WEDGE.slice(0, n).map(([x, y]) => shipShape(x, y + (n > 3 ? 0.35 : 0), 1)));
+const G_WEDGE = { 3: wedge(3), 5: wedge(5), 7: wedge(7) };
+const wedgeFor = (ships: number) => (ships >= 100 ? G_WEDGE[7] : ships >= 10 ? G_WEDGE[5] : G_WEDGE[3]);
+
+function Fleet({ ships, color, down }: { ships: number; color: string; down?: boolean }) {
+  return (
+    <mesh geometry={wedgeFor(ships)} rotation-z={down ? Math.PI : 0}>
+      <meshBasicMaterial color={color} toneMapped={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
+/* Marco de lo elegido: cuatro esquinas que giran y un aro que late, como el de los sistemas. */
+const G_FRAME = [0, 1, 2, 3].map((i) => new THREE.RingGeometry(1.62, 1.86, 12, 1, i * (Math.PI / 2) + 0.24, Math.PI / 2 - 0.48));
+const G_HOVER = new THREE.RingGeometry(1.5, 1.58, 32);
+const PICK_COLOR = "#ff9a3c";
+
+function PickFrame() {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ clock }, dt) => {
+    if (!ref.current) return;
+    ref.current.rotation.z += dt * 0.9;
+    ref.current.scale.setScalar(1 + Math.sin(clock.elapsedTime * 4) * 0.05);
+  });
+  return (
+    <>
+      <group ref={ref}>
+        {G_FRAME.map((g, i) => (
+          <mesh key={i} geometry={g}>
+            <meshBasicMaterial color={PICK_COLOR} toneMapped={false} depthTest={false} transparent />
+          </mesh>
+        ))}
+      </group>
+      <Pulse color={PICK_COLOR} r={1.3} />
+    </>
+  );
+}
+
+function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | null; onPick: (ref: MapRef, system: number) => void }) {
+  const [over, setOver] = useState<string | null>(null);
+  const all = [...list].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  const sorted = all.slice(0, 5);
+  // Lo elegido se ve siempre, aunque en el sistema haya más de lo que cabe.
+  const chosen = all.find((o) => refKey(o.ref) === picked);
+  if (chosen && !sorted.includes(chosen)) sorted[4] = chosen;
   return (
     <>
       {sorted.map((o, i) => {
         const color = SIDE_COLORS[o.side];
-        const x = 4.4 + i * 2.5;
+        const on = o === chosen;
+        const x = 4.6 + i * 3.2;
         const y = -2.2;
         const hit = (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
@@ -420,18 +481,41 @@ function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, syst
           onPick(o.ref, o.system);
         };
         return (
-          <group key={o.key} position={[x, y, 0.01]}>
-            {o.kind === "atracada" && (
-              <mesh>
-                <circleGeometry args={[0.95, 3]} />
-                <meshBasicMaterial color={color} toneMapped={false} />
+          <group key={o.key} position={[x, y, 0.01]} scale={on ? 1.2 : 1}>
+            {on ? <PickFrame /> : over === o.key && (
+              <mesh geometry={G_HOVER}>
+                <meshBasicMaterial color="#ffffff" transparent opacity={0.7} toneMapped={false} />
               </mesh>
             )}
-            {(o.kind === "mineria" || o.kind === "orbita") && (
+            {(o.kind === "atracada" || o.kind === "orbita") && <Fleet ships={o.ships} color={color} />}
+            {o.kind === "batalla" && (
+              <>
+                {[1, -1].map((d) => (
+                  <mesh key={d} rotation-z={(d * Math.PI) / 4}>
+                    <planeGeometry args={[0.3, 2]} />
+                    <meshBasicMaterial color={d > 0 ? "#ffc457" : "#ff5a5a"} toneMapped={false} />
+                  </mesh>
+                ))}
+                <Pulse color="#ffc457" />
+              </>
+            )}
+            {o.kind === "bloqueo" && (
+              <>
+                <mesh>
+                  <ringGeometry args={[0.78, 1.05, 28]} />
+                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
+                </mesh>
+                <mesh rotation-z={Math.PI / 4}>
+                  <planeGeometry args={[0.27, 1.8]} />
+                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
+                </mesh>
+              </>
+            )}
+            {o.kind === "mineria" && (
               <>
                 <mesh rotation-z={Math.PI / 4}>
                   <ringGeometry args={[0.55, 0.95, 4]} />
-                  <meshBasicMaterial color={o.kind === "mineria" ? "#ffc457" : color} toneMapped={false} />
+                  <meshBasicMaterial color="#ffc457" toneMapped={false} />
                 </mesh>
                 <mesh>
                   <circleGeometry args={[0.3, 10]} />
@@ -478,18 +562,15 @@ function Icons({ list, onPick }: { list: MapObject[]; onPick: (ref: MapRef, syst
             )}
             {o.kind === "incursion" && (
               <>
-                <mesh rotation-z={Math.PI}>
-                  <circleGeometry args={[1.05, 3]} />
-                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
-                </mesh>
-                <Pulse color="#ff3b4e" r={1.2} />
+                <Fleet ships={o.ships} color="#ff3b4e" down />
+                {!on && <Pulse color="#ff3b4e" r={1.2} />}
               </>
             )}
             <mesh
               geometry={G_ICON_HIT}
               onClick={hit}
-              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
-              onPointerOut={() => (document.body.style.cursor = "")}
+              onPointerOver={(e) => { e.stopPropagation(); setOver(o.key); document.body.style.cursor = "pointer"; }}
+              onPointerOut={() => { setOver((k) => (k === o.key ? null : k)); document.body.style.cursor = ""; }}
             >
               <meshBasicMaterial transparent opacity={0} depthWrite={false} />
             </mesh>
@@ -566,23 +647,33 @@ function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout
 
 /* ───────────── Arcos de vuelo ───────────── */
 
+const FV = new THREE.Vector3();
+const FW = new THREE.Vector3();
+
 /** Punto lejano desde el que entra una flota cuyo origen no ves. */
 const entryPoint = (to: Vec3, angle: number): Vec3 => [to[0] + Math.cos(angle) * 95, to[1] + 30, to[2] + Math.sin(angle) * 95];
 
-function FlightArc({ f, a, b, onPick }: { f: Flight; a: Vec3; b: Vec3; onPick: () => void }) {
+function FlightArc({ f, a, b, on, faded, onPick }: { f: Flight; a: Vec3; b: Vec3; on: boolean; faded: boolean; onPick: () => void }) {
   const line = useRef<{ material: { dashOffset: number } } | null>(null);
   const dotRef = useRef<THREE.Group>(null);
+  const noseRef = useRef<THREE.Group>(null);
   const color = FLIGHT_COLORS[f.kind];
-  const { mid, dot } = useMemo(() => {
+  const { mid, dot, ahead } = useMemo(() => {
     const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
     const M = A.clone().lerp(B, 0.5);
     M.y += 6 + A.distanceTo(B) * 0.28;
     const curve = new THREE.QuadraticBezierCurve3(A, M, B);
-    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3 };
+    return { mid: M.toArray() as Vec3, dot: curve.getPoint(f.progress).toArray() as Vec3, ahead: curve.getTangent(f.progress) };
   }, [a, b, f.progress]);
-  useFrame(({ camera }, dt) => {
+  useFrame(({ camera, size }, dt) => {
     if (line.current) line.current.material.dashOffset -= dt * (f.kind === "incursion" ? 6 : 3.5);
-    if (dotRef.current) dotRef.current.scale.setScalar(apparent(camera.position.distanceTo(dotRef.current.position)));
+    if (dotRef.current) dotRef.current.scale.setScalar(apparent(camera.position.distanceTo(dotRef.current.position)) * (on ? 1.25 : 1));
+    // La formación apunta hacia donde vuela, vista desde la cámara.
+    if (noseRef.current) {
+      const p = FV.set(...dot).project(camera);
+      const q = FW.set(...dot).add(ahead).project(camera);
+      noseRef.current.rotation.z = Math.atan2(q.y - p.y, (q.x - p.x) * (size.width / size.height)) - Math.PI / 2;
+    }
   });
   return (
     <>
@@ -592,19 +683,19 @@ function FlightArc({ f, a, b, onPick }: { f: Flight; a: Vec3; b: Vec3; onPick: (
         end={b}
         mid={mid}
         color={color}
-        lineWidth={f.kind === "incursion" ? 2 : 1.4}
+        lineWidth={on ? 3.2 : f.kind === "incursion" ? 2 : 1.4}
         dashed
         dashSize={2.2}
         gapSize={1.6}
         transparent
-        opacity={0.85}
+        opacity={on ? 1 : faded ? 0.3 : 0.85}
         toneMapped={false}
       />
       <group position={dot} ref={dotRef}>
-        <mesh>
-          <sphereGeometry args={[0.8, 10, 8]} />
-          <meshBasicMaterial color={new THREE.Color(color).multiplyScalar(1.3)} toneMapped={false} />
-        </mesh>
+        <Billboard>
+          <group ref={noseRef}><Fleet ships={1} color={color} /></group>
+          {on && <PickFrame />}
+        </Billboard>
         <mesh
           onClick={(e) => { e.stopPropagation(); if (e.delta <= 6) onPick(); }}
           onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = "pointer"; }}
@@ -705,13 +796,14 @@ function Backdrop({ seed, quality }: { seed: number; quality: Quality }) {
 
 /* ───────────── Cámara: orbitar, desplazar, zoom, volar, teclado ───────────── */
 
-function Rig({ layout, mode, fly, zoom, drawerOpen, regionKey }: { layout: RegionLayout; mode: CameraMode; fly: SceneProps["fly"]; zoom: SceneProps["zoom"]; drawerOpen: boolean; regionKey: string }) {
+function Rig({ layout, mode, fly, zoom, drawerOpen, cardOpen, listOpen, regionKey }: { layout: RegionLayout; mode: CameraMode; fly: SceneProps["fly"]; zoom: SceneProps["zoom"]; drawerOpen: boolean; cardOpen: boolean; listOpen: boolean; regionKey: string }) {
   const pos = layout.pos;
   const OVERVIEW = overviewFor(layout.extent);
   const ref = useRef<CameraControlsImpl>(null);
   const keys = useRef(new Set<string>());
   const gl = useThree((s) => s.gl);
-  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
+  const size = useThree((s) => s.size);
+  const aspect = size.width / Math.max(1, size.height);
   // En pantallas verticales (móvil) la vista general se aleja para que quepa la región.
   const ov = (): Vec3 => (aspect < 1 ? [OVERVIEW[0], OVERVIEW[1] * 2.3, OVERVIEW[2] * 2.3] : OVERVIEW);
 
@@ -765,15 +857,20 @@ function Rig({ layout, mode, fly, zoom, drawerOpen, regionKey }: { layout: Regio
   }, [fly?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Con el panel abierto, desplaza el encuadre para que el sistema no quede debajo:
-  // en horizontal el panel está a la derecha; en vertical (móvil) es un cajón abajo.
+  // en horizontal queda en el hueco entre la vista general y el panel; en vertical (móvil) el panel es un cajón abajo.
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    const d = Math.min(c.distance, 120);
+    const d = Math.min(c.distance, 80);
     if (!drawerOpen) void c.setFocalOffset(0, 0, 0, true);
-    else if (aspect < 1) void c.setFocalOffset(0, d * 0.09, 0, true);
-    else void c.setFocalOffset(d * 0.22, 0, 0, true);
-  }, [drawerOpen, aspect, fly?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+    else if (aspect < 1) void c.setFocalOffset(0, d * (cardOpen ? 0.2 : 0.09), 0, true);
+    else {
+      // Los mismos anchos que .g3-drawer y .g3-ov; a media altura, `d` de distancia son 0,93·d de alto (campo de 50°).
+      const right = Math.min(400, size.width * 0.42);
+      const left = listOpen ? Math.min(480, size.width * 0.4) : 0;
+      void c.setFocalOffset((((right - left) / 2 + 60) * 0.93 * d) / size.height, 0, 0, true);
+    }
+  }, [drawerOpen, cardOpen, listOpen, aspect, fly?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (zoom) void ref.current?.dolly(zoom.dir * Math.max(12, (ref.current?.distance ?? 100) * 0.3), true);

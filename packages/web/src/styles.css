@@ -1985,16 +1985,15 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
 .g3-cl { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: auto; background: #0b122299; border: 1px solid #4ea1ff44; color: #9cc3ff; font: inherit; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
 .g3-cl:hover { border-color: var(--accent); color: #fff; }
 .g3-cl-sel { max-width: 190px; }
-.g3-card { position: absolute; z-index: 13; top: calc(var(--hud-h, 110px) + 18px); left: 50%; transform: translateX(-50%); width: min(380px, calc(100% - 20px)); padding: 10px 12px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 6px; border-left: 3px solid var(--line2); animation: g3-in 0.18s ease-out; }
-.galaxy-stage:has(.g3-drawer) .g3-card { left: calc((100% - min(400px, 42%)) / 2); }
+.g3-card { border-left: 3px solid var(--line2); }
 .g3-card-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .g3-card-head .icon-btn { width: 28px; height: 28px; flex: none; }
-.g3-card.t-own { border-left-color: var(--accent); }
-.g3-card.t-player { border-left-color: #b07cff; }
-.g3-card.t-bad { border-left-color: #ff5a5a; }
-.g3-card.t-warn, .g3-card.t-gold { border-left-color: #ffb347; }
-.g3-card.t-good { border-left-color: #4fd18b; }
-.g3-card.t-info { border-left-color: #8fb3d9; }
+.g3-card.t-own { border-color: var(--accent); }
+.g3-card.t-player { border-color: #b07cff; }
+.g3-card.t-bad { border-color: #ff5a5a; }
+.g3-card.t-warn, .g3-card.t-gold { border-color: #ffb347; }
+.g3-card.t-good { border-color: #4fd18b; }
+.g3-card.t-info { border-color: #8fb3d9; }
 
 .g3-drawer { position: absolute; z-index: 12; top: 10px; right: 10px; bottom: 10px; width: min(400px, 42%); overflow: auto; border-radius: var(--radius); padding: 12px; animation: g3-in 0.22s ease-out; }
 .g3-sys { display: flex; flex-direction: column; gap: 10px; }
@@ -2026,7 +2025,6 @@ body, .mono, .val, .sub, .level, .count, .qline, .countdown { font-variant-numer
   .g3-legend { bottom: 6px; left: 76px; font-size: 11px; gap: 2px 8px; max-width: calc(100% - 130px); }
   .g3-zoom { right: 6px; bottom: 6px; }
   /* En móvil el panel del sistema es un cajón que sube desde abajo. */
-  .g3-card, .galaxy-stage:has(.g3-drawer) .g3-card { top: calc(var(--hud-h, 110px) + 12px); left: 50%; }
   .g3-cl-sel { max-width: none; flex: 1 1 100%; order: 5; }
   .g3-cl { font-size: 9px; letter-spacing: 0.08em; padding: 1px 6px; }
   .g3-drawer { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 52%; border-radius: 12px 12px 0 0; padding-top: 18px; animation-name: g3-up; }
@@ -2741,3 +2739,67 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .bays .desguace { background: var(--act2); border-color: var(--act); }
 .dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .dock-main { flex: 1 1 240px; display: flex; flex-direction: column; gap: 3px; }
+
+/* ───────────── Nombres de tecnologías y edificios que llevan a su tarjeta ───────────── */
+.nlink[data-on] { color: #8fdcec; text-decoration: underline dotted 1px; text-underline-offset: 3px; cursor: pointer; border-radius: 3px; }
+.nlink[data-on]:hover { color: #fff; text-decoration-style: solid; }
+.nlink[data-on]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ───────────── Fichas del mapa ───────────── */
+/* Ocupa el sitio del panel del sistema: lo elegido queda a la vista en el mapa, con su marco. */
+.g3-card { display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+.g3-card-head { align-items: center; }
+.mc-ico { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: var(--radius); border: 1px solid currentColor; color: #8fb3d9; background: rgba(143, 179, 217, 0.1); }
+.mc-ico svg { width: 21px; height: 21px; }
+.t-own .mc-ico { color: var(--accent); background: rgba(53, 208, 230, 0.1); }
+.t-player .mc-ico { color: #b07cff; background: rgba(176, 124, 255, 0.1); }
+.t-bad .mc-ico { color: #ff6b6b; background: rgba(255, 90, 90, 0.1); }
+.t-warn .mc-ico, .t-gold .mc-ico { color: #ffb347; background: rgba(255, 179, 71, 0.1); }
+.t-good .mc-ico { color: #4fd18b; background: rgba(79, 209, 139, 0.1); }
+.mc-title { flex: 1; min-width: 0; }
+.mc-title > b { font-size: 16px; line-height: 1.25; }
+.mc-body { display: flex; flex-direction: column; gap: 12px; overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.mc-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
+.mc-fact { display: flex; flex-direction: column; gap: 1px; padding: 7px 9px; border-radius: var(--radius); background: rgba(120, 160, 220, 0.08); min-width: 0; }
+.mc-k { font-size: 11px; color: var(--muted); }
+.mc-v { font-size: 16px; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.mc-v .cap { text-transform: capitalize; }
+.mc-s { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.mc-fact.good .mc-v { color: var(--good); } .mc-fact.warn .mc-v { color: var(--warn); } .mc-fact.bad .mc-v { color: #ff8a7a; }
+.mc-sec { display: flex; flex-direction: column; gap: 6px; }
+.mc-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: #b9c6e0; }
+.mc-mix { display: flex; gap: 2px; height: 6px; }
+.mc-mix i { flex: 1 1 0; border-radius: 1px; min-width: 3px; }
+.mc-cats, .mc-intel { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.mc-cats li { display: grid; grid-template-columns: 22px 1fr; gap: 9px; padding: 6px 0; border-top: 1px solid rgba(120, 160, 220, 0.12); }
+.mc-cats li:first-child { border-top: 0; }
+.mc-cat { display: flex; justify-content: space-between; font-size: 13.5px; }
+.mc-models { display: flex; flex-wrap: wrap; gap: 1px 12px; font-size: 12px; color: var(--muted); }
+.mc-models b { color: #cfdaf0; }
+.mc-vs-row { display: grid; grid-template-columns: 48px 1fr auto; gap: 8px; align-items: center; font-size: 12px; }
+.mc-vs-l { color: var(--muted); }
+.mc-vs-bar, .mc-trip-bar { height: 7px; border-radius: 2px; background: rgba(120, 160, 220, 0.14); overflow: hidden; }
+.mc-vs-bar i, .mc-trip-bar i { display: block; height: 100%; background: var(--accent); }
+.mc-vs-bar i.good { background: var(--good); } .mc-vs-bar i.warn { background: var(--warn); } .mc-vs-bar i.bad { background: #ff5a5a; }
+.mc-trip { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+.t-bad .mc-trip-bar i { background: #ff5a5a; }
+.mc-intel li { display: grid; grid-template-columns: 16px 1fr auto; gap: 7px; align-items: center; padding: 4px 0; font-size: 12.5px; color: var(--muted); }
+.mc-intel li.ok { color: var(--text); } .mc-intel li.ok svg { color: var(--good); }
+.mc-need { text-align: right; max-width: 190px; color: var(--warn); }
+.mc-actions { flex: none; }
+.mc-others { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-top: 8px; border-top: 1px solid rgba(120, 160, 220, 0.16); max-height: 100px; overflow-y: auto; }
+.mc-other { font: inherit; font-size: 11.5px; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line2); background: none; color: var(--text); cursor: pointer; }
+.mc-other:hover, .mc-other:focus-visible { border-color: var(--accent); outline: none; }
+.mc-other.s-propio { border-color: #1d7f8f; } .mc-other.s-pirata, .mc-other.s-enemigo { border-color: #7a2e35; } .mc-other.s-aliado { border-color: #2e7a55; }
+.lg-fleet { vertical-align: -2px; margin-right: 3px; fill: #35d0e6; }
+.lg-fleet.raid { fill: #ff3b4e; transform: rotate(180deg); }
+.lg.mk.battle { width: 11px; height: 11px; background: linear-gradient(45deg, transparent 42%, #ffc457 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, #ff5a5a 42% 58%, transparent 58%); }
+@media (max-width: 860px) {
+  .g3-card { display: block; overflow-y: auto; max-height: 60%; border-width: 3px 0 0; }
+  .g3-card > * + * { margin-top: 12px; }
+  .mc-others { max-height: none; }
+  /* Con una ficha abierta, los filtros dejan sitio al mapa. */
+  .galaxy-stage:has(.g3-card) .g3-tools { display: none; }
+  .galaxy-stage:has(.g3-card) .g3-zoom { bottom: calc(60% + 10px); }
+  .mc-ico { width: 32px; height: 32px; }
+}
