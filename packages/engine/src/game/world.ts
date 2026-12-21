@@ -30,7 +30,8 @@ import {
   closeTeam, jointPartners, missionFleetName,
 } from "./fleet";
 import { stations, stationById } from "./market";
-import { diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
+import { civOfWorld, diplomacyNextEvent, onCivArrived, onCivBattle, processDiplomacyAt } from "./diplomacy";
+import { adaptFleet, adaptStale } from "./adapt";
 import { DIPLO } from "../data/diplomacy";
 import { addStock } from "./industry";
 import { stampDetection } from "./sensors";
@@ -1648,8 +1649,33 @@ export function onRaidResolved(state: GameState, raid: Raid, outcome: BattleRepo
 
 /** Probabilidad de emboscada a un transporte o despliegue que llega a unas coordenadas. */
 export function convoyAmbushCheck(state: GameState, to: Coords, escorts: number): number {
-  return WORLD.convoyAmbush[securityAt(state, to)] * (escorts >= 2 ? 0.5 : 1);
+  return convoyRisk(state, to, to, escorts);
 }
+
+/**
+ * Fase 9: riesgo de emboscada pirata de un tramo (origen → destino).
+ * - La seguridad del tramo es la peor de las tres regiones que cruza: el origen,
+ *   el destino y el punto medio.
+ * - Cada nido activo a pocos sistemas del tramo la sube un 50 % (hasta el doble y medio).
+ * - La escolta la baja poco a poco: con 2 puntos de escolta (dos fragatas) a la
+ *   mitad, con 6 a la cuarta parte, nunca por debajo de la décima parte.
+ */
+export const ROUTE_RISK = { nestGap: 4, perNest: 0.5, maxNests: 3, escortHalf: 2, escortFloor: 0.1, max: 0.6 };
+
+export function convoyRiskParts(state: GameState, from: Coords, to: Coords, escorts: number): { base: number; security: Security; nests: number; escort: number; chance: number } {
+  const mid: Coords = from.galaxy === to.galaxy ? { galaxy: to.galaxy, system: Math.round((from.system + to.system) / 2), position: 1 } : to;
+  const ORDER: Security[] = ["alta", "baja", "sin_ley"];
+  const security = [from, mid, to].map((c) => securityAt(state, c)).reduce((a, x) => (ORDER.indexOf(x) > ORDER.indexOf(a) ? x : a), "alta" as Security);
+  const lo = Math.min(from.system, to.system) - ROUTE_RISK.nestGap;
+  const hi = Math.max(from.system, to.system) + ROUTE_RISK.nestGap;
+  const nests = activeNests(state).filter((n) => (n.coords.galaxy === from.galaxy || n.coords.galaxy === to.galaxy) && n.coords.system >= lo && n.coords.system <= hi).length;
+  const base = WORLD.convoyAmbush[security];
+  const escort = escorts <= 0 ? 1 : Math.max(ROUTE_RISK.escortFloor, 1 / (1 + escorts / ROUTE_RISK.escortHalf));
+  const chance = Math.min(ROUTE_RISK.max, base * (1 + ROUTE_RISK.perNest * Math.min(ROUTE_RISK.maxNests, nests)) * escort);
+  return { base, security, nests, escort, chance };
+}
+
+export const convoyRisk = (state: GameState, from: Coords, to: Coords, escorts: number) => convoyRiskParts(state, from, to, escorts).chance;
 
 /** Bloqueo activo de un mercado (o nada). */
 export function stationBlockade(state: GameState, stationId: string): WorldEvent | undefined {
@@ -1744,7 +1770,10 @@ function growWorld(state: GameState, w: NpcWorld) {
   }
   w.level++;
   const g = npcGarrison(w.kind, w.level);
-  for (const [id, n] of Object.entries(g.ships)) w.ships[id] = Math.max(w.ships[id] ?? 0, n);
+  // Fase 9: la guarnición nueva se arma contra lo que su civilización te vio.
+  const civ = state.world?.diplomacy ? civOfWorld(state, w) : undefined;
+  const ships = civ && !adaptStale(civ.adapt, t, state.speed) ? adaptFleet(g.ships, civ.adapt, w.level) : g.ships;
+  for (const [id, n] of Object.entries(ships)) w.ships[id] = Math.max(w.ships[id] ?? 0, n);
   w.defenses = g.defenses;
 }
 

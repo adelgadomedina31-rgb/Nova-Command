@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { BlockadePanel } from "./blockade-ui";
 import {
   BUILDINGS, DOCKED_ORDER_TEXT, GROUND_LAYER, NEST_TYPES, OBJECTIVES, ORBITAL_LAYER, SHIP_CLASSES, SUPPLY, SUPPLY_IDS,
   bunkerCapacity, buildingRepairCost, defenseLayer, enqueueDefenseRepair, guardOf, guardPreview, incomingRaids, guardEligible,
@@ -140,6 +141,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
   const longRangeDefs = defs.filter(([id]) => SHIP_CLASSES[id]!.weapons.some((w) => /riel|torpedo|pesad|capital|400 mm/i.test(w.name))).length;
   return (
     <>
+      <BlockadePanel game={game} planet={planet} act={act} />
       {raids.map((r) => {
         const nest = game.nests.find((n) => n.id === r.nestId);
         const known = raidIntel(r);

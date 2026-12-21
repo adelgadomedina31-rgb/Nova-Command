@@ -1,5 +1,5 @@
 /** Poder o fuerza de algo del mapa, comparado con el tuyo (Fase 5c). */
-import { REL_TEXT, powerText, type PowerSeen } from "@nova/engine";
+import { ADAPT_CAT_NAMES, REL_TEXT, SHIP_CLASSES, adaptSummary, powerText, type AdaptMemory, type PowerSeen } from "@nova/engine";
 
 /** Recursos en corto: 17 M, 850 mil. */
 export function worthText(x: number): string {
@@ -25,6 +25,18 @@ export function PowerTag({ p, own, unknown }: { p: PowerSeen | null; own?: boole
       {name} <b className="mono">{p.approx ? "≈ " : ""}{powerText(p.value)}</b>
       {p.worth ? <span className="muted"> ({p.approx ? "≈ " : ""}{worthText(p.worth)} en naves)</span> : null}
       {!own && <> · <span className={`chip pw-rel t-${TONE[p.rel]}`}>{REL_TEXT[p.rel]}</span></>}
+    </div>
+  );
+}
+
+/** Fase 9: contra qué se está armando un nido o una civilización (IA adaptativa). */
+export function AdaptNote({ mem, tier }: { mem: AdaptMemory | undefined; tier: number }) {
+  const list = adaptSummary(mem, tier);
+  if (list.length === 0) return null;
+  const parts = list.map((x) => `${SHIP_CLASSES[x.counter]?.name.toLowerCase() ?? x.counter} contra tus ${ADAPT_CAT_NAMES[x.cat]} (${Math.round(x.share * 100)} %)`);
+  return (
+    <div className="small adapt-line" title="Recuerdan las naves que te vieron en las batallas y dedican parte de su flota a contrarrestarlas. Si cambias tu mezcla, tardan unas batallas en darse cuenta.">
+      🧠 Se arma contra ti: {parts.join(" · ")}
     </div>
   );
 }

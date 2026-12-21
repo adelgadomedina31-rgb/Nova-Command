@@ -5,13 +5,13 @@
 import { useMemo, useState } from "react";
 import {
   DIPLO, DIPLO_STATUS, EMBASSY, EMBASSY_MILESTONES, NPC_WORLD_KINDS, PACTS, RARITY, RESOURCES, TEMPERS, BARTER,
-  acceptOffer, cancelPact, civBorder, civIntent, civPower, civWorlds, createDeal, dealLimits, dealRate, dealVolumeCap, declareWar, diploStatus,
+  acceptOffer, cancelPact, civBorder, civIntent, civWorlds, seenCiv, createDeal, dealLimits, dealRate, dealVolumeCap, declareWar, diploStatus,
   diplomacyOf, embassyLevel, giftLock, pactLock, peaceTerms, proposePeace, rejectOffer, removeDeal, sendGift, setDealActive, setDealVolume,
   signPact, sysGap, tradeRate, npcWarsOf,
   type Civ, type GameState, type NpcWorld, type PactKind, type Planet, type ResourceId, type TradeDeal,
   seenWorld,
 } from "@nova/engine";
-import { PowerTag } from "./galaxy/power-tag";
+import { AdaptNote, PowerTag } from "./galaxy/power-tag";
 import { useGoTo, type Act } from "./common";
 import { clock, num } from "./format";
 import { ResIcon } from "./res";
@@ -210,7 +210,13 @@ function CivCard({ game, civ, intel, open, onToggle, act, onPlan, nav, planet }:
         })}
         {lvl > 0 && civ.needs && civ.surplus && <span className="chip">Les falta {RES_NAME[civ.needs].toLowerCase()} · les sobra {RES_NAME[civ.surplus].toLowerCase()}</span>}
       </div>
-      {intel && !civ.gone && <div className="small dp-intel">🛰 Fuerza {num(civPower(game, civ))} · {civIntent(game, civ)}</div>}
+      {intel && !civ.gone && (
+        <div className="small dp-intel">
+          <PowerTag p={seenCiv(game, civ)} />
+          <div>🛰 {civIntent(game, civ)}</div>
+          <AdaptNote mem={civ.adapt} tier={Math.min(5, Math.max(1, ...civWorlds(game, civ).map((w) => w.level)))} />
+        </div>
+      )}
       {civ.war && <div className="small danger-note">En guerra desde {clock(civ.war.since)}{civ.war.by === "ellos" ? " (te la declararon)" : " (la declaraste tú)"} · ataques: {civ.war.attacks} · cansancio {Math.round(civ.war.weariness)} %</div>}
 
       {open && (

@@ -32,9 +32,11 @@ import {
 import { DEFAULT_FORMATIONS, rowsFor, type Formation } from "../data/formations";
 import { scanAdvice } from "./intel";
 import {
-  convoyAmbushCheck, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, stationBlockade,
+  convoyRisk, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, stationBlockade,
 } from "./world";
-import { attackWorld, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
+import { attackWorld, civById, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
+import { adaptFleet, adaptStale, observe } from "./adapt";
+import { BLOCKADE, blockadeLock, blockadeMs, blockadeOf, blockadeShips, blockadesNextEvent } from "./blockade";
 import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective } from "../data/pirates";
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } from "../data/ships";
@@ -52,7 +54,7 @@ import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, PLAYER_ID, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
   type BattleReport, type DockedOrder, type FleetGroup, type PlanetGuard, type SiegeReport, type Coords, type DamagedShip, type GameState, type MiningStance, type Mission, type MissionKind, type MissionTarget,
-  type PirateNest, type Planet, type ProductionItem, type Raid, type TaskForce, type TaskForceFleet, type TradeOrders,
+  type Blockade, type PirateNest, type Planet, type ProductionItem, type Raid, type TaskForce, type TaskForceFleet, type TradeOrders,
 } from "./state";
 import { isDetected, processSensorsAt, sensorsNextEvent, stampDetection, visibleRaids } from "./sensors";
 import { OUTPOSTS, loseOutpost } from "./outposts";
@@ -1049,6 +1051,9 @@ export function planMission(
   const chosen: Record<string, number> = {};
   for (const [id, n] of Object.entries(ships)) if (n > 0) chosen[id] = Math.floor(n);
   if (count(chosen) === 0) return { ok: false, reason: "Elige al menos una nave" };
+  // Fase 9: de un mundo bloqueado solo salen naves de guerra y sondas.
+  const locked = blockadeLock(state, planetId, kind);
+  if (locked) return { ok: false, reason: locked };
 
   // Disponibles: primero las sanas, después las dañadas con más casco.
   const damaged: DamagedShip[] = [];
@@ -2215,6 +2220,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
   };
   const defender = nestFleet(nest, "defensa", nest.ships, true);
   const objective = m.objective ?? "destruccion_total";
+  nest.adapt = observe(nest.adapt, teamShips(team), t);
   const battle = resolveBattle({
     attacker, defender, terrainId: nest.terrainId, seed: battleSeed(state, m.id * 7 + t % 997),
     siege: true, approach: SIEGE.approach, maxRounds: SIEGE.maxRounds, layerNames: SIEGE_LAYERS,
@@ -2902,16 +2908,34 @@ function dropDead(state: GameState, m: Mission, t: number) {
  */
 function convoyAmbush(state: GameState, m: Mission, t: number): boolean {
   const to = targetCoords(state, m.target);
-  const escorts = Object.entries(m.ships).filter(([id]) => isWarship(id)).reduce((a, [id, n]) => a + n * Math.max(0.1, SHIP_CLASSES[id]!.sizePoints), 0);
+  const kind = m.kind === "despliegue" ? "despliegue" : "transporte";
+  const route = m.routeId != null ? state.routes.find((r) => r.id === m.routeId) : undefined;
+  // Fase 9: un mundo bloqueado. El convoy choca seguro con la flota del bloqueo.
+  const b = m.target.type === "orbita" ? blockadeOf(state, m.target.planetId) : undefined;
+  if (b) {
+    if (route) route.ambushes = (route.ambushes ?? 0) + 1;
+    const fight = ambushFight(state, m, t, securityAt(state, to), `Bloqueo de ${targetName(state, m.target)}`, kind, { ships: { ...b.ships }, pilots: b.pilots, name: `Bloqueo de ${b.name}` }, true);
+    rememberBlockader(state, b, m.ships, t);
+    const broken = blockadeAfterBattle(state, b, fight.battle, fight.outcome, t);
+    if (!broken) b.stopped = (b.stopped ?? 0) + 1;
+    return fight.alive && broken;
+  }
+  const from = state.planets.find((x) => x.id === m.planetId)?.coords ?? to;
   const rng = createRng(battleSeed(state, m.id * 71 + 29));
-  if (!rng.chance(convoyAmbushCheck(state, to, escorts))) return true;
-  const fight = ambushFight(state, m, t, securityAt(state, to), `Emboscada camino de ${targetName(state, m.target)}`, m.kind === "despliegue" ? "despliegue" : "transporte");
+  if (!rng.chance(convoyRisk(state, from, to, escortPoints(m.ships)))) return true;
+  if (route) route.ambushes = (route.ambushes ?? 0) + 1;
+  const fight = ambushFight(state, m, t, securityAt(state, to), `Emboscada camino de ${targetName(state, m.target)}`, kind);
   return fight.alive;
 }
+
+/** Escolta de un convoy: tamaño de sus naves de guerra (una fragata = 1, un caza = 0,1). */
+export const escortPoints = (ships: Record<string, number>) =>
+  Object.entries(ships).filter(([id]) => isWarship(id)).reduce((a, [id, n]) => a + n * Math.max(0.1, SHIP_CLASSES[id]!.sizePoints), 0);
 
 /** Piratas de ruta contra una flota en viaje (convoy, transporte, despliegue). */
 function ambushFight(
   state: GameState, m: Mission, t: number, security: Security, title: string, kind: BattleReport["kind"], raidersIn?: { ships: Record<string, number>; pilots: number; name?: string },
+  blockade = false,
 ): { alive: boolean; outcome: BattleReport["outcome"]; battle: BattleResult; ammoUsed: BattleReport["ammoUsed"]; lostNote: string; salvage?: Goods } {
   const p = getPlanet(state, m.planetId);
   const raiders = raidersIn ?? miningRaiders(security, createRng(battleSeed(state, m.id * 59 + 17)));
@@ -2962,7 +2986,9 @@ function ambushFight(
   if (kind !== "comercio")
     addReport(state, {
       at: t, kind, title, playerSide: "defensor", battle, outcome, ammoUsed, ...sv, stolen,
-      note: alive ? `La flota sigue su camino.${lostNote}` : lostNote.trim(),
+      note: !alive ? lostNote.trim()
+        : blockade ? (outcome === "victoria" ? `Rompiste el bloqueo: la flota entra en órbita.${lostNote}` : `El bloqueo no la deja pasar: vuelve sin descargar.${lostNote}`)
+        : `La flota sigue su camino.${lostNote}`,
     });
   return { alive, outcome, battle, ammoUsed, lostNote, salvage };
 }
@@ -3059,7 +3085,11 @@ function grow(state: GameState, nest: PirateNest) {
   if (nest.tier < PIRATE_TIERS.length && ratio > NPC_POWER.stopAbove) return;
   const cap = ratio < NPC_POWER.catchUp ? PIRATES.maxGrowth * 4 : PIRATES.maxGrowth;
   nest.growth = Math.max(nest.growth, Math.min(cap, nest.growth * PIRATES.growthFactor));
-  for (const [id, n] of Object.entries(base.ships)) nest.ships[id] = Math.max(nest.ships[id] ?? 0, Math.ceil(n * nest.growth));
+  // Fase 9: parte de lo que crece va a contrarrestar lo que te vio (IA adaptativa).
+  const grown: Record<string, number> = {};
+  for (const [id, n] of Object.entries(base.ships)) grown[id] = Math.ceil(n * nest.growth);
+  const mem = adaptStale(nest.adapt, at, state.speed) ? undefined : nest.adapt;
+  for (const [id, n] of Object.entries(adaptFleet(grown, mem, nest.tier))) nest.ships[id] = Math.max(nest.ships[id] ?? 0, n);
   for (const [id, n] of Object.entries(base.defenses)) nest.defenses[id] = Math.max(nest.defenses[id] ?? 0, n);
   for (const r of RESOURCES) nest.loot[r] = Math.max(nest.loot[r], Math.round(base.loot[r] * nest.growth));
 }
@@ -3090,7 +3120,8 @@ function respawn(state: GameState, nest: PirateNest) {
   const base = nestBase(tier, nest.type);
   nest.tier = tier;
   nest.name = `${t.name} de ${boss}`;
-  nest.ships = base.ships;
+  // Fase 9: vuelve armada contra lo que le destruyó.
+  nest.ships = adaptFleet(base.ships, adaptStale(nest.adapt, at, state.speed) ? undefined : nest.adapt, tier);
   nest.defenses = base.defenses;
   nest.loot = base.loot;
   nest.growth = 1;
@@ -3234,6 +3265,7 @@ function interceptRaid(state: GameState, m: Mission, t: number) {
     ambushReady: canAmbush(state),
   };
   const defender = nestFleet(nest, "asalto", raid.ships, false);
+  rememberPlayer(state, raid, teamShips(team), t);
   // Fase 2: el terreno del encuentro depende de la seguridad de la región del planeta defendido.
   const terrainId = spaceTerrain(state, getPlanet(state, raid.planetId).coords, m.id * 41 + raid.id);
   const battle = resolveBattle({ attacker, defender, terrainId, seed: battleSeed(state, m.id * 41 + raid.id), approach: SPACE_APPROACH, noQuarter: team.some((x) => x.noQuarter) });
@@ -3525,6 +3557,8 @@ function raidArrives(state: GameState, raidIdx: number) {
   const attacker = nestFleet(nest, "asalto", raid.ships, false);
   const rng = createRng(battleSeed(state, raid.id * 17));
   const notes: string[] = [];
+  // Fase 9: lo que ven en tu órbita lo recuerdan para rearmarse (IA adaptativa).
+  rememberPlayer(state, raid, p.ships, t);
 
   const g = guardOf(p);
   const satellites = p.ships.satelite_solar ?? 0;
@@ -3793,8 +3827,13 @@ function raidArrives(state: GameState, raidIdx: number) {
   if (!battle) for (const [id, n] of Object.entries(reserve.ships)) add(p.ships, id, n);
   if (!battle) p.damaged.push(...reserve.damaged);
 
-  // Los piratas que quedan vuelven a su nido.
-  if (nestAlive) for (const [id, n] of Object.entries(pirateSurvivors)) add(nest.ships, id, n);
+  // Fase 9: si vencen, pueden quedarse bloqueando la órbita; si no, vuelven a su nido.
+  const outpostFalls = p.kind === "puesto" && breached && objective === "bombardeo" && t - (p.foundedAt ?? 0) >= OUTPOSTS.graceMs;
+  const blockade = breached && !outpostFalls ? startBlockade(state, raid, nest, p, pirateSurvivors, t) : null;
+  if (blockade) {
+    const left = Math.max(1, Math.round((blockade.until - t) / HOUR * state.speed));
+    notes.push(`${nest.name} se queda en tu órbita: bloqueo de ${p.name} durante unas ${left} h de partida. Las rutas y los vuelos civiles de ${p.name} se paran hasta que lo rompas.`);
+  } else if (nestAlive) for (const [id, n] of Object.entries(pirateSurvivors)) add(nest.ships, id, n);
 
   const outcome: BattleReport["outcome"] = won ? "victoria" : breached ? "derrota" : "empate";
   // Los satélites solares viven en órbita baja: si la flota pelea en órbita alta o
@@ -3833,12 +3872,183 @@ function raidArrives(state: GameState, raidIdx: number) {
     formations: { atacante: pirateFormationName(nest), defensor: gGroups.length > 0 ? formationById(state, g.formation ?? "pantalla")?.name : undefined },
     nestId: raid.civId ? undefined : nest.id,
   });
-  if (raid.civId) civRaidResolved(state, raid, outcome, pirateSurvivors);
+  if (raid.civId) civRaidResolved(state, raid, outcome, blockade ? {} : pirateSurvivors);
   onRaidResolved(state, raid, outcome, loot);
   if (outpostLost) loseOutpost(state, p, t);
 }
 
 const num0 = (n: number) => Math.round(n).toLocaleString("es-ES");
+
+// ───────────────────────────── Fase 9: IA adaptativa y bloqueos ─────────────────────────────
+
+/** Todas las naves de un grupo de misiones (lo que ve el enemigo). */
+function teamShips(team: Mission[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const x of team) {
+    for (const [id, n] of Object.entries(x.ships)) add(out, id, n);
+    for (const d of x.damaged) add(out, d.id, 1);
+  }
+  return out;
+}
+
+/** El nido o la civilización de una incursión recuerda las naves que te vio. */
+function rememberPlayer(state: GameState, raid: Pick<Raid, "nestId" | "civId">, ships: Record<string, number>, t: number) {
+  if (raid.civId) {
+    const c = civById(state, raid.civId);
+    if (c) c.adapt = observe(c.adapt, ships, t);
+    return;
+  }
+  const nest = state.nests.find((n) => n.id === raid.nestId);
+  if (nest) nest.adapt = observe(nest.adapt, ships, t);
+}
+
+const rememberBlockader = (state: GameState, b: Blockade, ships: Record<string, number>, t: number) =>
+  rememberPlayer(state, { nestId: b.nestId ?? "", civId: b.civId }, ships, t);
+
+/** Tras vencer en tu órbita, la incursión puede quedarse a bloquearla. */
+function startBlockade(state: GameState, raid: Raid, nest: PirateNest, p: Planet, ships: Record<string, number>, t: number): Blockade | null {
+  const list = (state.blockades ??= []);
+  if (list.some((b) => b.planetId === p.id)) return null;
+  if (blockadeShips({ ships }) < BLOCKADE.minShips) return null;
+  const rng = createRng(battleSeed(state, raid.id * 37 + 3));
+  const chance = raid.civId ? BLOCKADE.civChance : BLOCKADE.chance[nest.type ?? "saqueadores"];
+  if (!rng.chance(chance)) return null;
+  const b: Blockade = {
+    id: state.nextId++, owner: p.owner, by: raid.civId ? `civ:${raid.civId}` : `nest:${nest.id}`, name: nest.name,
+    ...(raid.civId ? { civId: raid.civId, ...(raid.worldId ? { worldId: raid.worldId } : {}) } : { nestId: nest.id }),
+    planetId: p.id, ships: { ...ships }, pilots: tierOf(nest).pilots, since: t, until: t + blockadeMs(state, rng.next()), stopped: 0, fights: 0,
+  };
+  list.push(b);
+  pushLog(state, { at: t, type: "bloqueo", planetId: p.id, name: b.name, phase: "empieza" });
+  return b;
+}
+
+/** Las rutas paradas por el bloqueo lo vuelven a intentar ya. */
+function wakeRoutes(state: GameState, planetId: string, t: number) {
+  for (const r of state.routes)
+    if (r.active && r.missionId == null && r.pause?.reason === "bloqueo" && (r.from === planetId || r.to === planetId)) r.nextTryAt = t;
+}
+
+/** El bloqueo termina: las naves que le quedan vuelven a su nido o a su mundo. */
+export function liftBlockade(state: GameState, b: Blockade, t: number, phase: "roto" | "levantado") {
+  const i = state.blockades.indexOf(b);
+  if (i < 0) return;
+  state.blockades.splice(i, 1);
+  if (b.civId) {
+    const w = b.worldId ? worldById(state, b.worldId) : undefined;
+    if (w) for (const [id, n] of Object.entries(b.ships)) w.ships[id] = (w.ships[id] ?? 0) + n;
+  } else {
+    const nest = state.nests.find((n) => n.id === b.nestId);
+    if (nest && nest.destroyedAt === null) for (const [id, n] of Object.entries(b.ships)) add(nest.ships, id, n);
+  }
+  pushLog(state, { at: t, type: "bloqueo", planetId: b.planetId, name: b.name, phase });
+  wakeRoutes(state, b.planetId, t);
+}
+
+/** Después de una batalla contra el bloqueo: le quedan sus supervivientes; si pierde, se va. Devuelve si quedó roto. */
+function blockadeAfterBattle(state: GameState, b: Blockade, battle: BattleResult, outcome: BattleReport["outcome"], t: number): boolean {
+  b.fights = (b.fights ?? 0) + 1;
+  const left = survivors(battle.atacante).ships;
+  for (const d of battle.atacante.damaged) add(left, d.classId, 1);
+  b.ships = left;
+  if (outcome === "victoria" || blockadeShips(b) === 0) {
+    liftBlockade(state, b, t, "roto");
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Romper el bloqueo con lo que hay en ese mundo: sus naves de guerra atracadas
+ * (sanas) y sus defensas orbitales. Si ganas, el bloqueo se va.
+ */
+export function breakBlockade(state: GameState, planetId: string, nowMs: number): FleetCheck<BattleReport> {
+  advance(state, nowMs);
+  const p = state.planets.find((x) => x.id === planetId);
+  if (!p) return { ok: false, reason: "Ese mundo ya no es tuyo" };
+  const b = blockadeOf(state, planetId);
+  if (!b) return { ok: false, reason: `${p.name} no está bloqueado` };
+  const t = state.now;
+  const war: Record<string, number> = {};
+  for (const [id, n] of Object.entries(p.ships)) if (n > 0 && isWarship(id)) war[id] = n;
+  const orbital: Record<string, number> = {};
+  for (const [id, n] of Object.entries(p.defenses)) if (n > 0 && defenseLayer(id) === ORBITAL_LAYER) orbital[id] = n;
+  if (count(war) === 0 && count(orbital) === 0)
+    return { ok: false, reason: `En ${p.name} no hay naves de guerra atracadas ni defensas orbitales: manda naves de guerra en despliegue desde otro mundo` };
+
+  const g = guardOf(p);
+  const officer = garrisonOfficer(state, p.id);
+  const nc = officerNc(officer);
+  const cmd = { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) };
+  const fleets: FleetInput[] = [];
+  const aboard = aboardOf(p);
+  const capAll = dockedSupplyCapacityOf(p);
+  const capWar = fleetSupplyCapacity(war);
+  const supply = emptySupplies();
+  for (const l of SUPPLY_IDS) supply[l] = capAll[l] > 0 ? Math.floor((aboard[l] * capWar[l]) / capAll[l]) : 0;
+  if (count(war) > 0)
+    fleets.push({
+      name: officer ? `Flota de ${officer.name}` : `Flota de ${p.name}`, commander: cmd, doctrine: "asalto", groups: groups(war, [], crewFn(p)), supply, layer: 0,
+      ...(g.fireOrder ? { fireOrder: g.fireOrder } : {}), ...(g.squadrons ? { squadrons: g.squadrons } : {}),
+      rows: rowsFor(formationById(state, g.formation ?? "pantalla"), Object.keys(war), SHIP_CLASSES),
+    });
+  const depot = depotOf(p);
+  const defFleets = count(orbital) > 0 ? defenseFleets(orbital, cmd, "defensa", 0, undefined, { ...depot }, undefined, Math.max(0.25, energyBalance(p, state.research).ratio)) : [];
+  fleets.push(...defFleets);
+
+  rememberBlockader(state, b, war, t);
+  const attacker: SideInput = {
+    name: b.name,
+    fleets: [{ name: `Bloqueo de ${b.name}`, commander: { level: b.pilots, stars: 0 }, doctrine: "defensa", groups: groups(b.ships, [], b.pilots), layer: 0 }],
+  };
+  const battle = resolveBattle({
+    attacker, defender: { name: p.name, fleets, bonus: playerBonus(state.research) },
+    terrainId: siegeTerrainFor(state, p).terrainId, seed: battleSeed(state, b.id * 43 + (b.fights ?? 0) * 7 + 1), approach: SPACE_APPROACH,
+  });
+  // Munición: la flota gasta la de a bordo y las defensas la del depósito.
+  const used = battle.defensor.fleetUsed ?? [];
+  if (count(war) > 0 && used[0]) spendAboard(p, used[0].supply);
+  for (let i = count(war) > 0 ? 1 : 0; i < used.length; i++) if (used[i]) spendDepot(p, used[i]!.supply);
+  // Naves y defensas que quedan.
+  const mine = survivors(battle.defensor);
+  for (const id of Object.keys(war)) delete p.ships[id];
+  for (const [id, n] of Object.entries(mine.ships)) if (!SHIP_CLASSES[id]!.immobile) add(p.ships, id, n);
+  for (const d of mine.damaged) if (!SHIP_CLASSES[d.id]!.immobile) p.damaged.push(d);
+  const wrecked: Record<string, number> = {};
+  for (const id of Object.keys(orbital)) {
+    const c = battle.defensor.byClass[id];
+    if (!c) continue;
+    const down = c.destroyed + c.lostInRetreat;
+    if (down > 0) {
+      p.defenses[id] = Math.max(0, (p.defenses[id] ?? 0) - down);
+      if (p.defenses[id] === 0) delete p.defenses[id];
+      wrecked[id] = down;
+    }
+  }
+  for (const [id, n] of Object.entries(wrecked)) add((p.wrecked ??= {}), id, n);
+  p.debris.ferrita += battle.debris.ferrita;
+  p.debris.silicio += battle.debris.silicio;
+  addDebrisGoods(p, battle.debrisGoods);
+  const outcome: BattleReport["outcome"] = battle.winner === "defensor" ? "victoria" : battle.winner === "atacante" ? "derrota" : "empate";
+  awardXp(state, p, battle.defensor, battle.atacante, outcome, t, officer?.id);
+  const name = b.name;
+  const broken = blockadeAfterBattle(state, b, battle, outcome, t);
+  let recovered: Goods | undefined;
+  if (broken && outcome === "victoria") {
+    const found = salvageFrom(battle.atacante, battleSeed(state, b.id * 47 + 9));
+    for (const [gId, n] of Object.entries(found) as [GoodId, number][]) if (n > 0) addStock(p, gId, n);
+    recovered = nonEmpty(found);
+  }
+  const report = addReport(state, {
+    at: t, kind: "defensa", title: broken ? `Bloqueo de ${p.name} roto` : `El bloqueo de ${p.name} resiste`, playerSide: "defensor", planetId: p.id,
+    battle, outcome, salvage: recovered, salvageFound: recovered,
+    note: broken
+      ? `Venciste a la flota de ${name}: ${p.name} vuelve a tener la órbita libre y sus rutas se reanudan.`
+      : `La flota de ${name} sigue en la órbita de ${p.name}. Prueba con más naves de guerra (despliégalas desde otro mundo) o espera a que se vaya.`,
+  });
+  return { ok: true, value: report };
+}
+
 
 // ───────────────────────────── Reparar defensas derribadas ─────────────────────────────
 
@@ -3903,6 +4113,8 @@ export function fleetNextEvent(state: GameState): number {
     if (at < next) next = at;
   }
   for (const r of state.raids ?? []) if (r.arriveAt < next) next = r.arriveAt;
+  const bl = blockadesNextEvent(state);
+  if (bl < next) next = bl;
   const tf = taskForceNext(state);
   if (tf < next) next = tf;
   const s = sensorsNextEvent(state);
@@ -3946,6 +4158,16 @@ export function processFleetEventsAt(state: GameState, t: number): boolean {
   for (let i = state.raids.length - 1; i >= 0; i--) {
     if (state.raids[i]!.arriveAt <= t) {
       raidArrives(state, i);
+      changed = true;
+    }
+  }
+  // Fase 9: bloqueos que se levantan solos (o cuyo mundo ya no es tuyo).
+  for (const b of [...(state.blockades ?? [])]) {
+    if (!state.planets.some((x) => x.id === b.planetId)) {
+      state.blockades.splice(state.blockades.indexOf(b), 1);
+      changed = true;
+    } else if (b.until <= t) {
+      liftBlockade(state, b, b.until, "levantado");
       changed = true;
     }
   }

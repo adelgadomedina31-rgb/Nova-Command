@@ -152,6 +152,6 @@ describe("Escuadrones en la partida (guardado v31)", () => {
     raw.schemaVersion = 30;
     const m = deserialize(JSON.stringify(raw));
     expect(m.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(31);
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(31);
   });
 });

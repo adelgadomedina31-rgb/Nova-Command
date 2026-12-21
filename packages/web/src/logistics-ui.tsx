@@ -7,7 +7,7 @@
 import { useState } from "react";
 import {
   GOODS, ITEM_NAMES, LOGISTICS, RESOURCES, ROUTE_PAUSE_TEXT, SHIP_CLASSES, activeRoutes, createRoute, editRoute, isRouteCarrier, isRouteEscort,
-  routeConvoys, routeItemName, routeLimit, routeLock, routePlan, stockOf, stopRoute,
+  routeConvoys, routeItemName, routeLimit, routeLock, routePlan, routeRisk, stockOf, stopRoute,
   type GameState, type Planet, type Route, type RouteItem, type RouteRule, type ItemId,
 } from "@nova/engine";
 import { NumInput, type Act } from "./common";
@@ -16,6 +16,27 @@ import { Amts, GoodsLine, ItemIcon } from "./res";
 
 const shipsLine = (ships: Record<string, number> | undefined) =>
   Object.entries(ships ?? {}).filter(([, n]) => n > 0).map(([id, n]) => `${num(n)} ${(SHIP_CLASSES[id]?.name ?? id).toLowerCase()}`).join(", ");
+
+const SECURITY_NAME = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" } as const;
+
+/** Fase 9: riesgo de emboscada pirata por viaje (seguridad del tramo, nidos cerca y escolta). */
+function RiskLine({ game, r }: { game: GameState; r: Pick<Route, "from" | "to" | "escort" | "ambushes"> }) {
+  const risk = routeRisk(game, r);
+  if (!risk) return null;
+  const pct = Math.round(risk.chance * 1000) / 10;
+  const tone = pct >= 10 ? "bad" : pct >= 4 ? "warn" : "good";
+  return (
+    <div className="small route-risk" title="Los piratas atacan los convoyes al llegar. Cuenta la peor región del tramo (origen, punto medio y destino), los nidos a pocos sistemas del tramo y la escolta: dos fragatas de escolta lo dejan en la mitad, seis en la cuarta parte.">
+      <span>Riesgo de emboscada por viaje: <b className={`mono t-${tone}`}>{pct.toLocaleString("es-ES")} %</b></span>
+      <span className="risk-meter"><i style={{ width: `${Math.min(100, (risk.chance / 0.6) * 100)}%` }} /></span>
+      <span className="muted">
+        {SECURITY_NAME[risk.security]}{risk.nests > 0 ? ` · ${risk.nests} ${risk.nests === 1 ? "nido" : "nidos"} cerca` : ""}
+        {risk.escortPoints > 0 ? ` · escolta ×${risk.escort.toLocaleString("es-ES", { maximumFractionDigits: 2 })}` : " · sin escolta"}
+        {(r.ambushes ?? 0) > 0 ? ` · ${r.ambushes} ${r.ambushes === 1 ? "emboscada" : "emboscadas"} hasta ahora` : ""}
+      </span>
+    </div>
+  );
+}
 
 function ruleText(r: RouteRule): string {
   const name = routeItemName(r.item);
@@ -90,6 +111,7 @@ export function LogisticsView({ game, planet, act }: { game: GameState; planet: 
                   Naves: {r.assign === "fijas" ? `fijas (${shipsLine(r.ships)})` : `automáticas, hasta ${num(r.maxShips ?? LOGISTICS.defaultMaxShips)} por viaje, reserva ${num(r.reserve ?? 0)}`}
                   {r.escort && Object.keys(r.escort).length > 0 && <> · Escolta: {shipsLine(r.escort)}</>}
                 </div>
+                <RiskLine game={game} r={r} />
                 {m && (
                   <div className="small">
                     {m.phase === "ida" ? <>Llega {clock(m.arriveAt)} · lleva <Amts res={m.cargo} /> {m.goods && <GoodsLine goods={m.goods} />}</> : `Entregado: vuelve al origen ${clock(m.returnAt)}`}
@@ -266,6 +288,7 @@ function RouteForm({ game, planet, route, act, onDone }: { game: GameState; plan
         </div>
       )}
 
+      {dest && <RiskLine game={game} r={{ from, to, escort: spec.escort }} />}
       {preview && rules.length > 0 && (
         <div className="small mt route-preview">
           {preview.ok ? (
