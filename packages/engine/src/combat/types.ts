@@ -51,6 +51,70 @@ export const FLEET_STANCE_TEXT: Record<FleetStance, { name: string; text: string
   flanquear: { name: "Flanquear", text: "Desde la ronda 2 alcanza la retaguardia enemiga si es más rápida que el enemigo, pero recibe un 30 % más de fuego." },
 };
 
+/**
+ * Escuadrones: grupos de clases dentro de una flota con su propia orden.
+ * Sirven para tener control fino (sobre todo de los cazas) sin pizarra: se
+ * guardan en la flota o en la defensa del planeta y valen para cada combate.
+ *
+ * - atacar: combate libre (como siempre).
+ * - escoltar: vuela pegado a otras naves de su flota, bajo su antiaérea: el
+ *   enemigo le acierta menos y le busca menos, y sus naves se interponen ante
+ *   los cazas enemigos que van a por lo escoltado.
+ * - reserva: espera fuera del combate (ni dispara ni recibe) hasta que el
+ *   cielo está despejado (cazas enemigos ≤ 2 a 1 y la mitad de su antiaérea
+ *   caída) o la línea propia pierde la mitad (si nada de eso pasa, se
+ *   conserva entero).
+ */
+export type SquadronOrder = "atacar" | "escoltar" | "reserva";
+export const SQUADRON_ORDERS: SquadronOrder[] = ["atacar", "escoltar", "reserva"];
+/** A quién escolta: toda la flota (lo que no son cazas) o un tamaño de casco. */
+export type EscortTarget = "flota" | "S" | "M" | "L" | "XL";
+export const ESCORT_TARGETS: EscortTarget[] = ["flota", "S", "M", "L", "XL"];
+/** Blanco preferido del escuadrón (peso ×3 al grupo). */
+export type SquadronTarget = "auto" | "cazas" | "escoltas" | "capitales" | "logistica";
+export const SQUADRON_TARGETS: SquadronTarget[] = ["auto", "cazas", "escoltas", "capitales", "logistica"];
+
+export interface SquadronInput {
+  name: string;
+  /** Clases de nave que lo forman (si una clase está en dos, manda el primero). */
+  classes: string[];
+  order?: SquadronOrder;
+  /** Con «escoltar»: a quién. Por defecto, la flota. */
+  escort?: EscortTarget;
+  target?: SquadronTarget;
+  /** Se retira del combate al perder esta fracción de sus naves (0,25 / 0,5 / 0,75). Sin dato: aguanta hasta el final. */
+  retreatAt?: number;
+}
+
+export const SQUADRON_ORDER_TEXT: Record<SquadronOrder, { name: string; text: string }> = {
+  atacar: { name: "Atacar", text: "Combate libre: busca sus blancos por todo el campo." },
+  escoltar: { name: "Escoltar", text: "Vuela pegado a las naves que escolta, bajo su antiaérea: el enemigo le acierta un 40 % menos y le busca la mitad, y se interpone ante los cazas que van a por lo escoltado." },
+  reserva: { name: "Reserva", text: "Espera fuera del combate (ni dispara ni recibe) a que el cielo esté despejado: entra cuando los cazas enemigos ya no le superan más de 2 a 1 y el enemigo ha perdido la mitad de su antiaérea, o si tu línea ha perdido la mitad. Si no, vuelve entero." },
+};
+export const ESCORT_TARGET_TEXT: Record<EscortTarget, string> = {
+  flota: "Toda la flota", S: "Fragatas", M: "Destructores y cruceros", L: "Naves de línea", XL: "Capitales",
+};
+export const SQUADRON_TARGET_TEXT: Record<SquadronTarget, string> = {
+  auto: "Automático", cazas: "Cazas", escoltas: "Escoltas (fragatas y destructores)", capitales: "Naves grandes y capitales", logistica: "Logística y apoyo",
+};
+
+/** Lo que hizo cada escuadrón en la batalla. */
+export interface SquadronResult {
+  fleet: number;
+  name: string;
+  order: SquadronOrder;
+  ships: number;
+  lost: number;
+  /** Naves que se retiraron a tiempo (sanas o dañadas). */
+  escaped: number;
+  /** Ronda en que entró (reserva). */
+  enteredRound?: number;
+  /** Ronda en que se retiró por bajas. */
+  brokeOffRound?: number;
+  /** Disparos enemigos que desvió hacia sí (escolta). */
+  screened?: number;
+}
+
 export interface FleetInput {
   name: string;
   commander: SkillLevel;
@@ -90,6 +154,8 @@ export interface FleetInput {
   protects?: number;
   /** Fase 8: clase de la nave insignia (una de las suyas). */
   flagship?: string;
+  /** Escuadrones con órdenes propias (las clases que no estén en ninguno atacan). */
+  squadrons?: SquadronInput[];
 }
 
 export interface SideInput {
@@ -231,6 +297,8 @@ export interface SideResult {
   ewar?: EwarStats;
   /** Fase 8: su nave insignia cayó en esta ronda. */
   flagshipLostRound?: number;
+  /** Escuadrones: qué hizo cada uno. */
+  squadrons?: SquadronResult[];
 }
 
 /** Fase 8: aporte de una flota a la batalla. */

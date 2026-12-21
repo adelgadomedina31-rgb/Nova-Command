@@ -582,6 +582,9 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     });
     return { ...raw, schemaVersion: 30, research, researchQueue: queue, planets };
   },
+  // v30 → v31: escuadrones con órdenes dentro de las flotas, las misiones y la
+  // defensa del planeta. Son opcionales: sin escuadrones todo ataca como antes.
+  30: (raw) => ({ ...raw, schemaVersion: 31 }),
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */

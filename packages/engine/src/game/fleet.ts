@@ -39,7 +39,7 @@ import { NEST_TYPES, OBJECTIVES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type Attac
 import { TECHS, TECH_BONUS, type TechId } from "../data/research";
 import { SHIP_CLASSES, combatBurnOf, hangarOf, hullClassOf, type HullClass } from "../data/ships";
 import { COMBAT, SIEGE, resolveBattle } from "../combat/battle";
-import type { BattleResult, FireOrder, FleetInput, FleetStance, ShipGroupInput, SideInput, SideResult } from "../combat/types";
+import { ESCORT_TARGETS, SQUADRON_ORDERS, SQUADRON_TARGETS, type BattleResult, type FireOrder, type FleetInput, type FleetStance, type ShipGroupInput, type SideInput, type SideResult, type SquadronInput } from "../combat/types";
 import { createRng } from "../rng";
 import { advance, bunkerCapacity, energyBalance, storeFull, moveInQueue, type QueueOptions, type QueueResult } from "./economy";
 import { allocate, nextPrio, reprioritize } from "./orders";
@@ -555,10 +555,43 @@ export function saveFleetGroup(state: GameState, g: Omit<FleetGroup, "id"> & { i
   if (g.officerId != null) clean.officerId = g.officerId;
   if (g.fireOrder && g.fireOrder !== "equilibrado") clean.fireOrder = g.fireOrder;
   if (g.fleetStance && g.fleetStance !== "asaltar") clean.fleetStance = g.fleetStance;
+  // Sin escuadrones en el cambio se conservan los que ya tenía (una lista vacía los borra).
+  const sq = cleanSquadrons(g.squadrons ?? list.find((x) => x.id === clean.id)?.squadrons, ships);
+  if (sq) clean.squadrons = sq;
   const i = list.findIndex((x) => x.id === clean.id);
   if (i >= 0) list[i] = clean;
   else list.push(clean);
   return { ok: true, value: clean };
+}
+
+/** Bajas con las que un escuadrón puede retirarse (fracción de sus naves). */
+export const SQUADRON_RETREATS = [0.25, 0.5, 0.75] as const;
+
+/**
+ * Escuadrones válidos: con nombre, órdenes conocidas y solo clases móviles
+ * (con `ships`, solo las que lleva la flota); cada clase en uno solo. Sin
+ * ninguno que sirva: undefined.
+ */
+export function cleanSquadrons(list: SquadronInput[] | undefined, ships?: Record<string, number>): SquadronInput[] | undefined {
+  if (!Array.isArray(list)) return undefined;
+  const used = new Set<string>();
+  const out: SquadronInput[] = [];
+  for (const s of list.slice(0, 8)) {
+    if (!s || typeof s !== "object") continue;
+    const classes = [...new Set(Array.isArray(s.classes) ? s.classes : [])].filter((id) => {
+      const c = SHIP_CLASSES[id];
+      return !!c && !c.immobile && !used.has(id) && (!ships || (ships[id] ?? 0) > 0);
+    });
+    if (classes.length === 0) continue;
+    for (const id of classes) used.add(id);
+    const x: SquadronInput = { name: (String(s.name ?? "").trim() || `Escuadrón ${out.length + 1}`).slice(0, 30), classes };
+    if (s.order && SQUADRON_ORDERS.includes(s.order) && s.order !== "atacar") x.order = s.order;
+    if (x.order === "escoltar") x.escort = s.escort && ESCORT_TARGETS.includes(s.escort) ? s.escort : "flota";
+    if (s.target && SQUADRON_TARGETS.includes(s.target) && s.target !== "auto") x.target = s.target;
+    if (s.retreatAt !== undefined && (SQUADRON_RETREATS as readonly number[]).includes(s.retreatAt)) x.retreatAt = s.retreatAt;
+    out.push(x);
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** Naves atracadas del asentamiento (sanas y dañadas, sin contar las fijas). */
@@ -870,6 +903,8 @@ export interface FleetOrders {
   /** Fase 8: orden de fuego y papel entre flotas. */
   fireOrder?: FireOrder;
   fleetStance?: FleetStance;
+  /** Escuadrones (si faltan y sale de una flota organizada, los de esa flota). */
+  squadrons?: SquadronInput[];
   /** Con «proteger», en `sendFleets`: índice de la flota (del mismo envío) a la que protege. */
   protects?: number;
   /** Ataque: si tras las rondas hay empate, retirada táctica, reagrupación y otra vez al ataque sin cuartel. */
@@ -1339,6 +1374,11 @@ export function launchMission(
   if (orders.convoy && orders.jointId != null) m.convoy = true;
   if (orders.fireOrder && orders.fireOrder !== "equilibrado") m.fireOrder = orders.fireOrder;
   if (orders.fleetStance && orders.fleetStance !== "asaltar") m.fleetStance = orders.fleetStance;
+  {
+    const fromGroup = orders.groupId != null ? fleetGroupsOf(state).find((x) => x.id === orders.groupId)?.squadrons : undefined;
+    const sq = cleanSquadrons(orders.squadrons ?? fromGroup, { ...v.ships, ...Object.fromEntries(v.damaged.map((d) => [d.id, 1])) });
+    if (sq) m.squadrons = sq;
+  }
   if (kind === "comercio") m.trade = { sellAll: orders.trade?.sellAll ?? true, buy: { ...(orders.trade?.buy ?? {}) } };
   if (kind === "ataque" || kind === "escolta") {
     m.doctrine = orders.doctrine ?? (kind === "escolta" ? "defensa" : "asalto");
@@ -1795,6 +1835,7 @@ export function missionFleet(state: GameState, m: Mission, p: Planet, name: stri
     ...(m.fireOrder ? { fireOrder: m.fireOrder } : {}),
     ...(m.fleetStance ? { stance: m.fleetStance } : {}),
     ...(m.flagship ? { flagship: m.flagship } : {}),
+    ...(m.squadrons ? { squadrons: m.squadrons } : {}),
   };
 }
 
@@ -3287,6 +3328,11 @@ export function setGuard(state: GameState, planetId: string, patch: Partial<Plan
     if (patch.fireOrder === "equilibrado") delete g.fireOrder;
     else g.fireOrder = patch.fireOrder;
   }
+  if (patch.squadrons !== undefined) {
+    const sq = cleanSquadrons(patch.squadrons);
+    if (sq) g.squadrons = sq;
+    else delete g.squadrons;
+  }
   if (patch.others) g.others = patch.others;
   if (patch.formation) g.formation = patch.formation;
   if (patch.orbitalPosture && patch.orbitalPosture in POSTURES) {
@@ -3571,12 +3617,13 @@ function raidArrives(state: GameState, raidIdx: number) {
     fleets.push({
       name: officer ? `Flota defensora de ${officer.name}` : `Flota defensora de ${p.name}`, commander: cmd, doctrine: g.doctrine, groups: gGroups,
       supply: guardSupply, specialCharges: guardSpecial, fuel: guardFuel, layer: 0, fleeCost, ...(g.fireOrder ? { fireOrder: g.fireOrder } : {}),
+      ...(g.squadrons ? { squadrons: g.squadrons } : {}),
       rows: rowsFor(formationById(state, g.formation ?? "pantalla"), [...Object.keys(split.guard), ...split.guardDamaged.map((d) => d.id)], SHIP_CLASSES),
     });
     roles.push("guard");
   }
   if (rGroups.length > 0) {
-    fleets.push({ name: "Reserva", commander: cmd, doctrine: g.doctrine, groups: rGroups, supply: resSupply, specialCharges: 0, fuel: resFuel, layer: 1, fleeCost });
+    fleets.push({ name: "Reserva", commander: cmd, doctrine: g.doctrine, groups: rGroups, supply: resSupply, specialCharges: 0, fuel: resFuel, layer: 1, fleeCost, ...(g.squadrons ? { squadrons: g.squadrons } : {}) });
     roles.push("reserve");
   }
   const defFleets = hasDefenses
