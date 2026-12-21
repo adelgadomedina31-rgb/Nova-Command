@@ -5,7 +5,7 @@
  * migraciones.
  */
 import { createRng } from "../rng";
-import { generateSystem } from "./universe";
+import { generateSystem, natalSlotAt } from "./universe";
 import { NPC_GROUPS, WORLD, type NpcWorld, type NpcWorldKind, type WCoords, type WorldState } from "./world";
 
 const H = 3_600_000;
@@ -25,8 +25,9 @@ export function npcGarrison(kind: NpcWorldKind, level: number): { ships: Record<
   return { ships, defenses };
 }
 
-/** Un planeta libre (no el natal) de un sistema para un mundo NPC. */
+/** Un planeta libre de un sistema para un mundo NPC. Los sistemas natales son de los jugadores. */
 export function npcBody(seed: number, galaxy: number, system: number, rngNext: number): { position: number; name: string } | null {
+  if (natalSlotAt(seed, { galaxy, system })) return null;
   const sys = generateSystem(seed, galaxy, system);
   const planets = sys.bodies.filter((b) => b.kind === "planeta");
   if (planets.length === 0) return null;

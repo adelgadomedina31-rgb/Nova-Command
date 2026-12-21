@@ -2741,3 +2741,31 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .bays .desguace { background: var(--act2); border-color: var(--act); }
 .dock-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .dock-main { flex: 1 1 240px; display: flex; flex-direction: column; gap: 3px; }
+
+/* ───────────── Mapa del universo (sectores natales) ───────────── */
+.modal.um-modal { width: min(1080px, 100%); }
+.um-intro { margin: 0; max-width: 75ch; }
+.um-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 10px; }
+.um-gal { border: 1px solid var(--line2); border-radius: 12px; padding: 10px; display: grid; gap: 4px; background: var(--bg2); }
+.um-gal.here { border-color: #ffffff55; }
+.um-gal.mine { border-color: var(--accent); }
+.um-gal.war { border-color: #ff6b6b66; }
+.um-gal header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.um-reg { --sec: var(--good); display: flex; align-items: center; justify-content: space-between; gap: 8px; border-left: 3px solid var(--sec); background: color-mix(in srgb, var(--sec) 7%, transparent); border-radius: 0 6px 6px 0; min-height: 40px; }
+.um-reg.s-baja, .um-key.s-baja { --sec: var(--warn); }
+.um-reg.s-sin_ley, .um-key.s-sin_ley { --sec: var(--bad); }
+.um-name { flex: 1; min-width: 0; display: grid; text-align: left; background: none; border: 0; color: inherit; font: inherit; font-size: 13px; padding: 4px 8px; cursor: pointer; }
+.um-name:hover span { text-decoration: underline; }
+.um-name small { color: var(--muted); font-size: 11px; }
+.um-slots { display: flex; gap: 2px; padding-right: 6px; }
+.um-slot { box-sizing: border-box; width: 24px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; display: inline-grid; place-items: center; }
+.um-slot::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--good); box-sizing: border-box; }
+.um-slot.ocupado::before { background: var(--muted); border-color: var(--muted); }
+.um-slot.tuyo::before { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+button.um-slot:hover::before { transform: scale(1.25); }
+.um-slot:focus-visible, .um-name:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.um-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.um-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.um-legend i.um-slot { width: 18px; height: 18px; cursor: default; }
+.um-key { --sec: var(--good); width: 12px; height: 12px; border-radius: 3px; background: var(--sec); }
+.natal-note { border-left: 3px solid var(--good); padding: 6px 10px; border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--good) 8%, transparent); }

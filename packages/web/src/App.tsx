@@ -310,7 +310,7 @@ function NewGame({ onStart }: { onStart: (g: GameState) => void }) {
       <div className="newgame-card">
         <div className="brand big">NOVA COMMAND</div>
         <p className="muted">
-          Todos empiezan igual: un planeta natal con minas básicas y una central térmica. El tiempo es real y sigue
+          Todos empiezan igual: un sector propio de 20 sistemas en zona segura y un planeta natal con minas básicas y una central térmica. El tiempo es real y sigue
           corriendo aunque cierres el juego.
         </p>
         <label className="field">

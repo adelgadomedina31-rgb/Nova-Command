@@ -1,5 +1,5 @@
 import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type BuildingId, type PlanetTrait, type ResourceId, type Resources } from "../data/buildings";
-import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
+import { generateSystem, moonSize, natalSlotAt, pickNatalSlot, systemKey, type MoonSize } from "../data/universe";
 import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
 import type { BattleResult, FireOrder, FleetStance, SquadronInput } from "../combat/types";
@@ -889,6 +889,8 @@ export interface NewGameOptions {
   livingWorld?: boolean;
   playerName?: string;
   planetName?: string;
+  /** Natales ya ocupados en el mismo universo: el jugador nuevo cae en otro sector. */
+  taken?: readonly { galaxy: number; system: number }[];
   /** Fase 5b: eras del Alto Mando. Por defecto encendidas en la partida real y apagadas en las de prueba (las que fijan `speed`). */
   eras?: boolean;
 }
@@ -896,9 +898,10 @@ export interface NewGameOptions {
 export const emptyBuildings = () => Object.fromEntries(BUILDING_IDS.map((b) => [b, 0])) as Record<BuildingId, number>;
 export const emptyResearch = () => Object.fromEntries(TECH_IDS.map((t) => [t, 0])) as Record<TechId, number>;
 
-/** Inicio idéntico para todos (como en OGame): minas básicas, central térmica, 500/500 y 1.000 créditos. */
+/** Inicio idéntico para todos: un sector natal propio (ver pickNatalSlot), minas básicas, central térmica, 500/500 y 1.000 créditos. */
 export function createGame(opts: NewGameOptions): GameState {
-  const rng = createRng(opts.seed);
+  const slot = pickNatalSlot(opts.seed, opts.taken ?? [], createRng(opts.seed ^ 0x5ec7).next());
+  if (!slot) throw new Error("El universo está lleno: no quedan sectores natales libres");
   const buildings = emptyBuildings();
   buildings.mina_ferrita = 1;
   buildings.mina_silicio = 1;
@@ -907,7 +910,7 @@ export function createGame(opts: NewGameOptions): GameState {
     id: "p1",
     owner: PLAYER_ID,
     name: opts.planetName ?? "Planeta natal",
-    coords: { galaxy: 1 + rng.int(9), system: 1 + rng.int(499), position: 4 + rng.int(9) },
+    coords: { galaxy: slot.galaxy, system: slot.system, position: slot.position },
     fields: HOME_FIELDS,
     traits: ["atmosfera", "agua"],
     buildings,
@@ -1076,19 +1079,21 @@ export function createNests(seed: number, home: Coords, nowMs: number, speed: Ga
     return makeNest(`n${i + 1}`, t.tier, "saqueadores", boss, { galaxy: home.galaxy, system, position }, place.terrainId, nowMs, raidsFrom, rng.next(), speed);
   });
   for (let i = 0; i < PIRATES.extraNests; i++) {
-    const n = spreadNest(rng, `n${i + 4}`, home, pick(), nowMs, speed);
+    const n = spreadNest(seed, rng, `n${i + 4}`, home, pick(), nowMs, speed);
     nests.push(n);
   }
   return nests;
 }
 
 /** Un nido en un sistema al azar de la galaxia, a 6–60 sistemas: más lejos, más nivel. */
-export function spreadNest(rng: { next(): number; int(n: number): number }, id: string, home: Coords, boss: string, nowMs: number, speed: GameSpeed, minTier = 1): PirateNest {
+export function spreadNest(seed: number, rng: { next(): number; int(n: number): number }, id: string, home: Coords, boss: string, nowMs: number, speed: GameSpeed, minTier = 1): PirateNest {
   const d = PIRATES.spreadMin + rng.int(PIRATES.spreadMax - PIRATES.spreadMin + 1);
   const sign = rng.next() < 0.5 ? -1 : 1;
   let system = home.system + sign * d;
   if (system < 1 || system > 499) system = home.system - sign * d;
   system = Math.max(1, Math.min(499, system));
+  // Nunca encima del planeta natal de otro jugador.
+  if (system !== home.system && natalSlotAt(seed, { galaxy: home.galaxy, system })) system += 1;
   const tier = Math.max(minTier, Math.min(PIRATE_TIERS.length, 1 + Math.floor((d / PIRATES.spreadMax) * (PIRATE_TIERS.length - 1) + rng.next() * 0.99)));
   const type = NEST_TYPE_IDS[rng.int(NEST_TYPE_IDS.length)]!;
   const t = PIRATE_TIERS[tier - 1]!;

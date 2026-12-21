@@ -3237,7 +3237,7 @@ function spawnReplacement(state: GameState, old: PirateNest) {
   const used = new Set(state.nests.filter((n) => !n.gone).map((n) => n.boss));
   const free = PIRATE_NAMES.filter((x) => !used.has(x));
   const boss = free.length > 0 ? free[rng.int(free.length)]! : `${PIRATE_NAMES[rng.int(PIRATE_NAMES.length)]} ${state.nextId}`;
-  const n = spreadNest(rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1));
+  const n = spreadNest(state.seed, rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1));
   n.nextRaidAt = Math.max(n.nextRaidAt, at + (PIRATES.raidEveryH * HOUR) / state.speed);
   state.nests.push(n);
   // El nido destruido deja de listarse (los contratos ya se cobraron al destruirlo).

@@ -164,6 +164,15 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `GameState.player.id` (`PLAYER_ID`, "j1") y un dueño (`owner`) en cada `Planet`, `Mission` y `Route`. Hoy solo hay un jugador; el campo prepara el multijugador: lo que es de un imperio guarda su dueño y el universo (sistemas, nidos, mercados, sucesos) es compartido.
 - Prueba de reloj: avanzar de golpe y a pasos debe dar el mismo estado (`test/save.test.ts`). Cualquier sistema nuevo que produzca o consuma tiene que respetarla.
 
+## Reparto del universo entre jugadores (sin cambio de guardado)
+
+- **Sectores** (`data/universe.ts`): las regiones 1, 3 y 5 de cada galaxia son natales (seguridad alta) y se parten en 5 sectores de 20 sistemas, uno por jugador; las regiones 2 y 4 son frontera (baja o sin ley) y la galaxia 5 no tiene natales. Salen 120 sectores, con los natales vecinos a 11 sistemas o más.
+- `natalSlots(semilla, galaxia)` da los planetas natales previstos. Solo depende de la semilla, así que todos los jugadores ven el mismo universo. `generateSystem` les garantiza a todos lo mismo: planeta de 163 casillas con una luna, otro planeta habitable de 120 o más y un cinturón.
+- `pickNatalSlot(semilla, ocupados, tirada)` elige el sitio de un jugador nuevo y abre las regiones de una en una, para que los que llegan a la vez sean vecinos. Con el universo lleno devuelve null. `createGame` acepta `taken` con los natales ocupados; quien los reparta de verdad será el servidor (pista M).
+- Un natal libre no se coloniza ni admite puestos (`natalReserved`), y ni los mundos NPC ni los nidos nuevos caen en su sistema.
+- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado: conservan su sistema natal, la mena de sus cúmulos (`oldSecurity`) y su sector cuenta como suyo.
+- `web/src/galaxy/universe-map.tsx`: el Mapa del universo, desde el botón «Universo» de la Galaxia.
+
 ## Galaxia 3D táctica (U2, sin cambio de guardado)
 
 - `packages/web/src/galaxy.tsx`: la pestaña. Escenario a pantalla completa, barra flotante (región, buscador, casa, cámara 3D o cenital, calidad, filtros) y el panel de cristal del sistema (en móvil, cajón que sube desde abajo).
