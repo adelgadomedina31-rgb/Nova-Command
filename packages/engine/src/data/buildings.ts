@@ -195,7 +195,7 @@ export const BUILDINGS = {
     id: "hangar", name: "Hangar de cazas", kind: "industria",
     baseCost: { ferrita: 400, silicio: 200, helio3: 100 }, costGrowth: 2, energyUse: 10,
     requiresTech: { ingenieria_estructural: 1 },
-    description: "Construye cazas. Cada nivel acelera su producción y agranda los escuadrones.",
+    description: "Construye cazas. Cada nivel acelera su producción.",
   }),
   astillero_pequeno: def({
     id: "astillero_pequeno", name: "Astillero pequeño", kind: "industria",

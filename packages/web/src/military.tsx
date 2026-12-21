@@ -9,7 +9,7 @@ import {
   GOODS, ITEMS, ITEM_NAMES, stockOf, FAMILIES, ammoFamilies, usesAmmoType, type WeaponFamily, type GoodId, type Goods, type ItemId,
   SUPPLY, SUPPLY_IDS, DRIFT_SLOWDOWN, aboardFill, dockedSupplyCapacity, rearmFleet, unloadFleet, reloadSpecial, unloadSpecial, setSpecialToMagazine, type Supplies,
   NEST_TYPES, OBJECTIVES, BUILDINGS, DOCKED_ORDER_TEXT, scanAdvice, type AttackObjective,
-  eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendTaskForce, reinforceAttack, slotRole, flagshipBonus, SLOT_ROLE_NAMES, type FleetGroup,
+  eventById, fleetGroupsOf, groupMission, groupReady, saveFleetGroup, sendTaskForce, reinforceAttack, slotRole, fleetCap, combatFleetsOut, type FleetGroup,
   TASK_FORCE, TASK_FORCE_MODES, missionFleetName, type TaskForceLaunch, type TaskForceMode,
   HOLD_IDS, HOLD_NAMES, ITEM_VOLUME, holdOf, holdsOf, loadVolumes, hullClassOf, fuelStock, type HoldId, type Holds,
   operationBalance, RAID_SIZE_NAMES, raidIntel, raidTitle, raidWho, visibleRaids,
@@ -69,7 +69,7 @@ export type Plan = { kind: MissionKind; target: MissionTarget; reinforce?: numbe
 export function FleetView({ game, planet, act, onPirates }: { game: GameState; planet: Planet; act: Act; onPirates?: () => void }) {
   const [plan, setPlan] = useState<Plan | null>(null);
   const [moveTo, setMoveTo] = useState("");
-  const lim = fleetLimits(planet, game.research);
+  const cap = fleetCap(game);
   const officers = game.officers.filter((o) => o.planetId === planet.id);
   const damagedBy: Record<string, number> = {};
   for (const d of planet.damaged) damagedBy[d.id] = (damagedBy[d.id] ?? 0) + 1;
@@ -117,8 +117,8 @@ export function FleetView({ game, planet, act, onPirates }: { game: GameState; p
           Defensas: {num(Object.values(planet.defenses).reduce((a, n) => a + n, 0))} (en Centro de defensa; disparan la munición del depósito).
         </div>
         <div className="small muted">
-          Cada flota tiene puestos militares, logísticos, de transporte y mineros por separado (un escuadrón de {lim.squadron} cazas ocupa un puesto militar; las sondas no
-          ocupan) · {lim.attackMissions} {lim.attackMissions === 1 ? "flota de combate" : "flotas de combate"} fuera a la vez.
+          Las flotas llevan las naves que quieras, sin puestos · tu imperio puede tener {cap} {cap === 1 ? "flota de combate" : "flotas de combate"} fuera a la vez
+          ({combatFleetsOut(game)} fuera ahora; Estado mayor sube el límite, hasta el nivel de tu Alto Mando).
         </div>
       </section>
 
@@ -409,7 +409,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
   const newDraft = (i: number, from?: Record<string, number>): Draft => {
     const lim = fleetLimits(planet);
     const sel: Record<string, string> = {};
-    for (const id of ids) sel[id] = String(from ? Math.min(from[id] ?? 0, available[id]!) : initialPick(plan.kind, id, available[id]!, lim.squadron * lim.military, plan.target.type === "cumulo"));
+    for (const id of ids) sel[id] = String(from ? Math.min(from[id] ?? 0, available[id]!) : initialPick(plan.kind, id, available[id]!, lim.squadron * 2, plan.target.type === "cumulo"));
     return {
       key: i, name: multi ? `${i + 1}ª Flota` : "", flagship: "", sel,
       officerId: fights && i === 0 ? freeOfficers[0]?.id ?? null : null,
@@ -505,9 +505,9 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
     return { r, g, ships, orders, check: planMission(game, g.planetId, plan.kind, plan.target, ships, orders) };
   }).filter((x): x is NonNullable<typeof x> => x !== null);
   const fleetCount = (remoteAll.length > 0 ? drafts.filter((x) => Object.values(x.sel).some((n) => Number(n) > 0)).length : drafts.length) + remoteAll.length;
-  const lim = fleetLimits(planet, game.research);
-  const outNow = game.missions.filter((m) => (m.kind === "ataque" || m.kind === "escolta") && m.planetId === planet.id).length;
-  const tooManyFleets = fights && outNow + drafts.length > lim.attackMissions;
+  const cap = fleetCap(game);
+  const outNow = combatFleetsOut(game);
+  const tooManyFleets = fights && outNow + drafts.length > cap;
   // Con flotas de otros planetas, una flota local vacía no cuenta (puedes mandar solo las de fuera).
   const live = remoteAll.length > 0 ? all.filter((r) => Object.values(r.ships).some((n) => n > 0)) : all;
   const allOk = live.every((r) => r.check.ok) && remoteAll.every((r) => r.check.ok) && !tooManyFleets && live.length + remoteAll.length > 0;
@@ -639,7 +639,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 </button>
               );
             })}
-            <button className="cmp-tab add" onClick={() => addDraft()} disabled={fights && outNow + drafts.length >= lim.attackMissions} title={fights ? `Flotas de combate a la vez: ${lim.attackMissions} (Estado mayor sube el límite)` : undefined}>+ Otra flota</button>
+            <button className="cmp-tab add" onClick={() => addDraft()} disabled={fights && outNow + drafts.length >= cap} title={fights ? `Flotas de combate a la vez en el imperio: ${cap} (Estado mayor sube el límite)` : undefined}>+ Otra flota</button>
             {groups.length > 0 && (
               <select className="sel cmp-load" value="" onChange={(e) => {
                 const g = groups.find((x) => String(x.id) === e.target.value);
@@ -709,7 +709,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               </span>
             </div>
           )}
-          {tooManyFleets && <div className="danger-note small">Solo puedes tener {lim.attackMissions} {lim.attackMissions === 1 ? "flota" : "flotas"} de combate fuera a la vez ({outNow} ya fuera). Investiga Estado mayor para más.</div>}
+          {tooManyFleets && <div className="danger-note small">Tu imperio solo puede tener {cap} {cap === 1 ? "flota" : "flotas"} de combate fuera a la vez ({outNow} ya fuera). Investiga Estado mayor para más (no pasa del nivel de tu Alto Mando).</div>}
         </div>
       )}
 
@@ -728,10 +728,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
                 <span>Nave insignia</span>
                 <select className="sel" value={flagOptions.includes(d.flagship) ? d.flagship : ""} onChange={(e) => setD({ flagship: e.target.value })}>
                   <option value="">Sin insignia</option>
-                  {flagOptions.map((id) => {
-                    const fb = flagshipBonus(id);
-                    return <option key={id} value={id}>{shipName(id)}{fb ? ` · +${fb.n} ${SLOT_ROLE_NAMES[fb.role].one}` : ""}</option>;
-                  })}
+                  {flagOptions.map((id) => <option key={id} value={id}>{shipName(id)}</option>)}
                 </select>
               </label>
             </div>
@@ -749,7 +746,7 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
           {multi && (
             <div className="cmp-sec">
               <div className="am-head">
-                <div className="lbl">Puestos de la flota</div>
+                <div className="lbl">Naves de la flota</div>
                 {!d.groupId && Object.values(ships).some((n) => n > 0) && (
                   <button className="btn ghost small" onClick={() => {
                     let msg = "";

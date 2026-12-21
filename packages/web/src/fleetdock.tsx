@@ -5,7 +5,7 @@
  * tarjeta con su arte, su tripulación y lo que aporta.
  */
 import { Fold } from "./common";
-import { SHIP_CLASSES, fleetLimits, fleetPositions, holdsOf, hullClassOf, unitProfile, ITEM_VOLUME, type GameState, type HullClass, type Planet } from "@nova/engine";
+import { SHIP_CLASSES, combatFleetsOut, fleetCap, fleetLimits, fleetPositions, holdsOf, hullClassOf, unitProfile, ITEM_VOLUME, type GameState, type HullClass, type Planet } from "@nova/engine";
 import { CrewBadge } from "./army";
 import { InfoTitle } from "./info";
 import { num, compact } from "./format";
@@ -51,7 +51,7 @@ export function DockedFleet({ game, planet, damagedBy }: { game: GameState; plan
   }
   const all: Record<string, number> = Object.fromEntries(ships);
   for (const [id, n] of Object.entries(damagedBy)) all[id] = (all[id] ?? 0) + n;
-  const lim = fleetLimits(planet, game.research);
+  const lim = fleetLimits(planet);
   const pos = fleetPositions(planet, all);
   let fire = 0;
   let hull = 0;
@@ -79,8 +79,7 @@ export function DockedFleet({ game, planet, damagedBy }: { game: GameState; plan
     <div className="dock">
       <div className="dk-tiles">
         <Tile k="Naves" v={num(total)} sub={`${byCat.length} ${byCat.length === 1 ? "tipo" : "tipos"}`} />
-        <Tile k="Puestos militares por flota" v={num(lim.military)} sub={`las atracadas ocupan ${num(pos.roles.militar)} · escuadrones de ${lim.squadron} cazas`} />
-        <Tile k="Puestos de apoyo por flota" v={`${num(lim.logistics)} · ${num(lim.transport)}`} sub={`logísticos y de transporte en flotas de combate (atracadas: ${num(pos.roles.logistico)} · ${num(pos.roles.transporte)})`} />
+        <Tile k="Flotas de combate" v={`${num(combatFleetsOut(game))} / ${num(fleetCap(game))}`} sub={`fuera a la vez en el imperio · sin tope de naves por flota (cazas: ${num(pos.roles.militar)} grupos de ${lim.squadron})`} />
         <Tile k="Potencia de fuego" v={compact(fire)} sub="daño por ronda" />
         <Tile k="Casco total" v={compact(hull)} />
         {holds.general + holds.combustible + holds.municion > 0 && (
