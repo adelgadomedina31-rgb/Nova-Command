@@ -586,7 +586,7 @@ function foundRefuge(state: GameState, from: NpcWorld, fled: Record<string, numb
     const dir = tries < 8 ? away : -away;
     const system = Math.max(1, Math.min(499, from.coords.system + dir * d));
     if (taken.has(system)) continue;
-    const body = npcBody(state.seed, from.coords.galaxy, system, rng.next());
+    const body = npcBody(state.seed, homePlanet(state).coords, from.coords.galaxy, system, rng.next());
     if (!body) continue;
     const nw = makeNpcWorld(freshWorldId(state), body.name, from.group, from.kind, { galaxy: from.coords.galaxy, system, position: body.position }, 1, t, state.speed);
     for (const [id, n] of Object.entries(fled)) if (n > 0) nw.ships[id] = (nw.ships[id] ?? 0) + n;
@@ -681,7 +681,7 @@ function expand(state: GameState, c: Civ, at: number, rng: ReturnType<typeof cre
     const toward = c.temper === "expansionista" && rng.chance(0.7) ? Math.sign(home.system - src.coords.system) || 1 : rng.next() < 0.5 ? -1 : 1;
     const system = Math.max(1, Math.min(499, src.coords.system + toward * d));
     if (taken.has(system)) continue;
-    const body = npcBody(state.seed, src.coords.galaxy, system, rng.next());
+    const body = npcBody(state.seed, homePlanet(state).coords, src.coords.galaxy, system, rng.next());
     if (!body) continue;
     const nw = makeNpcWorld(freshWorldId(state), body.name, c.name, KINDS[rng.int(KINDS.length)]!, { galaxy: src.coords.galaxy, system, position: body.position }, 1, at, state.speed, src.id);
     w.worlds.push(nw);
@@ -968,7 +968,7 @@ function spawnArrival(state: GameState, at: number, rng: ReturnType<typeof creat
   for (let i = 0; i < 10; i++) {
     const s = Math.max(1, Math.min(499, home.system + (rng.next() < 0.5 ? -1 : 1) * (8 + rng.int(30))));
     if (taken.has(s)) continue;
-    const b = npcBody(state.seed, home.galaxy, s, rng.next());
+    const b = npcBody(state.seed, homePlanet(state).coords, home.galaxy, s, rng.next());
     if (!b) continue;
     const to: WCoords = { galaxy: home.galaxy, system: s, position: b.position };
     const edge = s > 250 ? Math.min(499, s + 60 + rng.int(40)) : Math.max(1, s - 60 - rng.int(40));

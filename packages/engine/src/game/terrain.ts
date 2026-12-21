@@ -10,7 +10,7 @@
  * atacante sea otro jugador (multijugador).
  */
 import { createRng } from "../rng";
-import { findBody, moonSize, region, regionOf, type Security } from "../data/universe";
+import { findBody, moonSize, systemSecurity, type Security } from "../data/universe";
 import { POSTURES, interceptTerrain, type OrbitalPosture } from "../data/terrain";
 import { garrisonOfficer } from "./army";
 import { systemAt } from "./colonies";
@@ -28,7 +28,7 @@ const mix = (...xs: number[]) => {
 
 /** Seguridad de la región de unas coordenadas. */
 export function regionSecurityAt(state: GameState, c: { galaxy: number; system: number }): Security {
-  return region(state.seed, c.galaxy, regionOf(c.system), homePlanet(state).coords).security;
+  return systemSecurity(state.seed, c, homePlanet(state).coords);
 }
 
 /** ¿Hay un cinturón con asteroides grandes en el sistema? */

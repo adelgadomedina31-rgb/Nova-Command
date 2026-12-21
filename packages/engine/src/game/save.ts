@@ -265,7 +265,7 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
       const free = PIRATE_NAMES.filter((x) => !used.has(x));
       const boss = free.length > 0 ? free[rng.int(free.length)]! : `Pirata ${nextId}`;
       used.add(boss);
-      nests.push(spreadNest(rng, `n${nextId++}`, home, boss, now, raw.speed as GameSpeed));
+      nests.push(spreadNest(raw.seed as number, rng, `n${nextId++}`, home, boss, now, raw.speed as GameSpeed));
     }
     return { ...raw, schemaVersion: 12, planets, nests, nextId };
   },

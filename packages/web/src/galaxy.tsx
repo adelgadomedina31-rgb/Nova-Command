@@ -8,7 +8,7 @@
  */
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Minus, Plus, Search, X,
+  Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Orbit, Minus, Plus, Search, X,
 } from "lucide-react";
 import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, constellationName, BIOMES, COMMAND, commandCapacity, commandUsed,
@@ -16,7 +16,7 @@ import {
   type Body, type GameState, type MissionKind, type MoonType, type Planet, type PlanetType, type Security, type StarSystem,
   NPC_WORLD_KINDS, WORLD_EVENTS, eventRoles, eventTarget, nestSignal, nestVisible, PIRATE_TIERS,
   DIPLO_STATUS, diploStatus,
-  homePlanet,
+  homePlanet, natalReserved, natalSlotAt,
 } from "@nova/engine";
 import { eventReachable, eventShipsKnown, seenFleet, seenNest, seenWorld } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
@@ -32,6 +32,7 @@ import { SystemOverview } from "./galaxy/overview-ui";
 import { overviewRows, readListOpen, saveListOpen } from "./galaxy/overview";
 import { layoutRegion } from "./galaxy/layout";
 import { regionObjects, refKey, type MapRef } from "./galaxy/objects";
+import { UniverseMap } from "./galaxy/universe-map";
 import { MapCard } from "./galaxy/mapcard";
 import { FleetModal, type FleetRef } from "./fleetmodal";
 import { FILTERS, hasWebGL, regionFlights, readQuality, saveQuality, searchSystems, type CameraMode, type FilterId, type Quality, type SearchHit } from "./galaxy/model";
@@ -70,6 +71,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
   const [pick, setPick] = useState<MapRef | null>(null);
   const [detail, setDetail] = useState<FleetRef | null>(null);
   const [zoom, setZoom] = useState<{ dir: 1 | -1; n: number } | null>(null);
+  const [atlas, setAtlas] = useState(false);
   const [webgl] = useState(hasWebGL);
   const [failed3d, setFailed3d] = useState(false);
   const info = region(game.seed, gal, reg, home);
@@ -214,7 +216,6 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
                 <option key={i} value={i + 1}>Galaxia {i + 1}</option>
               ))}
             </select>
-
           </div>
           <div className="g3-bar glass g3-tools">
             <SystemSearch game={game} galaxy={gal} onPick={(h) => jumpTo(h.galaxy, h.system)} />
@@ -224,6 +225,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
                 <option key={c.id} value={c.id}>Cúmulo {c.name}</option>
               ))}
             </select>
+            <button className="btn small ghost" onClick={() => setAtlas(true)} title="Mapa del universo: sistemas de jugadores, libres, de NPC y de frontera" aria-label="Mapa del universo"><Orbit size={15} className="ico-l" /><span className="hide-sm"> Universo</span></button>
             <button className="btn small ghost" onClick={goHome} title="Centrar en tu planeta natal"><House size={15} className="ico-l" /><span className="hide-sm"> Casa</span></button>
             {use3d && (
               <button className={`btn small ghost ${mode === "cenital" ? "on" : ""}`} onClick={() => setMode(mode === "libre" ? "cenital" : "libre")} title="Cámara 3D libre o táctica cenital">
@@ -307,6 +309,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
         )}
       </section>
 
+      {atlas && <UniverseMap game={game} galaxy={gal} regionId={reg} onClose={() => setAtlas(false)} onGo={(g, s) => { setAtlas(false); jumpTo(g, s); }} />}
       {detail && <FleetModal game={game} planet={planet} act={act} at={detail} onClose={() => setDetail(null)} />}
       {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
     </>
@@ -404,6 +407,8 @@ function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game
   const dist = distance(planet.coords, c);
   const probing = game.missions.some((m) => m.kind === "exploracion" && m.target.type === "sistema" && m.target.coords.galaxy === sys.galaxy && m.target.coords.system === sys.system);
   const planets = sys.bodies.filter((b) => b.kind !== "luna").sort((a, b) => a.position - b.position);
+  const slot = natalSlotAt(game.seed, sys);
+  const reserved = !!slot && natalReserved(game, sys, slot.position);
   return (
     <section className={flat ? "g3-sys" : "panel"}>
       <div className="card-head">
@@ -420,6 +425,7 @@ function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game
         </div>
       </div>
       <div className="small muted">Distancia desde {planet.name}: {num(dist)}</div>
+      {reserved && <div className="small natal-note">Sistema natal reservado: aquí empezará otro jugador. Su planeta natal no se puede colonizar; el resto del sistema, sí.</div>}
       <SystemLife game={game} sys={sys} onPlan={onPlan} />
       <ClusterList game={game} sys={sys} explored={explored} onPlan={onPlan} />
       {!explored ? (
