@@ -3,12 +3,13 @@
  * barra flotante (región, buscador, centrar en casa, cámara 3D o cenital,
  * filtros y calidad) y un panel de cristal con el sistema elegido (en móvil,
  * un cajón que sube desde abajo). La escena 3D se carga aparte y solo al
- * abrir esta pestaña; si el navegador no puede dibujar en 3D se usa el mapa
+ * abrir esta pestaña. Con doble clic se entra en un sistema (galaxy/system-view.ts)
+ * y se ve cada planeta, luna, puesto y flota en su sitio; si el navegador no puede dibujar en 3D se usa el mapa
  * 2D de siempre (galaxy/map2d.tsx). Todo lo que se ve sale del motor.
  */
 import { Component, Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Orbit, Minus, Plus, Search, X,
+  ArrowLeft, Box, ChevronLeft, ChevronRight, Crosshair, Gauge, House, Orbit, Minus, Plus, Search, X, ZoomIn,
 } from "lucide-react";
 import {
   GALAXIES, MOON_TYPES, PLANET_TYPES, SETTLEMENT_NAMES, SYSTEMS_PER_GALAXY, colonyCheck, colonyCount, constellationName, BIOMES, COMMAND, commandCapacity, commandUsed,
@@ -31,9 +32,12 @@ import { StarMap2D } from "./galaxy/map2d";
 import { SystemOverview } from "./galaxy/overview-ui";
 import { overviewRows, readListOpen, saveListOpen } from "./galaxy/overview";
 import { layoutRegion } from "./galaxy/layout";
-import { regionObjects, refKey, type MapRef } from "./galaxy/objects";
+import { ownShips, regionIcons, regionObjects, refKey, type MapRef } from "./galaxy/objects";
+import { FleetGlyph, SystemLabels } from "./galaxy/system-ui";
+import { systemView } from "./galaxy/system-view";
 import { UniverseMap } from "./galaxy/universe-map";
 import { MapCard } from "./galaxy/mapcard";
+import { bodyOptions, bodyTypeName, bonusParts } from "./galaxy/bodies";
 import { FleetModal, type FleetRef } from "./fleetmodal";
 import { FILTERS, hasWebGL, regionFlights, readQuality, saveQuality, searchSystems, type CameraMode, type FilterId, type Quality, type SearchHit } from "./galaxy/model";
 
@@ -41,21 +45,6 @@ const GalaxyScene = lazy(() => import("./galaxy/scene"));
 
 const REGIONS_PER_GALAXY = regionOf(SYSTEMS_PER_GALAXY);
 export const SECURITY_TEXT: Record<Security, string> = { alta: "seguridad alta", baja: "seguridad baja", sin_ley: "sin ley" };
-const RES_SHORT = { ferrita: "Fe", silicio: "Si", helio3: "He3" } as const;
-
-export function bodyTypeName(type: string): string {
-  if (type === "asteroide") return "Asteroide grande";
-  if (type in PLANET_TYPES) return PLANET_TYPES[type as PlanetType].name;
-  if (type in MOON_TYPES) return MOON_TYPES[type as MoonType].name;
-  return type;
-}
-
-export function bonusParts(bonus: Partial<Record<keyof typeof RES_SHORT, number>>): [keyof typeof RES_SHORT, number][] {
-  return (Object.keys(RES_SHORT) as (keyof typeof RES_SHORT)[])
-    .filter((r) => (bonus[r] ?? 0) > 0)
-    .map((r) => [r, Math.round((bonus[r] ?? 0) * 100)]);
-}
-
 export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameState; planet: Planet; act: Act; focus?: { galaxy: number; system: number } | null; onOpen: (planetId: string, tab: Tab) => void }) {
   const home = homePlanet(game).coords;
   const start = focus ?? planet.coords;
@@ -79,12 +68,22 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
   const layout = useMemo(() => layoutRegion(game.seed, systems), [game.seed, systems]);
   const shown = useMemo(() => (cluster === null ? systems : systems.filter((s) => s.constellation === cluster)), [systems, cluster]);
   const objects = regionObjects(game, shown);
+  const fleetsAt = ownShips(objects);
   const flights = regionFlights(game, shown);
   const tick = Math.floor(game.now / 10_000);
   const rows = useMemo(() => overviewRows(game, shown, planet.coords), [game, shown, planet.coords.galaxy, planet.coords.system, tick, game.explored.length, game.missions.length, game.planets.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const selected = systems.find((s) => s.system === sel) ?? null;
   const stage = useStageHeight();
   const labelLayer = useRef<HTMLDivElement>(null);
+  const sysLabels = useRef<HTMLDivElement>(null);
+  // Sistema abierto por dentro, y el velo que tapa el cambio de escena.
+  const [inside, setInside] = useState<number | null>(null);
+  const [veil, setVeil] = useState(false);
+  const [hoverNode, setHoverNode] = useState<string | null>(null);
+  const travel = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(travel.current), []);
+  const insideSys = inside === null ? null : systems.find((s) => s.system === inside) ?? null;
+  const view = insideSys && systemView(game, insideSys);
   const [hover, setHover] = useState(-1);
   const [listOpen, setListOpen] = useState(readListOpen);
   const hud = useRef<HTMLDivElement>(null);
@@ -105,10 +104,44 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
   const busy = new Set<number>([...objects.filter((o) => o.kind === "atracada" || o.kind === "mineria" || o.kind === "orbita").map((o) => o.system), ...flights.flatMap((f) => [f.from, f.to])]);
   const always = (s: number) => s === sel || s === hover || ownedHere.has(s) || busy.has(s);
 
+  const use3d = webgl && !failed3d;
   const flyTo = (system: number) => setFly((f) => ({ system, n: (f?.n ?? 0) + 1 }));
+  const enter = (system: number) => {
+    if (!use3d) return;
+    setPlan(null);
+    setPick(null);
+    flyTo(system);
+    setVeil(true);
+    clearTimeout(travel.current);
+    travel.current = setTimeout(() => {
+      setInside(system);
+      setHoverNode(null);
+      // En el móvil el panel taparía medio sistema: se abre tocando la estrella.
+      setSel(window.innerWidth <= 860 ? -1 : system);
+      setVeil(false);
+    }, 480);
+  };
+  const leave = () => {
+    if (inside === null) return;
+    const system = inside;
+    setPick(null);
+    setVeil(true);
+    clearTimeout(travel.current);
+    travel.current = setTimeout(() => {
+      setInside(null);
+      setSel(system);
+      flyTo(system);
+      setVeil(false);
+    }, 260);
+  };
   const setQuality = (q: Quality) => {
     setQualityState(q);
     saveQuality(q);
+  };
+  const closeInside = () => {
+    clearTimeout(travel.current);
+    setInside(null);
+    setVeil(false);
   };
   const go = (g: number, r: number) => {
     setGal(g);
@@ -117,6 +150,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
     setPlan(null);
     setPick(null);
     setCluster(null);
+    closeInside();
   };
   const focusCluster = (c: number | null) => {
     setCluster(c);
@@ -135,7 +169,9 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
     const r = regionOf(system);
     if (g !== gal || r !== reg) go(g, r);
     else if (cluster !== null && layout.clusterOf.get(system) !== cluster) setCluster(null);
+    closeInside();
     setSel(system);
+    setPick(null);
     setPlan(null);
     // Tras cambiar de región la cámara vuelve a la vista general; el vuelo va después.
     setTimeout(() => flyTo(system), g !== gal || r !== reg ? 450 : 0);
@@ -148,11 +184,21 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
     return next;
   });
 
-  const use3d = webgl && !failed3d;
+  // Escape: primero cierra la ficha y después sale del sistema.
+  useEffect(() => {
+    if (inside === null || plan || detail || atlas) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (pick) setPick(null);
+      else leave();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
 
   return (
     <>
-      <section className={`galaxy-stage ${use3d ? "is-3d" : "is-2d"} ${listOpen ? "ov-open" : "ov-closed"}`} ref={stage.ref} style={{ height: stage.height, ["--hud-h" as string]: `${hudH}px` }}>
+      <section className={`galaxy-stage ${view ? "is-inside" : ""} ${use3d ? "is-3d" : "is-2d"} ${listOpen ? "ov-open" : "ov-closed"}`} ref={stage.ref} style={{ height: stage.height, ["--hud-h" as string]: `${hudH}px` }}>
         {use3d ? (
           <SceneBoundary onError={() => setFailed3d(true)}>
             <Suspense fallback={<div className="g3-loading">Cargando la galaxia…</div>}>
@@ -161,13 +207,18 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
                 systems={shown}
                 layout={layout}
                 cluster={cluster}
-                objects={objects}
+                objects={regionIcons(objects)}
                 picked={pick ? refKey(pick) : null}
                 flights={flights}
                 onPick={(ref, s) => { setPick(ref); setSel(s); setPlan(null); }}
                 selected={sel}
-                onSelect={(s) => { setSel(s); setPick(null); setPlan(null); }}
-                onFly={(s) => { setSel(s); setPick(null); setPlan(null); flyTo(s); }}
+                onSelect={(s) => { if (s === sel && !pick) enter(s); else { setSel(s); setPick(null); setPlan(null); } }}
+                onFly={enter}
+                inside={insideSys && view ? { sys: insideSys, view } : null}
+                sysLabels={sysLabels}
+                onHoverNode={setHoverNode}
+                onPickNode={(ref) => { setPick(ref); setPlan(null); }}
+                onStar={() => { setPick(null); setSel(inside ?? -1); }}
                 filters={filters}
                 mode={mode}
                 quality={quality}
@@ -182,7 +233,9 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             </Suspense>
           </SceneBoundary>
         ) : null}
-        {use3d && (
+        {use3d && <div className={`g3-veil ${veil ? "on" : ""}`} aria-hidden />}
+        {view && <SystemLabels game={game} view={view} layer={sysLabels} picked={pick ? refKey(pick) : null} hover={hoverNode} onPick={(r) => { setPick(r); setPlan(null); }} />}
+        {use3d && !view && (
           <div className="g3-labels" ref={labelLayer} aria-hidden>
             {cluster === null && layout.clusters.map((c) => (
               <button key={`c${c.id}`} data-cl={c.id} className="g3-cl" onClick={() => focusCluster(c.id)} title="Ver solo este cúmulo">
@@ -192,6 +245,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
             {rows.map((r) => (
               <div key={r.system} data-sys={r.system} data-always={always(r.system) ? "1" : "0"} className={`g3-label ${r.system === sel ? "sel" : ""} ${r.system === home.system && gal === home.galaxy ? "home" : ownedHere.has(r.system) ? "own" : ""} ${r.state !== "explorado" ? "unx" : ""}`}>
                 <span className="g3-name">{r.name} <span className="mono">{r.system}</span></span>
+                {(fleetsAt.get(r.system) ?? 0) > 0 && <span className="g3-fl"><FleetGlyph className="own" /> {num(fleetsAt.get(r.system)!)}</span>}
                 {r.planets !== null && (
                   <span className="g3-sub">{r.planets}p · {r.moons}l{r.clusters > 0 ? " · ☄" : ""}{r.bestHab !== null ? ` · h${r.bestHab}` : ""}</span>
                 )}
@@ -204,45 +258,61 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
         )}
 
         <div className="g3-hud" ref={hud}>
-          <div className="g3-bar glass">
-            <button className="icon-btn" onClick={() => step(-1)} aria-label="Región anterior"><ChevronLeft size={18} /></button>
-            <div className="g3-region">
-              <div className="lbl">Galaxia {gal} · región {reg}/{REGIONS_PER_GALAXY} · sistemas {info.firstSystem}–{info.lastSystem}</div>
-              <div className="g3-region-name">{info.name} <span className={`chip sec-${info.security}`}>{SECURITY_TEXT[info.security]}</span></div>
+          {insideSys ? (
+            <div className="g3-bar glass">
+              <button className="btn small" onClick={leave}><ArrowLeft size={15} className="ico-l" /> Volver<span className="hide-sm"> a la región</span></button>
+              <div className="g3-region">
+                <div className="lbl">Dentro del sistema [{gal}:{insideSys.system}] · {insideSys.star.name.toLowerCase()}</div>
+                <div className="g3-region-name">
+                  <span className="star-dot" style={{ background: insideSys.star.color, boxShadow: `0 0 10px ${insideSys.star.color}` }} /> {insideSys.name}
+                  {view && !view.explored && <span className="chip">Sin explorar</span>}
+                </div>
+              </div>
+              {sel !== inside && <button className="btn small ghost" onClick={() => { setPick(null); setSel(insideSys.system); }}>Lista<span className="hide-sm"> del sistema</span></button>}
             </div>
-            <button className="icon-btn" onClick={() => step(1)} aria-label="Región siguiente"><ChevronRight size={18} /></button>
-            <select className="sel" value={gal} onChange={(e) => go(Number(e.target.value), 1)} aria-label="Galaxia">
-              {Array.from({ length: GALAXIES }, (_, i) => (
-                <option key={i} value={i + 1}>Galaxia {i + 1}</option>
-              ))}
-            </select>
-          </div>
-          <div className="g3-bar glass g3-tools">
-            <SystemSearch game={game} galaxy={gal} onPick={(h) => jumpTo(h.galaxy, h.system)} />
-            <select className="sel g3-cl-sel" value={cluster ?? ""} onChange={(e) => focusCluster(e.target.value === "" ? null : Number(e.target.value))} aria-label="Cúmulo estelar">
-              <option value="">Todos los cúmulos</option>
-              {layout.clusters.map((c) => (
-                <option key={c.id} value={c.id}>Cúmulo {c.name}</option>
-              ))}
-            </select>
-            <button className="btn small ghost" onClick={() => setAtlas(true)} title="Mapa del universo: sistemas de jugadores, libres, de NPC y de frontera" aria-label="Mapa del universo"><Orbit size={15} className="ico-l" /><span className="hide-sm"> Universo</span></button>
-            <button className="btn small ghost" onClick={goHome} title="Centrar en tu planeta natal"><House size={15} className="ico-l" /><span className="hide-sm"> Casa</span></button>
-            {use3d && (
-              <button className={`btn small ghost ${mode === "cenital" ? "on" : ""}`} onClick={() => setMode(mode === "libre" ? "cenital" : "libre")} title="Cámara 3D libre o táctica cenital">
-                {mode === "libre" ? <><Box size={15} className="ico-l" /><span className="hide-sm"> 3D libre</span></> : <><Crosshair size={15} className="ico-l" /><span className="hide-sm"> Cenital</span></>}
-              </button>
-            )}
-            {use3d && (
-              <button className="btn small ghost" onClick={() => setQuality(quality === "alta" ? "ligera" : "alta")} title="Calidad gráfica (ligera ahorra batería en móvil)">
-                <Gauge size={15} className="ico-l" /><span className="hide-sm"> {quality === "alta" ? "Alta" : "Ligera"}</span>
-              </button>
-            )}
-            <div className="g3-filters" role="group" aria-label="Filtros">
-              {FILTERS.map((f) => (
-                <button key={f.id} className={`chip-btn ${filters.has(f.id) ? "on" : ""}`} onClick={() => toggleFilter(f.id)} title={f.hint} aria-pressed={filters.has(f.id)}>{f.label}</button>
-              ))}
+          ) : (
+            <div className="g3-bar glass">
+              <button className="icon-btn" onClick={() => step(-1)} aria-label="Región anterior"><ChevronLeft size={18} /></button>
+              <div className="g3-region">
+                <div className="lbl">Galaxia {gal} · región {reg}/{REGIONS_PER_GALAXY} · sistemas {info.firstSystem}–{info.lastSystem}</div>
+                <div className="g3-region-name">{info.name} <span className={`chip sec-${info.security}`}>{SECURITY_TEXT[info.security]}</span></div>
+              </div>
+              <button className="icon-btn" onClick={() => step(1)} aria-label="Región siguiente"><ChevronRight size={18} /></button>
+              <select className="sel" value={gal} onChange={(e) => go(Number(e.target.value), 1)} aria-label="Galaxia">
+                {Array.from({ length: GALAXIES }, (_, i) => (
+                  <option key={i} value={i + 1}>Galaxia {i + 1}</option>
+                ))}
+              </select>
             </div>
-          </div>
+          )}
+          {!insideSys && (
+            <div className="g3-bar glass g3-tools">
+              <SystemSearch game={game} galaxy={gal} onPick={(h) => jumpTo(h.galaxy, h.system)} />
+              <select className="sel g3-cl-sel" value={cluster ?? ""} onChange={(e) => focusCluster(e.target.value === "" ? null : Number(e.target.value))} aria-label="Cúmulo estelar">
+                <option value="">Todos los cúmulos</option>
+                {layout.clusters.map((c) => (
+                  <option key={c.id} value={c.id}>Cúmulo {c.name}</option>
+                ))}
+              </select>
+              <button className="btn small ghost" onClick={() => setAtlas(true)} title="Mapa del universo: sistemas de jugadores, libres, de NPC y de frontera" aria-label="Mapa del universo"><Orbit size={15} className="ico-l" /><span className="hide-sm"> Universo</span></button>
+              <button className="btn small ghost" onClick={goHome} title="Centrar en tu planeta natal"><House size={15} className="ico-l" /><span className="hide-sm"> Casa</span></button>
+              {use3d && (
+                <button className={`btn small ghost ${mode === "cenital" ? "on" : ""}`} onClick={() => setMode(mode === "libre" ? "cenital" : "libre")} title="Cámara 3D libre o táctica cenital">
+                  {mode === "libre" ? <><Box size={15} className="ico-l" /><span className="hide-sm"> 3D libre</span></> : <><Crosshair size={15} className="ico-l" /><span className="hide-sm"> Cenital</span></>}
+                </button>
+              )}
+              {use3d && (
+                <button className="btn small ghost" onClick={() => setQuality(quality === "alta" ? "ligera" : "alta")} title="Calidad gráfica (ligera ahorra batería en móvil)">
+                  <Gauge size={15} className="ico-l" /><span className="hide-sm"> {quality === "alta" ? "Alta" : "Ligera"}</span>
+                </button>
+              )}
+              <div className="g3-filters" role="group" aria-label="Filtros">
+                {FILTERS.map((f) => (
+                  <button key={f.id} className={`chip-btn ${filters.has(f.id) ? "on" : ""}`} onClick={() => toggleFilter(f.id)} title={f.hint} aria-pressed={filters.has(f.id)}>{f.label}</button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {use3d && (
@@ -252,19 +322,32 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
           </div>
         )}
 
-        <div className="g3-legend glass small">
-          <span><i className="lg home" /> Natal</span>
-          <span><i className="lg own" /> Colonias</span>
-          <span><i className="lg mk nest" /> Nido</span>
-          <span><i className="lg mk signal">?</i> Señal</span>
-          <span><i className="lg mk world" /> Mundo NPC</span>
-          <span><i className="lg mk event" /> Suceso</span>
-          <span><FleetGlyph className="own" /> Flota atracada</span>
-          <span><i className="lg mk battle" /> Batalla</span>
-          <span><i className="lg mk debris" /> Escombros</span>
-          <span><FleetGlyph className="raid" /> Incursión</span>
-          <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: volar" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
-        </div>
+        {view ? (
+          <div className="g3-legend glass small">
+            <span><i className="lg home" /> Capital</span>
+            <span><i className="lg own" /> Colonia</span>
+            <span><i className="lg post" /> Puesto</span>
+            <span><i className="lg moon" /> Luna</span>
+            <span><i className="lg npc" /> Mundo NPC</span>
+            <span><FleetGlyph className="own" /> Flota atracada</span>
+            <span><FleetGlyph className="raid" /> Enemigos</span>
+            <span className="hide-sm g3-help">Toca un planeta, una luna o una flota para ver su ficha · Escape: volver</span>
+          </div>
+        ) : (
+          <div className="g3-legend glass small">
+            <span><i className="lg home" /> Natal</span>
+            <span><i className="lg own" /> Colonias</span>
+            <span><i className="lg mk nest" /> Nido</span>
+            <span><i className="lg mk signal">?</i> Señal</span>
+            <span><i className="lg mk world" /> Mundo NPC</span>
+            <span><i className="lg mk event" /> Suceso</span>
+            <span><FleetGlyph className="own" /> Naves tuyas</span>
+            <span><i className="lg mk battle" /> Batalla</span>
+            <span><i className="lg mk debris" /> Escombros</span>
+            <span><FleetGlyph className="raid" /> Incursión</span>
+            <span className="hide-sm g3-help">{use3d ? "Arrastra: girar · botón derecho o WASD: desplazar · rueda: zoom · doble clic: entrar en el sistema" : "Arrastra para girar · rueda o pellizco para acercar"}</span>
+          </div>
+        )}
 
         <div className="g3-stats small muted glass">
           {(() => {
@@ -274,7 +357,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
           })()} mando {dec(commandUsed(game))}/{dec(commandCapacity(game))} · {game.explored.length} {game.explored.length === 1 ? "sistema explorado" : "sistemas explorados"}
         </div>
 
-        <SystemOverview
+        {!view && <SystemOverview
           game={game}
           galaxy={gal}
           regionSystems={shown}
@@ -286,14 +369,15 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
           onPick={(g, s) => jumpTo(g, s)}
           onHover={setHover}
           onProbe={(g, s) => setPlan({ kind: "exploracion", target: { type: "sistema", coords: { galaxy: g, system: s, position: 1 } } })}
-        />
+        />}
 
         {pick && (
           <MapCard
             key={refKey(pick)}
             game={game}
             at={pick}
-            others={objects.filter((o) => o.system === sel)}
+            others={view ? objects.filter((o) => o.system === inside && o.kind !== "mundo") : regionIcons(objects).filter((o) => o.system === sel)}
+            inside={!!view}
             onPick={setPick}
             onOpen={onOpen}
             onClose={() => setPick(null)}
@@ -304,7 +388,7 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
 
         {selected && !pick && (
           <aside className="g3-drawer glass" aria-label={`Sistema ${selected.name}`}>
-            <SystemPanel game={game} planet={planet} sys={selected} onPlan={setPlan} onClose={() => { setSel(-1); setPick(null); }} onFly={() => flyTo(selected.system)} flat />
+            <SystemPanel game={game} planet={planet} sys={selected} onPlan={setPlan} onClose={() => { setSel(-1); setPick(null); }} onEnter={use3d && !view ? () => enter(selected.system) : undefined} onPick={view ? setPick : undefined} flat />
           </aside>
         )}
       </section>
@@ -315,13 +399,6 @@ export function GalaxyView({ game, planet, act, focus, onOpen }: { game: GameSta
     </>
   );
 }
-
-/** Formación de navecitas de la leyenda (la misma que dibuja la escena). */
-const FleetGlyph = ({ className }: { className: string }) => (
-  <svg className={`lg-fleet ${className}`} viewBox="0 0 26 20" width="17" height="13" aria-hidden>
-    {[[13, 6], [6, 12], [20, 12]].map(([x, y]) => <path key={x} d={`M${x} ${y! - 6}l4 11-4-3-4 3z`} />)}
-  </svg>
-);
 
 /** Alto del escenario: del borde superior hasta el final de la pantalla (sin scroll vertical). */
 function useStageHeight() {
@@ -401,7 +478,7 @@ function SystemSearch({ game, galaxy, onPick }: { game: GameState; galaxy: numbe
 
 /* ───────────── Panel del sistema ───────────── */
 
-function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game: GameState; planet: Planet; sys: StarSystem; onPlan: (p: Plan) => void; onClose?: () => void; onFly?: () => void; flat?: boolean }) {
+function SystemPanel({ game, planet, sys, onPlan, onClose, onEnter, onPick, flat }: { game: GameState; planet: Planet; sys: StarSystem; onPlan: (p: Plan) => void; onClose?: () => void; onEnter?: () => void; onPick?: (r: MapRef) => void; flat?: boolean }) {
   const explored = isExplored(game, sys);
   const c = { galaxy: sys.galaxy, system: sys.system, position: 1 };
   const dist = distance(planet.coords, c);
@@ -409,6 +486,24 @@ function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game
   const planets = sys.bodies.filter((b) => b.kind !== "luna").sort((a, b) => a.position - b.position);
   const slot = natalSlotAt(game.seed, sys);
   const reserved = !!slot && natalReserved(game, sys, slot.position);
+  const bodies = !explored ? (
+    <>
+      <div className="small">
+        Sin explorar. Envía una sonda para ver sus planetas, lunas y asteroides; después podrás colonizarlo.
+      </div>
+      {probing ? (
+        <div className="small effect">Una sonda va de camino.</div>
+      ) : (
+        <button className="btn pri" onClick={() => onPlan({ kind: "exploracion", target: { type: "sistema", coords: c } })}>Explorar con una sonda</button>
+      )}
+    </>
+  ) : (
+    <div className="bodies">
+      {planets.map((b) => (
+        <BodyRow key={b.id} game={game} sys={sys} body={b} moons={sys.bodies.filter((m) => m.parent === b.id)} onPlan={onPlan} onPick={onPick} />
+      ))}
+    </div>
+  );
   return (
     <section className={flat ? "g3-sys" : "panel"}>
       <div className="card-head">
@@ -420,32 +515,17 @@ function SystemPanel({ game, planet, sys, onPlan, onClose, onFly, flat }: { game
         </div>
         <div className="g3-sys-actions">
           <span className="chip">{sys.star.name}</span>
-          {onFly && <button className="icon-btn" onClick={onFly} aria-label="Volar hasta el sistema" title="Volar hasta el sistema"><Crosshair size={16} /></button>}
           {onClose && <button className="icon-btn" onClick={onClose} aria-label="Cerrar"><X size={16} /></button>}
         </div>
       </div>
+      {onEnter && <button className="btn pri" onClick={onEnter}><ZoomIn size={16} className="ico-l" /> Entrar al sistema</button>}
       <div className="small muted">Distancia desde {planet.name}: {num(dist)}</div>
       {reserved && <div className="small natal-note">Sistema natal reservado: aquí empezará otro jugador. Su planeta natal no se puede colonizar; el resto del sistema, sí.</div>}
+      {/* Dentro del sistema la lista sigue al dibujo: primero los mundos. */}
+      {onPick && bodies}
       <SystemLife game={game} sys={sys} onPlan={onPlan} />
       <ClusterList game={game} sys={sys} explored={explored} onPlan={onPlan} />
-      {!explored ? (
-        <>
-          <div className="small">
-            Sin explorar. Envía una sonda para ver sus planetas, lunas y asteroides; después podrás colonizarlo.
-          </div>
-          {probing ? (
-            <div className="small effect">Una sonda va de camino.</div>
-          ) : (
-            <button className="btn pri" onClick={() => onPlan({ kind: "exploracion", target: { type: "sistema", coords: c } })}>Explorar con una sonda</button>
-          )}
-        </>
-      ) : (
-        <div className="bodies">
-          {planets.map((b) => (
-            <BodyRow key={b.id} game={game} sys={sys} body={b} moons={sys.bodies.filter((m) => m.parent === b.id)} onPlan={onPlan} />
-          ))}
-        </div>
-      )}
+      {!onPick && bodies}
     </section>
   );
 }
@@ -507,51 +587,36 @@ function SystemLife({ game, sys, onPlan }: { game: GameState; sys: StarSystem; o
   );
 }
 
-function BodyRow(props: { game: GameState; sys: StarSystem; body: Body; moons: Body[]; onPlan: (p: Plan) => void }) {
-  const { game, sys, body, moons, onPlan } = props;
+function BodyRow(props: { game: GameState; sys: StarSystem; body: Body; moons: Body[]; onPlan: (p: Plan) => void; onPick?: (r: MapRef) => void }) {
+  const { game, sys, body, moons, onPlan, onPick } = props;
   return (
     <div className="body-group">
-      <BodyLine game={game} sys={sys} body={body} onPlan={onPlan} />
+      <BodyLine game={game} sys={sys} body={body} onPlan={onPlan} onPick={onPick} />
       {moons.map((m) => (
-        <BodyLine key={m.id} game={game} sys={sys} body={m} onPlan={onPlan} moon />
+        <BodyLine key={m.id} game={game} sys={sys} body={m} onPlan={onPlan} onPick={onPick} moon />
       ))}
     </div>
   );
 }
 
-function BodyLine({ game, sys, body, onPlan, moon }: { game: GameState; sys: StarSystem; body: Body; onPlan: (p: Plan) => void; moon?: boolean }) {
+function BodyLine({ game, sys, body, onPlan, onPick, moon }: { game: GameState; sys: StarSystem; body: Body; onPlan: (p: Plan) => void; onPick?: (r: MapRef) => void; moon?: boolean }) {
   const coords = { galaxy: sys.galaxy, system: sys.system, position: body.position };
   const owner = ownerOf(game, coords, body.id);
   const hab = body.kind === "planeta" ? habitability(game, coords, body) : null;
   const terraformed = hab !== null && hab !== body.habitability;
   const biome = body.kind === "planeta" ? (owner?.biome ?? body.biome) : undefined;
   const plan = (kind: MissionKind) => onPlan({ kind, target: { type: "cuerpo", coords, body: body.id } });
-  const actions: { kind: MissionKind; label: string; pri?: boolean }[] = [];
-  let why = "";
-  if (!owner) {
-    if (body.kind === "planeta") {
-      const col = colonyCheck(game, coords, body.id);
-      if (col.ok) actions.push({ kind: "colonizacion", label: "Colonizar", pri: true });
-      else why = col.reason;
-      if (outpostCheck(game, coords, body.id).ok) actions.push({ kind: "puesto", label: "Puesto avanzado" });
-      if (terraformCheck(game, coords, body.id).ok) actions.push({ kind: "terraformacion", label: "Terraformar" });
-    } else {
-      const o = outpostCheck(game, coords, body.id);
-      if (o.ok) actions.push({ kind: "puesto", label: o.kind === "luna" ? "Ocupar la luna" : "Puesto avanzado", pri: o.kind === "luna" });
-    }
-  }
-  // De un planeta solo se recoge el helio-3 de un gigante gaseoso; la mena, de los cúmulos.
-  if (!owner && body.kind === "planeta" && body.type === "gaseoso") actions.push({ kind: "mineria", label: "Recoger helio-3" });
-  const mining = game.missions.some((m) => m.kind === "mineria" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
-  const terraforming = game.missions.some((m) => m.kind === "terraformacion" && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
-  const enRoute = game.missions.some((m) => (m.kind === "colonizacion" || m.kind === "puesto") && m.target.type === "cuerpo" && m.target.body === body.id && m.target.coords.system === sys.system && m.target.coords.galaxy === sys.galaxy);
+  const name = `${moon ? "" : `${body.position}. `}${owner?.name ?? body.name}`;
+  const { actions, why, mining, terraforming, enRoute } = bodyOptions(game, sys, body);
   return (
     <div className={`body-line ${moon ? "moon" : ""} ${owner ? "owned" : ""}`}>
       <div className="body-main">
         <span className={`body-dot t-${body.type}`} aria-hidden />
         <div className="body-text">
           <div>
-            <b>{moon ? "" : `${body.position}. `}{owner?.name ?? body.name}</b>
+            {onPick
+              ? <button className="body-pick" onClick={() => onPick({ type: "cuerpo", galaxy: sys.galaxy, system: sys.system, id: body.id })}>{name}</button>
+              : <b>{name}</b>}
             {owner && <span className="chip own-chip">{owner.id === game.homeId ? "Capital" : SETTLEMENT_NAMES[owner.kind]}</span>}
             {biome && <span className={`chip biome-chip b-${biome}`} title={BIOMES[biome].description}>{BIOMES[biome].name}</span>}
           </div>

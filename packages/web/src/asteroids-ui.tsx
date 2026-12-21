@@ -18,7 +18,7 @@ export function OreIcon({ ore, size = 16 }: { ore: OreId; size?: number }) {
 }
 
 /** Barra con la mena que queda por tipo. */
-function OreBar({ v }: { v: Pick<ClusterView, "asteroids"> }) {
+export function OreBar({ v }: { v: Pick<ClusterView, "asteroids"> }) {
   const by = new Map<OreId, number>();
   for (const a of v.asteroids) if (a.left > 0) by.set(a.ore, (by.get(a.ore) ?? 0) + a.left);
   const total = [...by.values()].reduce((a, n) => a + n, 0) || 1;
