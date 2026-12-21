@@ -20,6 +20,7 @@ import {
 import { PowerTag } from "./galaxy/power-tag";
 import { CostLine, NumInput, QuickQty, ReqList, type Act } from "./common";
 import { SimulatePanel } from "./simulate-ui";
+import { MissionAssistant } from "./assistant-ui";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -743,6 +744,28 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               <ShipPicker ids={ids} available={myFree} sel={d.sel} setSel={(sel) => setD({ sel })} />
             )}
           </div>
+          {combat && ids.length > 0 && plan.kind !== "mineria" && (
+            <MissionAssistant
+              game={game} planet={planet} kind={plan.kind} target={plan.target} act={act}
+              ships={ships} free={myFree} orders={mine.orders}
+              enemy={intel ? { ships: intel.ships, defenses: intel.defenses } : undefined}
+              current={{ doctrine: d.doctrine, formation: d.formation, fireOrder: d.fireOrder, objective: shared.objective, noQuarter: shared.noQuarter }}
+              onApply={(a) => {
+                const patch: Partial<Draft> = {};
+                if (a.ships) {
+                  const sel: Record<string, string> = {};
+                  for (const id of ids) sel[id] = String(Math.min(myFree[id] ?? 0, a.ships[id] ?? 0));
+                  patch.sel = sel;
+                }
+                if (a.picks) patch.picks = a.picks;
+                if (a.doctrine) patch.doctrine = a.doctrine;
+                if (a.formation) patch.formation = a.formation;
+                if (a.fireOrder) patch.fireOrder = a.fireOrder;
+                setD(patch);
+                if (a.objective !== undefined || a.noQuarter !== undefined) setShared({ ...shared, ...(a.objective ? { objective: a.objective } : {}), noQuarter: !!a.noQuarter });
+              }}
+            />
+          )}
           {(plan.kind === "ataque" || plan.kind === "escolta") && <TransportHint game={game} planet={planet} ids={ids} ships={ships} />}
           {multi && (
             <div className="cmp-sec">

@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 32;
+export const SCHEMA_VERSION = 33;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -839,6 +839,8 @@ export interface GameState {
   fleetGroups?: FleetGroup[];
   /** Fase 8B: fuerzas de tarea con llegada sincronizada que aún tienen flotas por salir. */
   taskForces?: TaskForce[];
+  /** Fase 10: plantillas de misión del asistente (composición, órdenes y ayudas). */
+  missionTemplates?: import("./templates").MissionTemplate[];
   /**
    * Hora real (ms) de la última orden del jugador. Sirve para sincronizar la
    * partida entre dispositivos: gana la copia con la orden más reciente.

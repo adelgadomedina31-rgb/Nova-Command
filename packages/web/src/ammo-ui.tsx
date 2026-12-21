@@ -14,6 +14,7 @@ import {
 } from "@nova/engine";
 import { num } from "./format";
 import { NumInput } from "./common";
+import { bestMix, type EnemyProfile } from "./assistant";
 
 const ART: Record<string, string> = Object.fromEntries(
   Object.entries(import.meta.glob("./img/municion/*.webp", { eager: true, import: "default" }) as Record<string, string>).map(([path, url]) => [
@@ -296,4 +297,20 @@ export function SpecialAboardPanel({
       </label>
     </div>
   );
+}
+
+/**
+ * Fase 10 · Asistente: munición especial óptima contra lo que sabes del
+ * enemigo, hueco a hueco, con lo que hay a bordo y en el polvorín.
+ */
+export function optimalPicks(planet: Planet, ships: Record<string, number>, slots: Slot[], profile: EnemyProfile): { picks: AmmoPicks; chosen: Record<string, number> } {
+  const picks: AmmoPicks = {};
+  const chosen: Record<string, number> = {};
+  for (const s of slots) {
+    const room = Math.max(0, ...s.types.map((t) => fleetAmmoCapacity(ships, [], t)));
+    const mix = bestMix(s.types, profile, room, (t) => available(planet, ships, t).max);
+    for (const t of s.types) picks[t] = String(mix[t] ?? 0);
+    Object.assign(chosen, mix);
+  }
+  return { picks, chosen };
 }

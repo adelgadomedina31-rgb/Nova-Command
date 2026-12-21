@@ -2695,3 +2695,23 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .bv-dmgs-head .seg button { white-space: nowrap; }
 .sim-odds > span { display: block; height: 100%; }
 .sim-stale { opacity: 0.6; }
+
+/* Fase 10 · Asistente del compositor */
+.cmp-sec.assist { border: 1px solid #2f6fd1aa; border-radius: 10px; padding: 10px; background: linear-gradient(180deg, #0f1d38, #0b1428); }
+.assist-grid { display: flex; flex-direction: column; gap: 6px; }
+.assist-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-radius: 8px; background: #ffffff06; border-left: 3px solid var(--line2); }
+.assist-row.todo { border-left-color: var(--warn); } .assist-row.ok { border-left-color: var(--good); }
+.assist-row > span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.assist-row .btn { flex: none; }
+.assist-msg { padding: 2px 2px 0; }
+.assist-tpl { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.tpl-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tpl { display: inline-flex; border: 1px solid var(--accent2); border-radius: 999px; overflow: hidden; }
+.tpl.lack { border-color: #8a6a2e; }
+.tpl-load { background: #102545; color: var(--text); border: none; font: inherit; font-size: 12.5px; padding: 4px 10px; cursor: pointer; }
+.tpl-load:hover { background: #17325c; }
+.tpl-x { background: none; border: none; border-left: 1px solid var(--line2); color: var(--muted); padding: 0 8px; cursor: pointer; }
+.tpl-x:hover { color: var(--bad); }
+.tpl-save { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tpl-save .num-in { flex: 1 1 160px; background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; color: var(--text); min-height: 34px; }
+.tpl-save label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }

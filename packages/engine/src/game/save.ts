@@ -588,6 +588,8 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
   // v31 → v32 (Fase 9): bloqueos orbitales. Nidos y civilizaciones empiezan
   // sin recordar nada de tu flota (IA adaptativa): aprenden en las próximas batallas.
   31: (raw) => ({ ...raw, schemaVersion: 32, blockades: (raw.blockades as unknown[]) ?? [] }),
+  // v32 → v33 (Fase 10): plantillas de misión del asistente. Empiezan vacías.
+  32: (raw) => ({ ...raw, schemaVersion: 33, missionTemplates: (raw.missionTemplates as unknown[]) ?? [] }),
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */
