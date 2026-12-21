@@ -620,6 +620,8 @@ export interface BattleReport {
   received?: Goods;
   /** Nido o suceso del informe (historial de cada nido). */
   nestId?: string;
+  /** Fase 10: mundo vecino del informe (espionaje), para atacarlo desde el informe. */
+  worldId?: string;
   /** Defensa: planeta atacado (en su órbita quedan los escombros). */
   planetId?: string;
   eventId?: number;

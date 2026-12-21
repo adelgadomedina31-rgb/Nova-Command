@@ -392,6 +392,11 @@ function targetIntel(game: GameState, target: MissionTarget): { advice: ReturnTy
     const w = worldById(game, target.worldId);
     if (w) return { advice: scanAdvice(w.ships, w.defenses), at: game.now, title: `${w.name} · guarnición (Embajada)`, ships: w.ships, defenses: w.defenses };
   }
+  // Fase 10: sin Embajada, lo que vio tu última sonda.
+  if (target.type === "mundo") {
+    const w = worldById(game, target.worldId);
+    if (w?.intel) return { advice: scanAdvice(w.intel.ships, w.intel.defenses), at: w.intel.at, title: `${w.name} · sonda`, ships: w.intel.ships, defenses: w.intel.defenses };
+  }
   return null;
 }
 
@@ -1268,7 +1273,7 @@ function CargoPanel(props: {
                       <span><ItemIcon item={it} /> {ITEM_NAMES[it]} <span className="muted small">(hay {num(have(it))}{ITEM_VOLUME[it] > 1 ? ` · ocupa ${ITEM_VOLUME[it]}` : ""})</span></span>
                       <span className="row nomt">
                         <NumInput min={0} value={val} onChange={(s) => set(s)} />
-                        <button className="btn ghost small" onClick={() => set(String(Math.max(0, max)))}>Máx.</button>
+                        <QuickQty value={val} onChange={set} max={Math.max(0, max)} label={ITEM_NAMES[it]} />
                       </span>
                     </label>
                   );
@@ -1407,6 +1412,20 @@ export function ReportsView({ game, planet, act, rerender, focus }: { game: Game
   );
 }
 
+/** Fase 10: desde un espionaje, atacar el objetivo (el compositor ya trae el escaneo y «Simular combate»). */
+function SpyAttack({ game, r, onPlan }: { game: GameState; r: BattleReport; onPlan: (p: Plan) => void }) {
+  const nest = r.nestId ? game.nests.find((n) => n.id === r.nestId && n.destroyedAt === null && !n.gone) : undefined;
+  const world = r.worldId ? worldById(game, r.worldId) : undefined;
+  if (!nest && !world) return null;
+  const target: MissionTarget = nest ? { type: "nido", nestId: nest.id } : { type: "mundo", worldId: world!.id };
+  return (
+    <div className="row">
+      <button className="btn small pri" onClick={() => onPlan({ kind: "ataque", target })}>Planear el ataque</button>
+      <span className="small muted">Con este escaneo: el asistente elige munición y puedes simular el combate antes de enviar.</span>
+    </div>
+  );
+}
+
 function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; report: BattleReport; onDelete: () => void; onPlan: (p: Plan) => void }) {
   const site = reportDebrisSite(r);
   const left = site ? debrisLeft(game, site) : null;
@@ -1541,7 +1560,8 @@ function ReportDetail({ game, report: r, onDelete, onPlan }: { game: GameState; 
         <>
           <div className="lbl mt">Naves y defensas</div>
           <ShipList ships={{ ...r.intel.ships, ...r.intel.defenses }} />
-          <div className="small">Botín guardado: <Amts res={r.intel.loot} /></div>
+          {!r.worldId && <div className="small">Botín guardado: <Amts res={r.intel.loot} /></div>}
+          <SpyAttack game={game} r={r} onPlan={onPlan} />
         </>
       )}
       {r.collected && <div className="small">Recogido: <Amts res={r.collected} /></div>}

@@ -624,7 +624,6 @@ const CATEGORIES: { id: string; label: string; buildings: BuildingId[]; soon?: {
   },
   {
     id: "defensa", label: "Defensa", buildings: ["centro_defensa", "boveda", "bunker_ferrita", "bunker_silicio", "bunker_helio3"],
-    soon: [{ name: "Interferencia y minas inteligentes", phase: 7, text: "Niebla, Espejismo y Telaraña, con la guerra electrónica" }],
   },
 ];
 

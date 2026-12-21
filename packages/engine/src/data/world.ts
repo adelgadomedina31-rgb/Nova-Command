@@ -181,6 +181,8 @@ export interface NpcWorld {
   growAt: number;
   /** Colonia fundada por otro mundo. */
   parentId?: string;
+  /** Fase 10: lo que vio tu última sonda (para planear y simular el ataque). */
+  intel?: { at: number; ships: Record<string, number>; defenses: Record<string, number> };
 }
 
 /** Oficial capturado por piratas: se paga el rescate o se asalta el nido. */

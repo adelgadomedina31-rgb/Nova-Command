@@ -603,8 +603,11 @@ export function spyWorld(state: GameState, m: Mission, t: number) {
   if (!w) return;
   const c = civOfWorld(state, w);
   const list = (o: Record<string, number>) => Object.entries(o).filter(([, n]) => n > 0).map(([id, n]) => `${n} ${SHIP_CLASSES[id]?.name.toLowerCase() ?? id}`).join(", ") || "nada";
+  // Fase 10: el escaneo queda guardado para el compositor (Simular combate y asistente).
+  w.intel = { at: t, ships: { ...w.ships }, defenses: { ...w.defenses } };
   addReport(state, {
     at: t, kind: "espionaje", title: `Espionaje en ${w.name} · ${c?.name ?? w.group}`, outcome: "informe",
+    intel: { at: t, ships: { ...w.ships }, defenses: { ...w.defenses }, loot: { ferrita: 0, silicio: 0, helio3: 0 } }, worldId: w.id,
     note: `Nivel ${w.level}. Naves: ${list(w.ships)}. Defensas: ${list(w.defenses)}.${w.raidedUntil && w.raidedUntil > t ? " Se recupera de un saqueo." : ""}`,
   });
 }
