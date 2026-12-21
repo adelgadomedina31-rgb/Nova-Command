@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { createGame, foundSettlement, homePlanet, regionOf, regionSystems, sendMission, systemAt, type GameState } from "@nova/engine";
-import { ownShips, refKey, regionIcons, regionObjects } from "../src/galaxy/objects";
+import { refKey, regionIcons, regionObjects, systemBadges } from "../src/galaxy/objects";
+import { formation, missionHulls } from "../src/galaxy/ships";
 import { systemView, type SystemView } from "../src/galaxy/system-view";
 
 const T0 = Date.UTC(2026, 0, 1);
@@ -116,16 +117,62 @@ describe("vista del sistema", () => {
 });
 
 describe("vista de la región", () => {
-  it("no repite iconos de lo tuyo: solo el número de naves del sistema", () => {
+  it("flotas y escombros van en la etiqueta del sistema, no como iconos sueltos", () => {
     const { g, home, sys, settle } = setup();
     const colony = settle((b) => b.kind === "planeta" && b.id !== home.body, "planeta");
     home.ships = { crucero: 3 };
     colony.ships = { crucero: 5 };
     raid(g, home.id, 0);
+    home.debris = { ferrita: 500, silicio: 100 };
     const all = regionObjects(g, [sys]);
-    expect(regionIcons(all).some((o) => o.side === "propio")).toBe(false);
-    expect(regionIcons(all).some((o) => o.kind === "incursion")).toBe(true);
-    expect(ownShips(all).get(sys.system)).toBe(8);
+    const loose = regionIcons(all).map((o) => o.kind);
+    for (const k of ["atracada", "incursion", "escombros"] as const) expect(loose).not.toContain(k);
+    const badges = systemBadges(all).get(sys.system)!;
+    expect(badges.map((b) => b.kind)).toEqual(["ataque", "flota", "escombros"]);
+    expect(badges[0]).toMatchObject({ side: "pirata", ships: 0 });
+    expect(badges.find((b) => b.kind === "flota" && b.side === "propio")!.ships).toBe(8);
+  });
+
+  it("un puesto avanzado sale con la estación, una vez por sistema", () => {
+    const { g, sys, settle } = setup();
+    const post = settle((b) => b.kind === "asteroide", "puesto");
+    const posts = regionIcons(regionObjects(g, [sys])).filter((o) => o.kind === "puesto");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({ hulls: ["estacion"], side: "propio", ref: { type: "cuerpo", id: post.body } });
+    expect(systemView(g, sys).nodes.flatMap((n) => n.objects).some((o) => o.kind === "puesto")).toBe(false);
+  });
+
+  it("un ataque es naranja (pirata) hasta saber que viene de una civilización", () => {
+    const { g, home, sys } = setup();
+    raid(g, home.id, 0);
+    Object.assign(g.raids[0]!, { worldId: 1 });
+    const seen = (lvl: number) => {
+      g.raids[0]!.intelLevel = lvl;
+      const f = systemView(g, sys).flights.find((x) => x.kind === "incursion")!;
+      return [f.side, f.ships];
+    };
+    expect(seen(0)).toEqual(["pirata", undefined]);
+    expect(seen(6)).toEqual(["enemigo", 5]);
+  });
+
+  it("cada flota se dibuja con sus naves: manda la más grande y los cazas van a los lados", () => {
+    expect(formation({ interceptor: 1 })).toEqual(["caza"]);
+    expect(formation({ interceptor: 12, crucero: 2 })).toEqual(["crucero", "caza", "caza"]);
+    expect(formation({ interceptor: 200, crucero: 20, titan: 1 })).toEqual(["acorazado", "crucero", "crucero", "caza", "caza"]);
+    expect(missionHulls("transporte", { carguero: 3 })).toEqual(["arion", "arion", "arion"]);
+    expect(missionHulls("mineria", { minero: 3, interceptor: 5 })).toEqual(["hyperion", "caza", "caza"]);
+  });
+
+  it("sin Sensores, un ataque se dibuja siempre igual: no da pistas de qué trae", () => {
+    const { g, home, sys } = setup();
+    raid(g, home.id, 0);
+    const hulls = (ships: Record<string, number>) => {
+      g.raids[0]!.ships = ships as never;
+      return systemView(g, sys).flights.find((x) => x.kind === "incursion")!.hulls;
+    };
+    expect(hulls({ interceptor: 1 })).toEqual(hulls({ titan: 90 }));
+    g.raids[0]!.intelLevel = 5;
+    expect(hulls({ crucero: 90 })).toEqual(["pirata", "crucero", "crucero", "crucero", "crucero"]);
   });
 
   it("dos cuerpos con el mismo nombre en sistemas distintos no se confunden", () => {

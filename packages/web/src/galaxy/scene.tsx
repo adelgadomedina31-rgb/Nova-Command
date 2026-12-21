@@ -22,9 +22,10 @@ import {
   type CameraMode, type FilterId, type Flight, type Quality, type Vec3,
 } from "./model";
 import { clusterLinks, type RegionLayout } from "./layout";
-import { dangerSystems, refKey, type MapObject, type MapRef } from "./objects";
-import { Backdrop, Fleet, FlightArc, PickFrame, Pulse, SIDE_COLORS, apparent, entryPoint, halo } from "./scene-kit";
+import { dangerSystems, refKey, regionIcons, type MapObject, type MapRef } from "./objects";
+import { Backdrop, FlightArc, Glow, ModelLights, PICK_COLOR, PickFrame, Pulse, SIDE_COLORS, apparent, entryPoint, halo } from "./scene-kit";
 import { Rig, overviewFor } from "./scene-rig";
+import { Model, Squad, Turn } from "./ship-model";
 import { SystemWorld } from "./system-scene";
 import type { SystemView } from "./system-view";
 
@@ -116,7 +117,7 @@ function World(props: SceneProps) {
   const danger = dangerSystems(objects, flights.filter((f) => f.kind === "incursion").map((f) => f.to));
   const bySystem = useMemo(() => {
     const m = new Map<number, MapObject[]>();
-    for (const o of objects) {
+    for (const o of regionIcons(objects)) {
       const l = m.get(o.system);
       if (l) l.push(o);
       else m.set(o.system, [o]);
@@ -132,6 +133,7 @@ function World(props: SceneProps) {
   return (
     <>
       <Backdrop seed={game.seed + gal * 7919} quality={quality} />
+      <ModelLights />
       <Ecliptic center={ringCenter} extent={layout.extent} />
       <ClusterDiscs clusters={clusters} />
       <Stems systems={systems} pos={pos} />
@@ -347,7 +349,7 @@ function StarNode(props: {
             <group ref={dangerRef}>
               {G_DANGER.map((g, i) => (
                 <mesh key={i} geometry={g}>
-                  <meshBasicMaterial color={danger === "rojo" ? (i % 2 ? "#ffb347" : "#ff5a5a") : "#ffb347"} toneMapped={false} transparent opacity={0.9} depthWrite={false} />
+                  <meshBasicMaterial color={danger === "rojo" ? SIDE_COLORS.pirata : "#ffd27a"} toneMapped={false} transparent opacity={0.9} depthWrite={false} />
                 </mesh>
               ))}
             </group>
@@ -371,7 +373,7 @@ function SelectRing() {
         {[0, 1, 2, 3].map((i) => (
           <mesh key={i}>
             <ringGeometry args={[5.1, 5.6, 16, 1, i * (Math.PI / 2) + 0.18, Math.PI / 2 - 0.36]} />
-            <meshBasicMaterial color="#ff9a3c" toneMapped={false} />
+            <meshBasicMaterial color={PICK_COLOR} toneMapped={false} />
           </mesh>
         ))}
       </group>
@@ -382,7 +384,7 @@ function SelectRing() {
 /* ───────────── Iconos de lo que hay en cada sistema (se pueden tocar) ───────────── */
 
 const G_ICON_HIT = new THREE.CircleGeometry(1.5, 12);
-const ORDER: MapObject["kind"][] = ["incursion", "bloqueo", "atracada", "mineria", "orbita", "batalla", "escombros", "nido", "senal", "mundo", "suceso"];
+const ORDER: MapObject["kind"][] = ["puesto", "batalla", "nido", "senal", "mundo", "suceso"];
 
 const G_HOVER = new THREE.RingGeometry(1.5, 1.58, 32);
 
@@ -399,7 +401,7 @@ function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | n
         const color = SIDE_COLORS[o.side];
         const on = o === chosen;
         // En fila bajo la estrella, por fuera del marco de selección.
-        const x = (i - (sorted.length - 1) / 2) * 4;
+        const x = (i - (sorted.length - 1) / 2) * 4.6;
         const y = -7.4;
         const hit = (e: ThreeEvent<MouseEvent>) => {
           e.stopPropagation();
@@ -413,7 +415,6 @@ function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | n
                 <meshBasicMaterial color="#ffffff" transparent opacity={0.7} toneMapped={false} />
               </mesh>
             )}
-            {(o.kind === "atracada" || o.kind === "orbita") && <Fleet ships={o.ships} color={color} />}
             {o.kind === "batalla" && (
               <>
                 {[1, -1].map((d) => (
@@ -425,34 +426,10 @@ function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | n
                 <Pulse color="#ffc457" />
               </>
             )}
-            {o.kind === "bloqueo" && (
-              <>
-                <mesh>
-                  <ringGeometry args={[0.78, 1.05, 28]} />
-                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
-                </mesh>
-                <mesh rotation-z={Math.PI / 4}>
-                  <planeGeometry args={[0.27, 1.8]} />
-                  <meshBasicMaterial color="#ff3b4e" toneMapped={false} />
-                </mesh>
-              </>
-            )}
-            {o.kind === "mineria" && (
-              <>
-                <mesh rotation-z={Math.PI / 4}>
-                  <ringGeometry args={[0.55, 0.95, 4]} />
-                  <meshBasicMaterial color="#ffc457" toneMapped={false} />
-                </mesh>
-                <mesh>
-                  <circleGeometry args={[0.3, 10]} />
-                  <meshBasicMaterial color={color} toneMapped={false} />
-                </mesh>
-              </>
-            )}
             {o.kind === "nido" && (
               <mesh rotation-z={Math.PI}>
                 <circleGeometry args={[1, 3]} />
-                <meshBasicMaterial color="#ff5a5a" toneMapped={false} />
+                <meshBasicMaterial color={SIDE_COLORS.pirata} toneMapped={false} />
               </mesh>
             )}
             {o.kind === "senal" && (
@@ -467,29 +444,25 @@ function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | n
                 <meshBasicMaterial color={o.side === "neutral" ? "#8fb3d9" : color} toneMapped={false} />
               </mesh>
             )}
-            {o.kind === "suceso" && (
+            {o.kind === "puesto" && (
+              <>
+                <Glow color="#ffd35a" size={4.4} />
+                <group rotation-x={0.5}><Turn><Model id="estacion" size={4.2} fallback={<Pulse color="#ffd35a" />} /></Turn></group>
+              </>
+            )}
+            {o.kind === "suceso" && o.hulls && (
+              <>
+                <Glow color={color} size={4.6} />
+                <group rotation={[0.55, 0.9, 0]}><Squad hulls={o.hulls} size={3.8} fallback={<Pulse color={color} />} /></group>
+              </>
+            )}
+            {o.kind === "suceso" && !o.hulls && (
               <>
                 <mesh>
                   <circleGeometry args={[0.48, 16]} />
                   <meshBasicMaterial color={color} toneMapped={false} />
                 </mesh>
                 <Pulse color={color} />
-              </>
-            )}
-            {o.kind === "escombros" && (
-              <>
-                {[[-0.45, 0.3, 0.42], [0.4, 0.38, 0.34], [0.05, -0.4, 0.46]].map(([dx, dy, r], j) => (
-                  <mesh key={j} position={[dx!, dy!, 0]} rotation-z={j * 0.9}>
-                    <circleGeometry args={[r!, 5]} />
-                    <meshBasicMaterial color="#b9c4d2" toneMapped={false} />
-                  </mesh>
-                ))}
-              </>
-            )}
-            {o.kind === "incursion" && (
-              <>
-                <Fleet ships={o.ships} color="#ff3b4e" down />
-                {!on && <Pulse color="#ff3b4e" r={1.2} />}
               </>
             )}
             <mesh
@@ -511,17 +484,21 @@ function Icons({ list, picked, onPick }: { list: MapObject[]; picked: string | n
 
 const LV = new THREE.Vector3();
 const TV = new THREE.Vector3();
+const LW = new THREE.Vector3();
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 /**
  * Coloca cada etiqueta de la capa HTML sobre su estrella, sin re-renderizar React.
  * - data-always="1": siempre visible (natal, colonias, elegido, con flotas o incursiones).
  * - Las demás aparecen al acercar la cámara, solo cerca del foco, y se desvanecen al alejarla.
- * - .g3-sub (resumen «5p · 9l»): solo muy cerca.
+ * - .g3-sub (cuántos planetas y lunas): solo muy cerca.
+ * Si dos se pisan, se queda la más importante (lo tuyo y lo elegido) o la más cercana.
  * - data-cl: nombre del cúmulo, en la vista lejana.
  */
 function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout: RegionLayout; layer: React.RefObject<HTMLDivElement | null>; extent: number }) {
   const controls = useThree((s) => s.controls) as CameraControlsImpl | null;
+  const sizes = useRef(new WeakMap<HTMLElement, { w: number; h: number }>());
+  const frame = useRef(0);
   const near = extent * 0.95; // por debajo de esta distancia de cámara empiezan los nombres automáticos
   const close = extent * 0.42; // y por debajo de esta, el resumen
   useFrame(({ camera, size }) => {
@@ -530,6 +507,11 @@ function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout
     if (controls) controls.getTarget(TV);
     else TV.set(0, 0, 0);
     const camDist = camera.position.distanceTo(TV);
+    // El resumen de cada sistema solo sale de cerca (y así no ocupa sitio de lejos).
+    const isNear = camDist < close;
+    const measure = frame.current++ % 20 === 0 || isNear !== root.classList.contains("near");
+    root.classList.toggle("near", isNear);
+    const wanted: { el: HTMLElement; x: number; y: number; w: number; h: number; opacity: number; rank: number }[] = [];
     for (const el of Array.from(root.children) as HTMLElement[]) {
       let p: Vec3 | undefined;
       let opacity = 1;
@@ -546,8 +528,6 @@ function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout
           const d = Math.hypot(p[0] - TV.x, p[1] - TV.y, p[2] - TV.z);
           opacity = clamp01((near - camDist) / (near * 0.35)) * clamp01((near * 0.55 - d) / (near * 0.2));
         }
-        const sub = el.lastElementChild as HTMLElement | null;
-        if (sub && sub.classList.contains("g3-sub")) sub.style.opacity = String(clamp01((close - camDist) / (close * 0.3)));
       }
       if (!p || opacity < 0.04) {
         el.style.visibility = "hidden";
@@ -563,9 +543,21 @@ function Labels({ pos, layout, layer, extent }: { pos: Map<number, Vec3>; layout
       }
       const x = ((LV.x + 1) / 2) * size.width;
       const y = ((1 - LV.y) / 2) * size.height;
-      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, ${el.dataset.cl ? "4px" : "-100%"})`;
-      el.style.opacity = opacity.toFixed(2);
-      el.style.visibility = "visible";
+      let s = sizes.current.get(el);
+      if (!s || measure) sizes.current.set(el, (s = { w: el.offsetWidth, h: el.offsetHeight }));
+      const cl = el.dataset.cl !== undefined;
+      // Menor puesto, antes elige sitio.
+      wanted.push({ el, x: x - s.w / 2, y: cl ? y + 4 : y - s.h, ...s, opacity, rank: cl ? -1 : (el.dataset.always === "1" ? 0 : 1e6) + camera.position.distanceTo(LW.set(...p)) });
+    }
+    wanted.sort((a, b) => a.rank - b.rank);
+    const placed: typeof wanted = [];
+    for (const q of wanted) {
+      const clash = placed.some((o) => q.x < o.x + o.w && o.x < q.x + q.w && q.y < o.y + o.h && o.y < q.y + q.h);
+      q.el.style.visibility = clash ? "hidden" : "visible";
+      if (clash) continue;
+      placed.push(q);
+      q.el.style.transform = `translate3d(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px, 0)`;
+      q.el.style.opacity = q.opacity.toFixed(2);
     }
   });
   return null;

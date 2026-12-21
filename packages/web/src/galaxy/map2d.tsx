@@ -139,7 +139,7 @@ export function StarMap2D({ game, systems, selected, onSelect }: { game: GameSta
       const b = bySys.get(e.coords.system);
       if (!a || !b) continue;
       const side = WORLD_EVENTS[e.kind].side;
-      const col = side === "enemiga" ? "255,107,107" : side === "amiga" ? "79,209,139" : "255,196,87";
+      const col = side === "enemiga" ? "255,138,43" : side === "amiga" ? "79,209,139" : "255,196,87";
       ctx.strokeStyle = `rgba(${col},0.45)`;
       ctx.lineWidth = 1.2;
       ctx.setLineDash([4, 4]);

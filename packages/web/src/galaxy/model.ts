@@ -4,11 +4,13 @@
  * La escena no decide nada del juego: qué ves, de quién es cada cosa y
  * dónde va cada flota sale de aquí, y esto sale del motor.
  */
-import type { MapRef } from "./objects";
+import { raidHulls, raidSide, sideOf, type MapRef, type Side } from "./objects";
+import { countShips } from "./fleet-view";
+import { UNKNOWN_FLEET, eventHulls, missionHulls, type ModelId } from "./ships";
 import {
   GALAXIES, OBJECTIVES, RAID_SIZE_NAMES, SYSTEMS_PER_GALAXY, WORLD_EVENTS, distance, generateSystem, getPlanet, homePlanet, nestSignal, nestVisible,
-  eventReachable, raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
-  type GameState, type Raid, type StarSystem,
+  eventReachable, eventShipsKnown, raidIntel, raidSize, regionOf, targetCoords, visibleRaids, worldById,
+  type GameState, type Mission, type Raid, type WorldEvent, type StarSystem,
 } from "@nova/engine";
 
 export type Vec3 = [number, number, number];
@@ -24,6 +26,12 @@ export interface Flight {
   /** 0..1: cuánto lleva recorrido. */
   progress: number;
   kind: "propia" | "jugador" | "incursion" | "aliada" | "enemiga" | "neutral";
+  /** De quién es: da el color. */
+  side: Side;
+  /** Naves que van, si se sabe. */
+  ships?: number;
+  /** Naves 3D con las que se dibuja. */
+  hulls?: ModelId[];
   /** Qué es, para abrir su ficha al tocarlo. */
   ref: MapRef;
   /**
@@ -90,6 +98,19 @@ export function regionMarks(game: GameState, systems: StarSystem[]): Map<number,
 
 const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
+/* Cómo se dibuja un vuelo: su bando (color), cuántas naves y con qué modelo. */
+type FlightLook = Pick<Flight, "side" | "ships" | "hulls">;
+export const missionLook = (game: GameState, m: Mission): FlightLook => ({ side: sideOf(game, m.owner), ships: countShips(m.ships), hulls: sideOf(game, m.owner) === "propio" ? missionHulls(m.kind, m.ships) : UNKNOWN_FLEET });
+export const raidLook = (r: Raid): FlightLook => {
+  const side = raidSide(r);
+  const known = (r.intelLevel ?? 0) >= 4;
+  return { side, ships: known ? countShips(r.ships) : undefined, hulls: raidHulls(r) };
+};
+export const eventLook = (game: GameState, e: WorldEvent): FlightLook => {
+  const side = WORLD_EVENTS[e.kind].side;
+  return { side: side === "enemiga" ? "pirata" : side === "amiga" ? "aliado" : "neutral", ships: countShips(eventShipsKnown(e, game)), hulls: eventHulls(e.kind, eventShipsKnown(e, game)) };
+};
+
 /**
  * Vuelos visibles dentro de la región: tus misiones, las incursiones que tus
  * Sensores ya detectaron y el tráfico de los sucesos. Si un extremo cae fuera
@@ -119,11 +140,12 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     const leg = Math.max(1, m.arriveAt - m.departAt);
     const kind = !m.owner || m.owner === game.player.id ? "propia" : "jugador";
     const ref: MapRef = { type: "mision", id: m.id };
+    const look = missionLook(game, m);
     if (m.phase === "ida") {
-      push({ key: `m${m.id}`, from: home.coords.system, to: dest.system, progress: clamp01((now - m.departAt) / leg), kind, ref }, home.coords.galaxy, dest.galaxy);
+      push({ key: `m${m.id}`, from: home.coords.system, to: dest.system, progress: clamp01((now - m.departAt) / leg), kind, ref, ...look }, home.coords.galaxy, dest.galaxy);
     } else {
       const start = m.returnAt - leg;
-      push({ key: `m${m.id}`, from: dest.system, to: home.coords.system, progress: clamp01((now - start) / leg), kind, ref }, dest.galaxy, home.coords.galaxy);
+      push({ key: `m${m.id}`, from: dest.system, to: home.coords.system, progress: clamp01((now - start) / leg), kind, ref, ...look }, dest.galaxy, home.coords.galaxy);
     }
   }
 
@@ -139,7 +161,7 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     }
     if (dst.galaxy !== gal || !inRegion.has(dst.system)) continue;
     const progress = clamp01((now - r.launchAt) / Math.max(1, r.arriveAt - r.launchAt));
-    const base = { key: `r${r.id}`, to: dst.system, progress, kind: "incursion" as const, ref: { type: "incursion", id: r.id } as MapRef };
+    const base = { key: `r${r.id}`, to: dst.system, progress, kind: "incursion" as const, ref: { type: "incursion", id: r.id } as MapRef, ...raidLook(r) };
     const known = raidIntel(r).source !== undefined;
     const src = known ? (r.worldId ? worldById(game, r.worldId)?.coords : game.nests.find((n) => n.id === r.nestId)?.coords) : undefined;
     if (src && src.galaxy === gal && inRegion.has(src.system) && src.system !== dst.system) out.push({ ...base, from: src.system });
@@ -150,7 +172,7 @@ export function regionFlights(game: GameState, systems: StarSystem[]): Flight[] 
     if (e.done || !e.from || e.departAt == null || e.arriveAt == null || e.departAt > now || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
     const kind = side === "enemiga" ? "enemiga" : side === "amiga" ? "aliada" : "neutral";
-    push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id } }, e.from.galaxy, e.coords.galaxy);
+    push({ key: `e${e.id}`, from: e.from.system, to: e.coords.system, progress: clamp01((now - e.departAt) / Math.max(1, e.arriveAt - e.departAt)), kind, ref: { type: "suceso", id: e.id }, ...eventLook(game, e) }, e.from.galaxy, e.coords.galaxy);
   }
   return out;
 }

@@ -9,14 +9,15 @@
  * su propio color, aunque hoy en la partida para uno no exista.
  */
 import {
-  DIPLO_STATUS, WORLD_EVENTS, diploStatus, eventReachable, getPlanet, nestSignal, nestVisible, raidTitle, targetCoords, visibleRaids,
-  type GameState, type MissionTarget, type Planet, type StarSystem,
+  DIPLO_STATUS, WORLD_EVENTS, diploStatus, eventReachable, eventShipsKnown, getPlanet, nestSignal, nestVisible, raidIntel, raidTitle, targetCoords, visibleRaids,
+  type GameState, type MissionTarget, type Planet, type Raid, type StarSystem,
 } from "@nova/engine";
 import { debrisLeft } from "../reports-groups";
 import { countShips as count, dockedFleet } from "./fleet-view";
+import { UNKNOWN_FLEET, UNKNOWN_PIRATES, eventHulls, formation, missionHulls, type ModelId } from "./ships";
 
 export type Side = "propio" | "jugador" | "aliado" | "enemigo" | "pirata" | "neutral";
-export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "bloqueo" | "batalla" | "escombros" | "nido" | "senal" | "mundo" | "suceso";
+export type MapObjectKind = "atracada" | "mineria" | "orbita" | "incursion" | "bloqueo" | "batalla" | "escombros" | "nido" | "senal" | "mundo" | "suceso" | "puesto";
 
 export type MapRef =
   | { type: "planeta"; id: string }
@@ -49,6 +50,8 @@ export interface MapObject {
   ships: number;
   /** Dónde está dentro del sistema. */
   spot: Spot;
+  /** Naves 3D con las que se dibuja, si tiene. */
+  hulls?: ModelId[];
 }
 
 /** Un sitio dentro de un sistema: una posición orbital (0: la estrella) y, si se sabe, el cuerpo, el cúmulo o el nido. */
@@ -78,19 +81,53 @@ export function targetSpot(game: GameState, t: MissionTarget): Spot {
   return { position };
 }
 
-/**
- * Lo que se dibuja sobre cada estrella en la vista de la región. Lo tuyo
- * (flotas atracadas, mineras, en órbita) no: solo se ve al entrar en el
- * sistema, junto a su planeta. Aquí queda lo que pide atención.
- */
-export const regionIcons = (objects: MapObject[]): MapObject[] => objects.filter((o) => o.side !== "propio");
+/** Flotas y escombros: en la región van en la etiqueta del sistema, no como iconos sueltos. */
+const FLEET_KINDS: ReadonlySet<MapObjectKind> = new Set(["atracada", "mineria", "orbita", "incursion", "bloqueo"]);
 
-/** Naves tuyas en cada sistema (atracadas o trabajando), para el número de su etiqueta. */
-export function ownShips(objects: MapObject[]): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const o of objects) if (o.side === "propio") out.set(o.system, (out.get(o.system) ?? 0) + o.ships);
+/** Lo que se dibuja bajo cada estrella en la vista de la región: tus puestos, nidos, mundos y sucesos. */
+export const regionIcons = (objects: MapObject[]): MapObject[] => objects.filter((o) => !FLEET_KINDS.has(o.kind) && o.kind !== "escombros");
+
+/** Un dato de la etiqueta de un sistema: las flotas de un bando o que hay escombros. */
+export interface SystemBadge {
+  kind: "flota" | "ataque" | "bloqueo" | "escombros";
+  side: Side;
+  /** Naves (0: no se sabe). */
+  ships: number;
+  /** Lo que abre al tocarlo. */
+  refs: MapRef[];
+}
+
+const BADGE_ORDER: SystemBadge["kind"][] = ["ataque", "bloqueo", "flota", "escombros"];
+
+/** Qué flotas (sumadas por bando) y qué escombros hay en cada sistema, con lo urgente primero. */
+export function systemBadges(objects: MapObject[]): Map<number, SystemBadge[]> {
+  const out = new Map<number, SystemBadge[]>();
+  for (const o of objects) {
+    // Una patrulla o un convoy también es una flota si es de un bando claro.
+    const escort = o.kind === "suceso" && !!o.hulls && o.side !== "neutral";
+    if (!FLEET_KINDS.has(o.kind) && o.kind !== "escombros" && !escort) continue;
+    const kind = o.kind === "incursion" ? "ataque" : o.kind === "bloqueo" ? "bloqueo" : o.kind === "escombros" ? "escombros" : "flota";
+    const list = out.get(o.system) ?? [];
+    out.set(o.system, list);
+    const same = list.find((b) => b.kind === kind && b.side === o.side);
+    if (same) {
+      same.ships += o.ships;
+      same.refs.push(o.ref);
+    } else list.push({ kind, side: o.side, ships: o.ships, refs: [o.ref] });
+  }
+  for (const list of out.values()) list.sort((a, b) => BADGE_ORDER.indexOf(a.kind) - BADGE_ORDER.indexOf(b.kind));
   return out;
 }
+
+/** Quién ataca: pirata, salvo que tus Sensores ya sepan que es una civilización. */
+export const raidSide = (r: Raid): Side => (r.worldId && raidIntel(r).source !== undefined ? "enemigo" : "pirata");
+
+/** Las naves de un ataque: con pocos Sensores, unas cualesquiera. */
+export const raidHulls = (r: Raid): ModelId[] => {
+  const pirate = raidSide(r) === "pirata";
+  if ((r.intelLevel ?? 0) < 4) return pirate ? UNKNOWN_PIRATES : UNKNOWN_FLEET;
+  return formation(r.ships, pirate ? "pirata" : undefined);
+};
 
 /** ¿Es tuyo? (en multijugador, lo de otro jugador es «jugador»). */
 export const sideOf = (game: GameState, owner: string | undefined): Side => (!owner || owner === game.player.id ? "propio" : "jugador");
@@ -106,7 +143,7 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     // Solo la flota que puede defender: mineras, cargueros y sondas aparcados no son una flota atracada.
     const n = count(dockedFleet(p).fleet);
     if (n > 0 && here(p.coords)) {
-      out.push({ key: `p${p.id}`, galaxy: gal, system: p.coords.system, kind: "atracada", side: sideOf(game, p.owner), ref: { type: "planeta", id: p.id }, label: `Flota atracada en ${p.name}`, ships: n, spot: planetSpot(p) });
+      out.push({ key: `p${p.id}`, galaxy: gal, system: p.coords.system, kind: "atracada", side: sideOf(game, p.owner), ref: { type: "planeta", id: p.id }, label: `Flota atracada en ${p.name}`, ships: n, spot: planetSpot(p), hulls: sideOf(game, p.owner) === "propio" ? formation(dockedFleet(p).fleet) : UNKNOWN_FLEET });
     }
   }
   for (const m of game.missions) {
@@ -120,20 +157,27 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     if (!here(c)) continue;
     out.push({
       key: `o${m.id}`, galaxy: gal, system: c.system, kind: m.kind === "mineria" ? "mineria" : "orbita", side: sideOf(game, m.owner),
-      ref: { type: "mision", id: m.id }, label: m.kind === "mineria" ? "Flota minera trabajando" : "Flota en órbita", ships: count(m.ships), spot: targetSpot(game, m.target),
+      ref: { type: "mision", id: m.id }, label: m.kind === "mineria" ? "Flota minera trabajando" : "Flota en órbita", ships: count(m.ships), spot: targetSpot(game, m.target), hulls: sideOf(game, m.owner) === "propio" ? missionHulls(m.kind, m.ships) : UNKNOWN_FLEET,
     });
   }
   // Incursiones que tus Sensores ya ven, sobre el sistema que atacan.
   for (const r of visibleRaids(game)) {
     const p = game.planets.find((x) => x.id === r.planetId);
     if (!p || !here(p.coords)) continue;
-    out.push({ key: `r${r.id}`, galaxy: gal, system: p.coords.system, kind: "incursion", side: "enemigo", ref: { type: "incursion", id: r.id }, label: raidTitle(r), ships: (r.intelLevel ?? 0) >= 4 ? count(r.ships) : 0, spot: planetSpot(p) });
+    out.push({ key: `r${r.id}`, galaxy: gal, system: p.coords.system, kind: "incursion", side: raidSide(r), ref: { type: "incursion", id: r.id }, label: raidTitle(r), ships: (r.intelLevel ?? 0) >= 4 ? count(r.ships) : 0, spot: planetSpot(p), hulls: raidHulls(r) });
   }
   // Bloqueos en marcha: la flota que se quedó en la órbita de tu mundo.
   for (const b of game.blockades ?? []) {
     const p = game.planets.find((x) => x.id === b.planetId);
     if (!p || !here(p.coords)) continue;
-    out.push({ key: `b${b.id}`, galaxy: gal, system: p.coords.system, kind: "bloqueo", side: "enemigo", ref: { type: "bloqueo", id: b.id }, label: `${p.name} bloqueado por ${b.name}`, ships: count(b.ships), spot: planetSpot(p) });
+    out.push({ key: `b${b.id}`, galaxy: gal, system: p.coords.system, kind: "bloqueo", side: b.nestId ? "pirata" : "enemigo", ref: { type: "bloqueo", id: b.id }, label: `${p.name} bloqueado por ${b.name}`, ships: count(b.ships), spot: planetSpot(p), hulls: formation(b.ships, b.nestId ? "pirata" : undefined) });
+  }
+  // Tus puestos avanzados: uno por sistema, con la estación.
+  const posts = new Set<number>();
+  for (const p of game.planets) {
+    if (p.kind !== "puesto" || !here(p.coords) || posts.has(p.coords.system) || sideOf(game, p.owner) !== "propio") continue;
+    posts.add(p.coords.system);
+    out.push({ key: `a${p.id}`, galaxy: gal, system: p.coords.system, kind: "puesto", side: "propio", ref: { type: "cuerpo", galaxy: gal, system: p.coords.system, id: p.body }, label: p.name, ships: 0, spot: planetSpot(p), hulls: ["estacion"] });
   }
   // Escombros de una batalla: en la órbita de un planeta o en un nido que conoces.
   for (const p of game.planets) {
@@ -162,7 +206,7 @@ export function regionObjects(game: GameState, systems: StarSystem[]): MapObject
     // Un suceso al que ya no llegas a tiempo sale del mapa.
     if (e.done || e.kind === "senales" || !here(e.coords) || !eventReachable(game, e)) continue;
     const side = WORLD_EVENTS[e.kind].side;
-    out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: e.sides || e.kind === "guerra_piratas" ? "batalla" : "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "enemigo" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(e.ships), spot: { position: e.coords.position } });
+    out.push({ key: `e${e.id}`, galaxy: gal, system: e.coords.system, kind: e.sides || e.kind === "guerra_piratas" ? "batalla" : "suceso", side: side === "amiga" ? "aliado" : side === "enemiga" ? "pirata" : "neutral", ref: { type: "suceso", id: e.id }, label: e.title, ships: count(eventShipsKnown(e, game) ?? {}), spot: { position: e.coords.position }, hulls: eventHulls(e.kind, eventShipsKnown(e, game)) });
   }
   return out;
 }
@@ -173,7 +217,7 @@ export function dangerSystems(objects: MapObject[], raidTargets: Iterable<number
   for (const s of raidTargets) out.set(s, "rojo");
   for (const o of objects) if (o.kind === "incursion" || o.kind === "bloqueo") out.set(o.system, "rojo");
   for (const o of objects) {
-    if (o.kind === "nido" || ((o.kind === "suceso" || o.kind === "batalla") && o.side === "enemigo")) out.set(o.system, "rojo");
+    if (o.kind === "nido" || ((o.kind === "suceso" || o.kind === "batalla") && o.side === "pirata")) out.set(o.system, "rojo");
     else if (o.kind === "senal" && !out.has(o.system)) out.set(o.system, "ambar");
   }
   return out;
