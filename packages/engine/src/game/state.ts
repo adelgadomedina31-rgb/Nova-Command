@@ -2,7 +2,7 @@ import { BUILDING_IDS, HOME_FIELDS, START_CREDITS, type BodyOwnership, type Buil
 import { generateSystem, moonSize, systemKey, type MoonSize } from "../data/universe";
 import { NEST_TYPE_IDS, NEST_TYPES, PIRATE_NAMES, PIRATE_TIERS, PIRATES, type AttackObjective, type NestTypeId } from "../data/pirates";
 import type { FacilityId } from "../data/production";
-import type { BattleResult, FireOrder, FleetStance } from "../combat/types";
+import type { BattleResult, FireOrder, FleetStance, SquadronInput } from "../combat/types";
 import type { MaterialId } from "../data/materials";
 import type { Doctrine, OrbitalPosture } from "../data/terrain";
 import { TECH_IDS, type TechId } from "../data/research";
@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 31;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -133,6 +133,8 @@ export interface PlanetGuard {
   doctrine: Doctrine;
   /** Fase 8: orden de fuego de la flota defensora. */
   fireOrder?: FireOrder;
+  /** Escuadrones de la flota defensora: la estrategia que sigue ante cualquier ataque (v31). */
+  squadrons?: SquadronInput[];
   /** Orden para el resto de naves atracadas (también las civiles). */
   others: DockedOrder;
   /** Formación de la flota defensora. */
@@ -450,6 +452,8 @@ export interface Mission {
   escortOf?: number;
   /** Sin cuartel: si tras las rondas hay empate, se reagrupa y vuelve a atacar hasta un resultado definitivo. */
   noQuarter?: boolean;
+  /** Escuadrones con órdenes propias (de la flota organizada al salir, v31). */
+  squadrons?: SquadronInput[];
   /** Fase 8B: va en convoy con las demás flotas de su ataque conjunto (comparten el hélix tras la batalla). */
   convoy?: boolean;
 }
@@ -499,6 +503,8 @@ export interface FleetGroup {
   /** Fase 8: orden de fuego y papel entre flotas por defecto. */
   fireOrder?: FireOrder;
   fleetStance?: FleetStance;
+  /** Escuadrones dentro de la flota, con su orden (v31). */
+  squadrons?: SquadronInput[];
 }
 
 export interface Raid {

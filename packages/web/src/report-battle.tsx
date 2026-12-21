@@ -7,6 +7,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { FAMILIES, ITEM_NAMES, type BattleReport, type SideResult, type WeaponFamily } from "@nova/engine";
 import { compact, num } from "./format";
 import { unitName } from "./army";
+import { SquadronReport } from "./squadrons";
 import {
   CAT_NAMES, battleSummary, catCount, roundLosses,
   type BattleSummary, type CatTally, type ClassTally, type FleetTally, type SideTally, type Tally, type VersusRow,
@@ -279,6 +280,8 @@ export function BattleSummaryView({ report: r, kind, when, debris, chips = [] }:
       </section>
 
       <Versus s={s} />
+
+      {!s.npc && r.battle && <SquadronReport side={r.battle[s.meKey]} fleetNames={r.fleetNames} />}
 
       <section className="rb-card">
         <h2>Momentos clave</h2>

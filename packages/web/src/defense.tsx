@@ -16,6 +16,7 @@ import { unitName } from "./army";
 import { DOCTRINE_TEXT, MissionComposer, ShipList, type Plan } from "./military";
 import { FormationPicker, slotsOf } from "./formations";
 import { FleetGroupEditor, ShipChips } from "./fleetforce";
+import { SquadronEditor } from "./squadrons";
 
 /** Lo que tus sensores saben de una incursión (según el nivel con que la detectaron). */
 export function RaidIntelBlock({ raid, chips, game }: { raid: Raid; chips?: boolean; game?: GameState }) {
@@ -244,6 +245,7 @@ export function GuardView({ game, planet, act }: { game: GameState; planet: Plan
             </div>
             <div className="lbl mt">Formación</div>
             <FormationPicker game={game} value={g.formation ?? "pantalla"} onChange={(id) => set({ formation: id })} act={act} slots={slotsOf(Object.keys(prev.ships))} />
+            <SquadronEditor title="Estrategia de escuadrones ante cualquier ataque" classes={Object.keys(prev.ships)} value={g.squadrons} onChange={(next) => set({ squadrons: next })} />
             <div className="guard-sum">
               <div><b className="mono">{num(prev.count)}</b><span className="small muted">naves{damagedWar > 0 ? ` (${damagedWar} dañadas)` : ""}</span></div>
               <div>

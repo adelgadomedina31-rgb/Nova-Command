@@ -11,7 +11,7 @@ import { SHIP_CLASSES, armorOf, combatBurnOf, hullClassOf, type ShipClass, type 
 import { ROWS, type Row } from "../data/formations";
 import { DOCTRINE_MATRIX, TERRAINS, type Terrain } from "../data/terrain";
 import { unitGoodsCost, type MaterialId } from "../data/materials";
-import type { BattleInput, BattleResult, ClassLosses, EwarStats, FireOrder, FireStats, FleetInput, FleetStats, SideInput, SideKey, SideResult } from "./types";
+import type { BattleInput, BattleResult, ClassLosses, EscortTarget, EwarStats, FireOrder, FireStats, FleetInput, FleetStats, SideInput, SideKey, SideResult, SquadronInput, SquadronResult, SquadronTarget } from "./types";
 
 /** Constantes de equilibrio (todas en un sitio para ajustarlas con el simulador). */
 export const COMBAT = {
@@ -140,6 +140,32 @@ export const COMBAT = {
   mono: { share: 0.6, minPoints: 12, damage: 0.9 },
   /** Fase 8: parte de los materiales manufacturados (placas, componentes, imanes) que queda en los escombros. */
   debrisGoods: 0.15,
+  /**
+   * Naves inutilizadas: siguen en el campo como pecios y se pueden rematar
+   * (peso de blanco reducido: el enemigo prefiere lo que aún dispara).
+   */
+  disabledTargetWeight: 0.25,
+  /** Escuadrones (órdenes dentro de la flota). */
+  squadron: {
+    /** Escoltando bajo la antiaérea de sus naves: el enemigo le acierta un 40 % menos… */
+    escortHit: 0.6,
+    /** …y lo elige como blanco la mitad de las veces. */
+    escortWeight: 0.5,
+    /** Parte del fuego de cazas enemigos contra lo escoltado que desvían (con tantos cazas como el enemigo). */
+    screenMax: 0.5,
+    /** La reserva entra cuando los cazas enemigos ya no la superan más de esto (2 a 1) o les queda la mitad… */
+    reserveOdds: 2,
+    reserveEnemyFighters: 0.5,
+    /** …y a la antiaérea enemiga le queda como mucho esta parte (o cuando a tu línea le queda la mitad). */
+    reserveEnemyFlak: 0.5,
+    /** …o cuando a tu línea le queda esta parte de sus puntos. */
+    reserveOwnLine: 0.5,
+    /** Peso extra al blanco preferido del escuadrón. */
+    target: 3,
+    /** Al retirarse por bajas, probabilidad de caer al romper el contacto (más un cuarto del casco perdido). */
+    breakOffLoss: 0.05,
+    breakOffDamaged: 0.25,
+  },
 };
 
 /** Idoneidad de un arma por tamaño contra cada tipo de blanco (control de tiro). */
@@ -202,6 +228,30 @@ interface Unit {
   exposure: number;
   /** Rendimiento por flota de una sola clase (0,9) o 1. */
   mono: number;
+  /** Escuadrón al que pertenece (índice en `SideState.squads`) o −1. */
+  sq: number;
+  /** En la reserva de su escuadrón: fuera del combate hasta que entra. */
+  held: boolean;
+  /** Puntería que conserva el enemigo contra ella esta ronda (escolta bajo la antiaérea: 0,6). */
+  cover: number;
+}
+
+/** Estado de un escuadrón en la batalla. */
+interface SquadState {
+  fleet: number;
+  input: SquadronInput;
+  units: Unit[];
+  enteredRound?: number;
+  brokeOffRound?: number;
+  screened: number;
+}
+
+/** Escolta activa esta ronda: lo que protege, quién escolta y la probabilidad de interponerse. */
+interface EscortCover {
+  sq: SquadState;
+  covers: Set<Unit>;
+  escorts: Unit[];
+  q: number;
 }
 
 interface FleetState {
@@ -257,9 +307,39 @@ interface SideState {
   ewar: EwarStats;
   hasEwar: boolean;
   flagLostRound?: number;
+  squads: SquadState[];
+  /** Cazas de combate y antiaérea al empezar (para la reserva enemiga). */
+  fightersStart: number;
+  flakStart: number;
 }
 
 const emptyEwar = (): EwarStats => ({ painted: 0, paintedKilled: 0, jammed: 0, jamMisses: 0, webbed: 0, trapped: 0, heldRetreat: 0, coverage: { paint: 0, ecm: 0, web: 0 } });
+
+/** Escuadrón (índice en la flota) de una clase: el primero que la incluye, o −1. */
+function squadIndex(list: SquadronInput[] | undefined, classId: string): number {
+  if (!list) return -1;
+  return list.findIndex((s) => s.classes.includes(classId));
+}
+
+const isFighter = (u: Unit) => u.cls.tags.includes("caza") && !u.cls.immobile;
+
+/** ¿Está este blanco entre lo que escolta un escuadrón? (nunca otros cazas ni defensas fijas). */
+function escortCovers(target: EscortTarget, u: Unit): boolean {
+  if (isFighter(u) || u.cls.immobile) return false;
+  if (target === "flota") return true;
+  return u.cls.combatant && hullClassOf(u.cls) === target;
+}
+
+/** ¿Es este blanco del grupo que prefiere un escuadrón? */
+function inSquadTarget(t: SquadronTarget, u: Unit): boolean {
+  switch (t) {
+    case "cazas": return isFighter(u);
+    case "escoltas": return inOrderGroup("cazar_escoltas", u, 0);
+    case "capitales": { const c = suitCol(u.cls); return c === "L" || c === "XL"; }
+    case "logistica": return inOrderGroup("atacar_logistica", u, 0);
+    default: return false;
+  }
+}
 
 /** Fase 8: cobertura e intensidad de una guerra electrónica de esta potencia contra un grupo de estos puntos. */
 export function ewarReach(power: number, groupPoints: number): { coverage: number; intensity: number } {
@@ -304,7 +384,7 @@ export function shieldBonusFor(bonus: SideInput["bonus"] | undefined, cls: ShipC
 const level = (s: { level: number; stars: number }) => s.level + s.stars / 6;
 const active = (u: Unit) => !u.dead && !u.disabled && !u.lostInRetreat && !u.escaped;
 /** En pie y en la batalla esta ronda (no en la reserva que espera). */
-const fighting = (u: Unit) => active(u) && !u.waiting;
+const fighting = (u: Unit) => active(u) && !u.waiting && !u.held;
 const points = (units: Unit[]) => units.reduce((a, u) => a + (active(u) && u.cls.combatant ? u.cls.sizePoints : 0), 0);
 
 export function commandLimit(nc: number): number {
@@ -338,6 +418,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
       }).filter((a) => a.id !== "estandar");
       const maxHull = cls.hull * (1 + (input.bonus?.hull ?? 0));
       const armor = armorOf(cls) * (1 + (input.bonus?.armor ?? 0));
+      const sqi = squadIndex(f.squadrons, g.classId);
       for (let i = 0; i < g.count; i++) {
         units.push({
           id: nextId.v++, side: key, fleet: fi, cls, ep: level(g.pilots), ammo,
@@ -345,6 +426,7 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
           dead: false, disabled: false, lostInRetreat: false, escaped: false, layer: f.layer ?? 0, engaged: false, waiting: false, spentOnce: false,
           row: f.rows?.[g.classId] ?? (cls.combatant || cls.immobile ? "linea" : "retaguardia"), sub: {}, projected: 0, armor,
           paint: 0, jam: 0, web: 0, flag: false, accBonus: 0, exposure: 1, mono: 1,
+          sq: sqi, held: false, cover: 1,
         });
       }
     }
@@ -380,6 +462,20 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
       for (const x of mine) if ((x.cls.variantOf ?? x.cls.id) === k) x.mono = COMBAT.mono.damage;
     }
   });
+  // Escuadrones: uno por cada orden de cada flota (la reserva empieza fuera del combate).
+  const squads: SquadState[] = [];
+  const sqMap = new Map<string, number>();
+  input.fleets.forEach((f, fi) => (f.squadrons ?? []).forEach((sq, k) => {
+    sqMap.set(`${fi}:${k}`, squads.length);
+    squads.push({ fleet: fi, input: sq, units: [], screened: 0 });
+  }));
+  for (const u of units) {
+    if (u.sq < 0) continue;
+    const i = sqMap.get(`${u.fleet}:${u.sq}`)!;
+    u.sq = i;
+    squads[i]!.units.push(u);
+    if (squads[i]!.input.order === "reserva" && u.cls.combatant && !u.cls.immobile) u.held = true;
+  }
   const maxNc = Math.max(0, ...fleets.map((f) => f.nc));
   const side: SideState = {
     key, input, fleets, units,
@@ -388,7 +484,9 @@ function buildSide(key: SideKey, input: SideInput, nextId: { v: number }): SideS
     retreated: false, startPoints: 0, kineticShots: 0, supplyUsed: emptySupplies(), specialUsed: 0, ammoShots: {}, fire: {}, roundFire: { shots: 0, hits: 0, damage: 0 },
     pd: 0, intercepted: 0, missilesFaced: 0, heldFire: 0, roundIntercepted: 0, repaired: { hull: 0, shield: 0 }, roundRepaired: { hull: 0, shield: 0 }, subsystems: {},
     ewar: emptyEwar(), hasEwar: units.some((u) => !!u.cls.ewar),
+    squads, fightersStart: units.filter((u) => u.cls.combatant && isFighter(u)).length, flakStart: 0,
   };
+  side.flakStart = flakOf(side);
   side.startPoints = points(units);
   return side;
 }
@@ -411,7 +509,7 @@ function engaged(side: SideState, frontage: number, layer?: number, xlEvery?: nu
   const xlMax = xlCap(frontage, xlEvery);
   let xl = 0;
   for (const u of side.units) {
-    if (!active(u) || !u.cls.combatant) continue;
+    if (!active(u) || !u.cls.combatant || u.held) continue;
     if (layer !== undefined && u.layer !== layer) continue;
     const room = u.cls.tags.includes("caza") && !u.cls.immobile ? u.cls.sizePoints * COMBAT.fighterFrontage : u.cls.sizePoints;
     if (used + room > frontage + 1e-9) continue;
@@ -433,7 +531,7 @@ function suitCol(c: ShipClass): "caza" | "S" | "M" | "L" | "XL" {
 }
 
 /** Orden de fuego de quien apunta (con el grupo más pesado a la vista, para el fuego concentrado). */
-interface AimOrder { order: FireOrder; heaviest: number }
+interface AimOrder { order: FireOrder; heaviest: number; prio?: SquadronTarget }
 
 /** Peso de un blanco para un arma: idoneidad por tamaño, preferencias, fila expuesta, daño acumulado, orden de fuego y guerra electrónica. */
 function targetWeight(w: Weapon, t: Unit, frontAlive: boolean, ord?: AimOrder): number {
@@ -451,6 +549,9 @@ function targetWeight(w: Weapon, t: Unit, frontAlive: boolean, ord?: AimOrder): 
   if (t.paint > 0) wt *= 1 + COMBAT.ewar.paint.weight * t.paint * (order === "concentrado" ? 2 : 1);
   if (order !== "equilibrado" && inOrderGroup(order, t, ord!.heaviest)) wt *= COMBAT.fireOrder.group;
   if (order === "concentrado") wt *= 1 + COMBAT.fireOrder.focusDamagedExtra * hurt;
+  if (ord?.prio && ord.prio !== "auto" && inSquadTarget(ord.prio, t)) wt *= COMBAT.squadron.target;
+  // Un pecio inutilizado se remata, pero después de lo que aún dispara.
+  if (t.disabled) wt *= COMBAT.disabledTargetWeight;
   return wt;
 }
 
@@ -635,7 +736,7 @@ function hitP(shooter: Unit, w: Weapon, fam: WeaponFamily, ammo: AmmoType, targe
   }
   const paint = target.paint;
   const base = tMul * hitChance(shooter.ep, target.ep, ammo.accuracy + (shooter.cls.accuracy ?? 0) + shooter.accBonus + COMBAT.ewar.paint.accuracy * paint, tAcc);
-  const p = jam * base * (1 - evasionOf(target.cls) * (1 - trackingOf(w)) * (1 - COMBAT.ewar.paint.evasionCut * paint)) * vsFighterFactor(w, fam, ammo, target.cls) * interdict;
+  const p = jam * base * (1 - evasionOf(target.cls) * (1 - trackingOf(w)) * (1 - COMBAT.ewar.paint.evasionCut * paint)) * vsFighterFactor(w, fam, ammo, target.cls) * interdict * target.cover;
   return Math.min(COMBAT.maxAccuracy, p);
 }
 
@@ -866,6 +967,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
     for (const u of def.units) u.waiting = !u.cls.immobile && u.layer > l0;
   }
   snapshot(0);
+  const lineStart = { atacante: points(att.units.filter((u) => !u.held)), defensor: points(def.units.filter((u) => !u.held)) };
   const approach = Math.max(0, input.approach ?? 0);
   /** En asedio, cuando la flota defensora huye, la moral del defensor deja de contar (las defensas no huyen). */
   let defenderMoraleOff = false;
@@ -888,10 +990,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
     const inFight = (s: SideState, u: Unit) => !layered || s !== def || u.layer <= frontLayer || u.cls.immobile;
     const fightPoints = (s: SideState) => points(s.units.filter((u) => inFight(s, u)));
     const fightStart = (s: SideState) => s.units.reduce((x, u) => x + (u.cls.combatant && inFight(s, u) ? u.cls.sizePoints : 0), 0);
+    // Escuadrones en reserva: entran cuando toca (ver COMBAT.squadron).
+    for (const s of sides) releaseReserves(s, enemyOf(s), round, lineStart[s.key]);
     for (const s of sides)
       for (const u of s.units) {
         u.waiting = !inFight(s, u);
-        if (active(u) && !u.waiting) u.engaged = true;
+        if (active(u) && !u.waiting && !u.held) u.engaged = true;
       }
     // 1. Escudos: llenos en la primera ronda (y al reagruparse); después recargan
     // una parte (a la mitad de tope con el generador dañado), más lo que proyecten
@@ -941,7 +1045,10 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const line = front[e.key];
       const support = e.units.filter((u) => active(u) && !u.cls.combatant && (!layered || e !== def || u.layer <= frontLayer));
       const lineBroken = fightPoints(e) < fightStart(e) / 2;
-      return lineBroken ? [...line, ...support] : line;
+      // Pecios: las naves inutilizadas siguen ahí y se pueden rematar.
+      const wrecks = e.units.filter((u) => u.disabled && !u.dead && !u.lostInRetreat && !u.escaped && !u.cls.immobile && u.cls.combatant && (!layered || e !== def || u.layer <= frontLayer));
+      const base = lineBroken ? [...line, ...support] : line;
+      return wrecks.length > 0 ? [...base, ...wrecks] : base;
     };
     /**
      * Defensas fijas del defensor en capas de más atrás (órbita y superficie):
@@ -976,7 +1083,27 @@ export function resolveBattle(input: BattleInput): BattleResult {
         }
       });
     }
-    for (const s of sides) applyEwar(rng, s, enemyOf(s), targetsFor(s));
+    for (const s of sides) applyEwar(rng, s, enemyOf(s), targetsFor(s).filter(active));
+    // Escuadrones de escolta: bajo la antiaérea de lo que escoltan (si sigue en pie).
+    const escortCovers_: Record<SideKey, EscortCover[]> = { atacante: [], defensor: [] };
+    for (const s of sides) {
+      for (const u of s.units) u.cover = 1;
+      const enemyFighters = enemyOf(s).units.filter((u) => fighting(u) && u.cls.combatant && isFighter(u)).length;
+      for (const sq of s.squads) {
+        if (sq.input.order !== "escoltar") continue;
+        const escorts = sq.units.filter(fighting);
+        if (escorts.length === 0) continue;
+        const target = sq.input.escort ?? "flota";
+        const covers = new Set(s.units.filter((u) => u.fleet === sq.fleet && u.sq !== s.squads.indexOf(sq) && fighting(u) && escortCovers(target, u)));
+        if (covers.size === 0) continue;
+        for (const u of escorts) {
+          u.cover = COMBAT.squadron.escortHit;
+          u.exposure *= COMBAT.squadron.escortWeight;
+        }
+        const q = COMBAT.squadron.screenMax * Math.min(1, escorts.length / Math.max(1, enemyFighters));
+        escortCovers_[s.key].push({ sq, covers, escorts, q });
+      }
+    }
     /** Escoltas: por flota protegida, la probabilidad de desviar un disparo y las flotas que la protegen. */
     const guards: Record<SideKey, Map<number, { q: number; fleets: number[] }>> = { atacante: new Map(), defensor: new Map() };
     for (const s of sides) {
@@ -1015,7 +1142,18 @@ export function resolveBattle(input: BattleInput): BattleResult {
       const aims = new Map<number, Map<Weapon, Aim>>();
       const worthAims = new Map<number, Map<Weapon, { key: string; aim: Aim }>>();
       const heaviest = heaviestCol(candidates);
-      const ords = s.fleets.map((f): AimOrder => ({ order: f.input.fireOrder ?? "equilibrado", heaviest }));
+      const ordCache = new Map<number, AimOrder>();
+      const ordOf = (u: Unit): AimOrder => {
+        const key = u.fleet * 1000 + u.sq + 1;
+        let o = ordCache.get(key);
+        if (!o) {
+          const prio = u.sq >= 0 ? s.squads[u.sq]!.input.target : undefined;
+          ordCache.set(key, (o = { order: s.fleets[u.fleet]!.input.fireOrder ?? "equilibrado", heaviest, ...(prio && prio !== "auto" ? { prio } : {}) }));
+        }
+        return o;
+      };
+      const aimKey = (u: Unit) => u.fleet * 1000 + u.sq + 1;
+      const enemyEscorts = escortCovers_[enemy.key];
       const flankCands = (() => {
         if (!flanking[s.key].some(Boolean)) return candidates;
         const extra = enemy.units.filter((u) => active(u) && !u.cls.combatant && alive(u) && (!layered || enemy !== def || u.layer <= frontLayer) && !candidates.includes(u));
@@ -1040,11 +1178,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
         const mult = s.fleets[shooter.fleet]!.multiplier * ROWS[shooter.row].damage * (shooter.sub.armas ? 0.5 : 1) * shooter.mono;
         const fs = s.fleets[shooter.fleet]!;
         const flank = flanking[s.key][shooter.fleet] === true;
-        const ord = ords[shooter.fleet]!;
-        let aim = aims.get(shooter.fleet);
-        if (!aim) aims.set(shooter.fleet, (aim = new Map()));
-        let worthAim = worthAims.get(shooter.fleet);
-        if (!worthAim) worthAims.set(shooter.fleet, (worthAim = new Map()));
+        const ord = ordOf(shooter);
+        const ak = aimKey(shooter);
+        let aim = aims.get(ak);
+        if (!aim) aims.set(ak, (aim = new Map()));
+        let worthAim = worthAims.get(ak);
+        if (!worthAim) worthAims.set(ak, (worthAim = new Map()));
         const enemyFront = flank ? false : frontAlive[enemy.key];
         let usedOnce = false;
         for (const w of shooter.cls.weapons) {
@@ -1102,6 +1241,17 @@ export function resolveBattle(input: BattleInput): BattleResult {
                 if (pick) {
                   target = pick;
                   screened = true;
+                }
+              }
+              // Escuadrones de escolta: sus cazas salen al paso de los cazas enemigos que van a por lo escoltado.
+              if (!screened && enemyEscorts.length > 0 && isFighter(shooter)) {
+                for (const ec of enemyEscorts) {
+                  if (!ec.covers.has(target) || !rng.chance(ec.q)) continue;
+                  const live = ec.escorts.filter((u) => u.hull > 0);
+                  if (live.length === 0) break;
+                  target = live[rng.int(live.length)]!;
+                  ec.sq.screened++;
+                  break;
                 }
               }
               if (usesAmmoFamily(fam)) {
@@ -1185,6 +1335,12 @@ export function resolveBattle(input: BattleInput): BattleResult {
     const lostNow: Record<SideKey, Record<string, number>> = { atacante: {}, defensor: {} };
     for (const s of sides) {
       for (const u of s.units) {
+        // Un pecio rematado pasa a destruido (ya contó como baja al quedar inutilizado).
+        if (u.disabled && !u.dead && !u.lostInRetreat && !u.escaped && u.hull <= 0) {
+          u.dead = true;
+          u.disabled = false;
+          continue;
+        }
         if (!active(u)) continue;
         if (u.hull <= 0) u.dead = true;
         else if (u.hull < COMBAT.disabledBelow * u.maxHull) u.disabled = true;
@@ -1214,6 +1370,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
       // Fase 8: ver caer la nave insignia hunde la moral.
       if (s.flagLostRound === round) s.morale -= COMBAT.flagship.lossMorale;
     }
+    // Escuadrones con orden de retirada: al llegar a sus bajas, rompen el contacto (no baja la moral: es una orden).
+    for (const s of sides) breakOff(rng, s, round);
     snapshot(round);
     const last = rounds[rounds.length - 1]!;
     last.fire = { atacante: fireRow(att), defensor: fireRow(def) };
@@ -1338,6 +1496,67 @@ export function resolveBattle(input: BattleInput): BattleResult {
     ...debrisGoodsOf([att, def], winner),
     names: { atacante: input.attacker.name, defensor: input.defender.name },
     terrainId: input.terrainId,
+  };
+}
+
+/** Antiaérea en combate de un bando: daño por ronda de sus armas S de tiro directo (sin contar a los cazas). */
+function flakOf(s: SideState): number {
+  let f = 0;
+  for (const u of s.units) {
+    if (!fighting(u) || !u.cls.combatant || isFighter(u)) continue;
+    for (const w of u.cls.weapons) if (isAntiFighter(w)) f += w.damage * w.shots;
+  }
+  return f;
+}
+
+/**
+ * Reserva: el escuadrón espera a tener ventaja. Entra cuando el cielo está
+ * despejado: los cazas enemigos ya no le superan más de 2 a 1 (o perdieron la
+ * mitad) y a la antiaérea enemiga le queda como mucho la mitad. También entra
+ * si a la línea propia le queda la mitad de sus puntos o ya no queda nada más
+ * de su bando en combate. Si nada de eso pasa, no llega a entrar: se conserva entero.
+ */
+function releaseReserves(s: SideState, e: SideState, round: number, lineStart: number) {
+  for (const sq of s.squads) {
+    if (sq.enteredRound !== undefined || !sq.units.some((u) => u.held)) continue;
+    const enemyF = e.units.filter((u) => active(u) && u.cls.combatant && isFighter(u)).length;
+    const line = points(s.units.filter((u) => !u.held));
+    const mine = sq.units.filter((u) => active(u) && u.cls.combatant).length;
+    const skyClear = (enemyF <= COMBAT.squadron.reserveOdds * mine || (e.fightersStart > 0 && enemyF <= COMBAT.squadron.reserveEnemyFighters * e.fightersStart))
+      && flakOf(e) <= COMBAT.squadron.reserveEnemyFlak * e.flakStart;
+    const go = skyClear
+      || line <= COMBAT.squadron.reserveOwnLine * lineStart
+      || line <= 0;
+    if (!go) continue;
+    sq.enteredRound = round;
+    for (const u of sq.units) u.held = false;
+  }
+}
+
+/** Escuadrones que llegan a su límite de bajas: los que quedan rompen el contacto y salen del combate. */
+function breakOff(rng: Rng, s: SideState, round: number) {
+  for (const sq of s.squads) {
+    const at = sq.input.retreatAt;
+    if (at === undefined || sq.brokeOffRound !== undefined || sq.units.length === 0) continue;
+    const lost = sq.units.filter((u) => u.dead || u.disabled || u.lostInRetreat).length;
+    const left = sq.units.filter((u) => active(u) && !u.held);
+    if (left.length === 0 || lost / sq.units.length < at) continue;
+    sq.brokeOffRound = round;
+    for (const u of left) {
+      if (rng.chance(COMBAT.squadron.breakOffLoss + COMBAT.squadron.breakOffDamaged * (1 - Math.max(0, u.hull) / u.maxHull))) u.lostInRetreat = true;
+      else u.escaped = true;
+    }
+  }
+}
+
+function squadResult(sq: SquadState): SquadronResult {
+  return {
+    fleet: sq.fleet, name: sq.input.name, order: sq.input.order ?? "atacar", ships: sq.units.length,
+    lost: sq.units.filter((u) => u.dead || u.disabled || u.lostInRetreat).length,
+    escaped: sq.units.filter((u) => u.escaped).length,
+    ...(sq.enteredRound !== undefined ? { enteredRound: sq.enteredRound } : {}),
+    ...(sq.brokeOffRound !== undefined ? { brokeOffRound: sq.brokeOffRound } : {}),
+    ...(sq.screened > 0 ? { screened: sq.screened } : {}),
   };
 }
 
@@ -1537,6 +1756,7 @@ function summarize(s: SideState, lostTheField: boolean): SideResult {
       : {}),
     ...(s.hasEwar ? { ewar: { ...s.ewar, jamMisses: Math.round(s.ewar.jamMisses), coverage: { paint: round2(s.ewar.coverage.paint), ecm: round2(s.ewar.coverage.ecm), web: round2(s.ewar.coverage.web) } } } : {}),
     ...(s.flagLostRound !== undefined ? { flagshipLostRound: s.flagLostRound } : {}),
+    ...(s.squads.length > 0 ? { squadrons: s.squads.map(squadResult) } : {}),
     idle: idleOf(s.units),
   };
 }
