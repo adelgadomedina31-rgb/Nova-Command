@@ -48,3 +48,4 @@ export * from "./game/capital";
 export * from "./game/power";
 export * from "./game/adapt";
 export * from "./game/blockade";
+export * from "./game/simulate";

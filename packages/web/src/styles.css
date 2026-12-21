@@ -2650,3 +2650,48 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .ticker-in { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; animation: tickerIn 0.5s ease-out; }
 @keyframes tickerIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 1100px) { .ticker { display: none; } }
+
+/* ───────────── Fase 10 · Visor de batalla: terreno y desglose de daño ───────────── */
+.bv-terrain { color: #b8c4dc; padding: 6px 10px; border-radius: 8px; background: #ffffff06; border: 1px solid var(--line); }
+.bv-field { border-radius: 10px; padding: 4px; }
+.bv-field.bg-asteroides { background: radial-gradient(3px 2px at 18% 30%, #8a7a66 60%, transparent 61%), radial-gradient(4px 3px at 52% 70%, #6f6352 60%, transparent 61%), radial-gradient(2px 2px at 78% 22%, #9a8a74 60%, transparent 61%), radial-gradient(5px 4px at 40% 18%, #5d5244 60%, transparent 61%), radial-gradient(3px 3px at 66% 46%, #7d705e 60%, transparent 61%), linear-gradient(180deg, #14110d, #0b0d14); }
+.bv-field.bg-nebulosa { background: radial-gradient(ellipse at 30% 40%, #7a3fa344, transparent 60%), radial-gradient(ellipse at 70% 60%, #2f6fd144, transparent 55%), #0a0b18; }
+.bv-field.bg-estrella { background: radial-gradient(circle at 50% -30%, #ffcf7a55, transparent 60%), linear-gradient(180deg, #1c1408, #0a0c16); }
+.bv-field.bg-abierto { background: radial-gradient(1px 1px at 20% 30%, #fff5 50%, transparent 51%), radial-gradient(1px 1px at 70% 60%, #fff4 50%, transparent 51%), radial-gradient(1px 1px at 45% 80%, #fff3 50%, transparent 51%), #080c18; }
+.bv-dmgs { display: flex; flex-direction: column; gap: 6px; }
+.bv-dmgs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bv-dmgs-head .seg button { padding: 4px 10px; font-size: 12px; }
+.bv-dmgs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bv-dmg { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #0b1222; display: flex; flex-direction: column; gap: 5px; }
+.bv-dmg.mine { border-left: 3px solid var(--accent); } .bv-dmg.them { border-left: 3px solid var(--bad); }
+.bv-dmg-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12.5px; flex-wrap: wrap; }
+.bv-split { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #ffffff10; }
+.bv-split .sh { background: #6fd8ff; } .bv-split .hu { background: #ff9a5c; }
+.bv-split-lbl { display: flex; justify-content: space-between; }
+.bv-split-lbl span:first-child { color: #6fd8ff; } .bv-split-lbl span:last-child { color: #ff9a5c; }
+.bv-fams { display: flex; flex-direction: column; gap: 3px; }
+.bv-fam { position: relative; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; padding: 2px 6px; border-radius: 4px; overflow: hidden; }
+.bv-fam > i { position: absolute; left: 0; top: 0; bottom: 0; background: color-mix(in srgb, var(--c) 28%, transparent); border-right: 2px solid var(--c); }
+.bv-fam > span { position: relative; }
+.bv-wtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bv-wtab table { width: 100%; border-collapse: collapse; }
+.bv-wtab th { text-align: right; color: var(--muted); font-weight: 500; padding: 2px 4px; font-size: 11px; }
+.bv-wtab td { text-align: right; padding: 2px 4px; border-top: 1px solid #ffffff0a; }
+.bv-wtab th:first-child, .bv-wtab td:first-child { text-align: left; }
+.fam-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+@media (max-width: 860px) {
+  .bv-dmgs-grid, .bv-wtabs { grid-template-columns: 1fr; }
+}
+
+/* Simular combate */
+.sim-card { border: 1px solid #2a4d7a; border-radius: 10px; padding: 10px; background: linear-gradient(180deg, #102040, #0b1428); display: flex; flex-direction: column; gap: 8px; }
+.sim-odds { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: #ffffff10; }
+.sim-odds .w { background: var(--good); } .sim-odds .d { background: #8d9bb8; } .sim-odds .l { background: var(--bad); }
+.sim-legend { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; }
+.sim-legend .w { color: var(--good); } .sim-legend .l { color: var(--bad); }
+.sim-verdict { font-weight: 700; }
+.sim-verdict.good { color: var(--good); } .sim-verdict.bad { color: var(--bad); } .sim-verdict.warn { color: var(--warn); }
+.modal.sim-modal { width: min(1100px, 100%); }
+.bv-dmgs-head .seg button { white-space: nowrap; }
+.sim-odds > span { display: block; height: 100%; }
+.sim-stale { opacity: 0.6; }

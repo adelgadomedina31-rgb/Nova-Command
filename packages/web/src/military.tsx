@@ -19,6 +19,7 @@ import {
 } from "@nova/engine";
 import { PowerTag } from "./galaxy/power-tag";
 import { CostLine, NumInput, QuickQty, ReqList, type Act } from "./common";
+import { SimulatePanel } from "./simulate-ui";
 import { clock, compact, duration, num } from "./format";
 import { Amt, Amts, GoodIcon, GoodsLine, ItemAmt, ItemIcon, ResIcon, TradeSummary, UnitIcon, unitArt, unitIcon } from "./res";
 import { CrewBadge, Stars, unitName } from "./army";
@@ -861,6 +862,16 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
             </div>
           ) : null}
           {ev && <EventBrief game={game} e={ev} target={plan.target as Extract<MissionTarget, { type: "suceso" }>} kind={plan.kind} />}
+          {plan.kind === "ataque" && plan.reinforce == null && (
+            <SimulatePanel
+              game={game} target={plan.target}
+              enemy={intel && (intel.ships || intel.defenses) ? { ships: intel.ships ?? {}, defenses: intel.defenses } : null}
+              launches={[
+                ...live.map((r) => ({ planetId: planet.id, ships: r.ships, orders: r.orders })),
+                ...remoteAll.map((r) => ({ planetId: r.g.planetId, ships: r.ships, orders: r.orders })),
+              ]}
+            />
+          )}
 
           {fights && (
             <div className="orders">

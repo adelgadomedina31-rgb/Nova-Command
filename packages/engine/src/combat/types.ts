@@ -221,7 +221,11 @@ export interface RoundSnapshot {
   atacante: { points: number; ships: number; morale: number };
   defensor: { points: number; ships: number; morale: number };
   /** Fuego de cada bando en la ronda (proyectiles, impactos y daño hecho). */
-  fire?: Record<SideKey, { shots: number; hits: number; damage: number }>;
+  fire?: Record<SideKey, {
+    shots: number; hits: number; damage: number;
+    /** Fase 10: el daño de la ronda repartido entre escudo y casco, y por familia de armas (informes nuevos). */
+    shield?: number; hull?: number; byFamily?: Partial<Record<WeaponFamily, number>>;
+  }>;
   /** Fase de la batalla en esta ronda (aproximación, flota, órbita, superficie…). */
   phase?: string;
   /** Unidades que cayeron (destruidas o inutilizadas) en esta ronda, por clase. */
