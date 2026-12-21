@@ -49,7 +49,7 @@ import {
   COLONIES, SETTLEMENT_NAMES, canHostFleet, colonyCheck, dockCanRepair, foundSettlement, habitability, isExplored, outpostCheck, ownerOf,
   payTerraformTick, systemAt, terraformCheck, terraformTickMs,
 } from "./colonies";
-import { bodyKey, findBody, region, regionOf, systemKey, type Security } from "../data/universe";
+import { bodyKey, findBody, systemKey, systemSecurity, type Security } from "../data/universe";
 import type { Requirement } from "./economy";
 import {
   MAX_REPORTS, PLAYER_ID, defaultGuard, getPlanet, homePlanet, nestBase, pushLog, spreadNest,
@@ -1142,7 +1142,7 @@ export const MINING = {
 };
 
 export const securityAt = (state: GameState, c: Coords): Security =>
-  region(state.seed, c.galaxy, regionOf(c.system), homePlanet(state).coords).security;
+  systemSecurity(state.seed, c, homePlanet(state).coords);
 
 /** Extracción y bodega de mena de un grupo de naves. */
 export function miningCapacity(state: GameState, ships: Record<string, number>, damaged: DamagedShip[] = []): { perHour: number; hold: number } {
@@ -3237,7 +3237,7 @@ function spawnReplacement(state: GameState, old: PirateNest) {
   const used = new Set(state.nests.filter((n) => !n.gone).map((n) => n.boss));
   const free = PIRATE_NAMES.filter((x) => !used.has(x));
   const boss = free.length > 0 ? free[rng.int(free.length)]! : `${PIRATE_NAMES[rng.int(PIRATE_NAMES.length)]} ${state.nextId}`;
-  const n = spreadNest(state.seed, rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1));
+  const n = spreadNest(state.seed, rng, `n${state.nextId++}`, home, boss, at, state.speed, Math.min(PIRATE_TIERS.length, old.tier + 1), new Set(state.nests.filter((x) => !x.gone && x.coords.galaxy === home.galaxy).map((x) => x.coords.system)));
   n.nextRaidAt = Math.max(n.nextRaidAt, at + (PIRATES.raidEveryH * HOUR) / state.speed);
   state.nests.push(n);
   // El nido destruido deja de listarse (los contratos ya se cobraron al destruirlo).

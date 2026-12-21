@@ -10,7 +10,7 @@
 import {
   ASTEROIDS, ORE_INFO, clusterSlots, generateCluster, isRawGood, oreValue, regionVein, type ClusterSpec, type OreId,
 } from "../data/asteroids";
-import { isNatalHome, oldSecurity, region, regionOf, type Security } from "../data/universe";
+import { regionOf, systemSecurity, type Security } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
 import type { Goods } from "../data/goods";
 import { systemAt } from "./colonies";
@@ -34,12 +34,7 @@ export const clusterKey = (c: { galaxy: number; system: number }, slot: number) 
 export const respawnMs = (state: GameState) => (ASTEROIDS.respawnH * HOUR) / state.speed;
 export const scanMs = (state: GameState) => (ASTEROIDS.scanMin * 60_000) / state.speed;
 
-const securityOf = (state: GameState, c: { galaxy: number; system: number }): Security => {
-  const home = homePlanet(state).coords;
-  // Las partidas de antes conservan los cúmulos que ya habían escaneado o empezado a minar.
-  if (!isNatalHome(state.seed, home)) return oldSecurity(state.seed, c.galaxy, regionOf(c.system), home);
-  return region(state.seed, c.galaxy, regionOf(c.system), home).security;
-};
+const securityOf = (state: GameState, c: { galaxy: number; system: number }): Security => systemSecurity(state.seed, c, homePlanet(state).coords);
 
 /** Estado de un hueco en el instante `t` (sin tocar la partida). */
 export function clusterRecordAt(state: GameState, key: string, t: number): ClusterRecord {

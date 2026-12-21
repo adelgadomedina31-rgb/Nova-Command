@@ -170,125 +170,131 @@ export function moonSize(seed: number, galaxy: number, system: number, bodyId: s
 export const regionOf = (system: number) => Math.min(5, Math.ceil(system / SYSTEMS_PER_REGION));
 export const constellationOf = (system: number) => Math.ceil(system / SYSTEMS_PER_CONSTELLATION);
 
-export function region(seed: number, galaxy: number, r: number, home?: { galaxy: number; system: number }): Region {
+export function region(seed: number, galaxy: number, r: number, home?: HomeSpot): Region {
   const rng = createRng(mix(seed, 0x2e610, galaxy, r));
-  const isHome = home && home.galaxy === galaxy && regionOf(home.system) === r;
   const roll = rng.next();
-  const security: Security = isHome || isNatalRegion(galaxy, r) ? "alta" : frontierSecurity(galaxy, r, roll);
+  let security: Security;
+  if (home && !isNatalHome(seed, home)) {
+    // Partidas de antes del reparto: la seguridad que ya tenían.
+    const isHome = home.galaxy === galaxy && regionOf(home.system) === r;
+    security = isHome ? "alta" : roll < 0.45 ? "alta" : roll < 0.8 ? "baja" : "sin_ley";
+  } else {
+    // En la galaxia neutral solo la región central (la del Centro Vanguardia) tiene algo de vigilancia.
+    security = galaxy !== NEUTRAL_GALAXY ? "alta" : r === 3 ? "baja" : "sin_ley";
+  }
   const first = (r - 1) * SYSTEMS_PER_REGION + 1;
   return { galaxy, region: r, name: `${word(rng)} ${ROMAN[galaxy - 1]}`, security, firstSystem: first, lastSystem: Math.min(SYSTEMS_PER_GALAXY, first + SYSTEMS_PER_REGION - 1) };
 }
 
-/** Seguridad de antes del reparto en sectores: solo decide qué mena traen los cúmulos de las partidas que ya existían. */
-export function oldSecurity(seed: number, galaxy: number, r: number, home: { galaxy: number; system: number }): Security {
-  if (home.galaxy === galaxy && regionOf(home.system) === r) return "alta";
-  const roll = createRng(mix(seed, 0x2e610, galaxy, r)).next();
-  return roll < 0.45 ? "alta" : roll < 0.8 ? "baja" : "sin_ley";
+/** Seguridad de un sistema: la de su región, salvo los de frontera, que son sin ley. */
+export function systemSecurity(seed: number, c: { galaxy: number; system: number }, home: HomeSpot): Security {
+  if (isNatalHome(seed, home) && systemRole(c) === "frontera") return "sin_ley";
+  return region(seed, c.galaxy, regionOf(c.system), home).security;
 }
 
 // ───────────── Reparto entre jugadores ─────────────
 
-/** Regiones natales de cada galaxia: seguras y con sitio para jugadores. Entre ellas queda la frontera. */
-export const NATAL_REGIONS: readonly number[] = [1, 3, 5];
-/** Galaxia sin planetas natales: se disputa entre todos. */
-export const CONTESTED_GALAXY = 5;
-/** Sistemas de un sector natal: uno por jugador. */
-export const SYSTEMS_PER_SECTOR = 20;
-/** Tramo del sector donde puede caer el planeta natal: así dos vecinos quedan a 11 sistemas o más. */
-const NATAL_WINDOW: [number, number] = [6, 15];
-
-export const isNatalRegion = (galaxy: number, r: number) => galaxy !== CONTESTED_GALAXY && NATAL_REGIONS.includes(r);
-
-function frontierSecurity(galaxy: number, r: number, roll: number): Security {
-  // En la galaxia en disputa solo la región central (la del Centro Vanguardia) tiene algo de vigilancia.
-  if (galaxy === CONTESTED_GALAXY) return r === 3 ? "baja" : "sin_ley";
-  return roll < 0.6 ? "baja" : "sin_ley";
-}
-
-export const sectorOf = (system: number) => Math.ceil(system / SYSTEMS_PER_SECTOR);
-
-/** Planeta natal previsto para un jugador. Depende solo de la semilla: todos ven el mismo. */
-export interface NatalSlot {
+export interface HomeSpot {
   galaxy: number;
   system: number;
   position: number;
-  region: number;
-  sector: number;
 }
 
-const slotCache = new Map<string, NatalSlot[]>();
+/** Galaxia sin planetas natales: se disputa entre todos. */
+export const NEUTRAL_GALAXY = 5;
 
-/** Los planetas natales de una galaxia: uno por sector en las regiones natales. */
-export function natalSlots(seed: number, galaxy: number): NatalSlot[] {
-  if (galaxy === CONTESTED_GALAXY) return [];
+/** Para qué es cada sistema: un jugador, libre, mundos NPC y piratas, o frontera. */
+export type SystemRole = "natal" | "libre" | "npc" | "frontera";
+
+/**
+ * Papel de un sistema. De cada 100: 50 natales, 30 libres, 15 para mundos NPC
+ * y nidos, y 5 de frontera (sin ley). Los natales van en damero sobre filas de
+ * 10, así que junto a cada jugador siempre hay sistemas sin dueño. En la
+ * galaxia neutral no hay natales: esos sistemas quedan libres.
+ */
+export function systemRole(c: { galaxy: number; system: number }): SystemRole {
+  const i = (c.system - 1) % SYSTEMS_PER_REGION;
+  const row = Math.floor(i / 10);
+  const col = i % 10;
+  if ((row + col) % 2 === 1) return c.galaxy === NEUTRAL_GALAXY ? "libre" : "natal";
+  const k = (row * 5 + Math.floor(col / 2)) % 10;
+  return k === 4 ? "frontera" : k === 1 || k === 6 || k === 8 ? "npc" : "libre";
+}
+
+/** Planeta natal previsto para un jugador. Depende solo de la semilla: todos ven el mismo. */
+export interface NatalSlot extends HomeSpot {
+  region: number;
+}
+
+const slotCache = new Map<string, Map<number, NatalSlot>>();
+
+function slotMap(seed: number, galaxy: number): Map<number, NatalSlot> {
   const key = `${seed}:${galaxy}`;
   const hit = slotCache.get(key);
   if (hit) return hit;
-  const out: NatalSlot[] = [];
-  for (const r of NATAL_REGIONS) {
-    const first = (r - 1) * SYSTEMS_PER_REGION;
-    for (let from = first; from < first + SYSTEMS_PER_REGION; from += SYSTEMS_PER_SECTOR) {
-      let best: NatalSlot | null = null;
-      let bestScore = -1;
-      for (let d = NATAL_WINDOW[0]; d <= NATAL_WINDOW[1]; d++) {
-        const sys = rawSystem(seed, galaxy, from + d);
-        const good = sys.bodies.filter((b) => b.kind === "planeta" && b.position >= 4 && b.position <= 9 && b.type === "templado").sort((a, b) => b.habitability - a.habitability);
-        const second = good.length > 1 && good[1]!.habitability >= 60;
-        const belt = sys.bodies.some((b) => b.kind === "asteroide");
-        const score = (good.length > 0 ? 8 : 0) + (second ? 4 : 0) + (belt ? 2 : 0) + (sys.terrainId !== "estrella" ? 1 : 0);
-        if (score <= bestScore) continue;
-        bestScore = score;
-        const belts = new Set(sys.bodies.filter((b) => b.kind === "asteroide").map((b) => b.position));
-        const position = good[0]?.position ?? [6, 5, 7, 4, 8, 9].find((p) => !belts.has(p))!;
-        best = { galaxy, system: from + d, position, region: r, sector: sectorOf(from + d) };
-      }
-      out.push(best!);
-    }
+  const out = new Map<number, NatalSlot>();
+  for (let system = 1; system <= SYSTEMS_PER_GALAXY; system++) {
+    if (systemRole({ galaxy, system }) !== "natal") continue;
+    const { bodies } = rawSystem(seed, galaxy, system);
+    const best = bodies.filter((b) => b.kind === "planeta" && b.type === "templado" && b.position >= 4 && b.position <= 9).sort((a, b) => b.habitability - a.habitability)[0];
+    const belts = new Set(bodies.filter((b) => b.kind === "asteroide").map((b) => b.position));
+    out.set(system, { galaxy, system, position: best?.position ?? [6, 5, 7, 4, 8, 9].find((p) => !belts.has(p))!, region: regionOf(system) });
   }
-  if (slotCache.size > 200) slotCache.clear();
+  if (slotCache.size > 100) slotCache.clear();
   slotCache.set(key, out);
   return out;
 }
 
+/** Los planetas natales de una galaxia: 50 por región, uno por sistema natal. */
+export const natalSlots = (seed: number, galaxy: number): NatalSlot[] => [...slotMap(seed, galaxy).values()];
+
 /** El planeta natal previsto en ese sistema, si lo hay. */
 export function natalSlotAt(seed: number, c: { galaxy: number; system: number }): NatalSlot | undefined {
-  return natalSlots(seed, c.galaxy).find((s) => s.system === c.system);
+  return systemRole(c) === "natal" ? slotMap(seed, c.galaxy).get(c.system) : undefined;
 }
 
-export const sameSector = (a: { galaxy: number; system: number }, b: { galaxy: number; system: number }) =>
-  a.galaxy === b.galaxy && sectorOf(a.system) === sectorOf(b.system);
-
-/** Dónde caía el natal antes de los sectores: al azar. Esas partidas conservan su sistema tal como era. */
-export function legacyHome(seed: number): { galaxy: number; system: number; position: number } {
+/** Dónde caía el natal antes del reparto: al azar. Esas partidas conservan su universo tal como era. */
+export function legacyHome(seed: number): HomeSpot {
   const rng = createRng(seed);
   return { galaxy: 1 + rng.int(GALAXIES), system: 1 + rng.int(SYSTEMS_PER_GALAXY), position: 4 + rng.int(9) };
 }
 
-const sameSpot = (a: { galaxy: number; system: number; position: number }, b: { galaxy: number; system: number; position: number }) =>
-  a.galaxy === b.galaxy && a.system === b.system && a.position === b.position;
+const sameSpot = (a: HomeSpot, b: HomeSpot) => a.galaxy === b.galaxy && a.system === b.system && a.position === b.position;
 
-/** ¿Ese natal salió del reparto en sectores (y no del azar de antes)? */
-export function isNatalHome(seed: number, home: { galaxy: number; system: number; position: number }): boolean {
-  const slot = natalSlotAt(seed, home);
-  return !!slot && sameSpot(slot, home) && !sameSpot(legacyHome(seed), home);
+/** ¿Ese natal salió del reparto (y no del azar de antes)? */
+export function isNatalHome(seed: number, home: HomeSpot): boolean {
+  return natalSlotAt(seed, home)?.position === home.position && !sameSpot(legacyHome(seed), home);
 }
 
 /**
  * Sitio para un jugador nuevo. `taken` son los natales ya ocupados. Las
- * regiones se abren de una en una, para que quien llega a la vez tenga vecinos
- * de su mismo nivel; dentro de la región abierta, el sector sale de `roll`
+ * regiones se llenan de una en una, para que quien llega a la vez tenga vecinos
+ * de su mismo nivel; dentro de la región abierta, el sistema sale de `roll`
  * (0..1). Devuelve null si el universo está lleno.
  */
 export function pickNatalSlot(seed: number, taken: readonly { galaxy: number; system: number }[], roll: number): NatalSlot | null {
   const old = legacyHome(seed);
+  const used = new Set(taken.map((t) => systemKey(t.galaxy, t.system)));
   const regions: { g: number; r: number; order: number }[] = [];
-  for (let g = 1; g <= GALAXIES; g++) for (const r of NATAL_REGIONS) if (isNatalRegion(g, r)) regions.push({ g, r, order: mix(seed, 0x0de4, g, r) });
+  for (let g = 1; g <= GALAXIES; g++) {
+    if (g !== NEUTRAL_GALAXY) for (let r = 1; r <= regionOf(SYSTEMS_PER_GALAXY); r++) regions.push({ g, r, order: mix(seed, 0x0de4, g, r) });
+  }
   regions.sort((a, b) => a.order - b.order || a.g - b.g || a.r - b.r);
   for (const { g, r } of regions) {
-    const free = natalSlots(seed, g).filter((s) => s.region === r && !sameSpot(s, old) && !taken.some((t) => sameSector(t, s)));
+    const free = natalSlots(seed, g).filter((s) => s.region === r && !sameSpot(s, old) && !used.has(systemKey(g, s.system)));
     if (free.length > 0) return free[Math.min(free.length - 1, Math.floor(roll * free.length))]!;
   }
   return null;
+}
+
+/** El sistema para NPC (mundos o nidos) más cercano a `system` que no esté en `used`. */
+export function nearestNpcSystem(galaxy: number, system: number, used: ReadonlySet<number>): number {
+  for (let d = 0; d < SYSTEMS_PER_GALAXY; d++) {
+    for (const s of [system + d, system - d]) {
+      if (s >= 1 && s <= SYSTEMS_PER_GALAXY && !used.has(s) && systemRole({ galaxy, system: s }) === "npc") return s;
+    }
+  }
+  return system;
 }
 
 export function constellationName(seed: number, galaxy: number, c: number): string {
@@ -321,66 +327,66 @@ const between = (rng: ReturnType<typeof createRng>, [a, b]: [number, number]) =>
  * planeta colonizable y un cinturón con un asteroide grande.
  */
 export function generateSystem(seed: number, galaxy: number, system: number, home?: { galaxy: number; system: number; position: number }): StarSystem {
-  // El natal de un jugador es igual lo mire quien lo mire; solo las partidas de antes generan el suyo aparte.
-  const old = home && !isNatalHome(seed, home) ? home : undefined;
-  if (old && old.galaxy === galaxy && old.system === system) return rawSystem(seed, galaxy, system, old);
+  // El sistema de un jugador es igual lo mire quien lo mire; las partidas de antes conservan su universo.
+  if (home && !isNatalHome(seed, home)) return rawSystem(seed, galaxy, system, home.galaxy === galaxy && home.system === system ? home : undefined);
   const slot = natalSlotAt(seed, { galaxy, system });
-  if (!slot || (old && sameSector(old, slot))) return rawSystem(seed, galaxy, system);
-  return natalSystem(seed, slot, !old);
+  return slot ? natalSystem(seed, slot) : rawSystem(seed, galaxy, system);
 }
 
 const natalCache = new Map<string, StarSystem>();
+/** Asteroides grandes de un sistema natal: sitio para varios puestos avanzados. */
+const NATAL_ASTEROIDS = 3;
 
 /**
- * Sistema natal de un jugador: el que sale de la semilla más lo que se
- * garantiza a todos por igual (planeta templado de 163 casillas con una luna,
- * otro planeta colonizable y un cinturón). En las partidas de antes no se
- * añade el cinturón (`belt`): cambiaría la mena de cúmulos ya escaneados.
+ * Sistema de un jugador, con lo mismo para todos: planeta natal templado de
+ * 163 casillas con una luna, un segundo mundo habitable con alguna luna, a
+ * veces un tercero y un cinturón con tres asteroides grandes.
  */
-function natalSystem(seed: number, slot: NatalSlot, belt: boolean): StarSystem {
-  const key = `${seed}:${slot.galaxy}:${slot.system}:${belt}`;
+function natalSystem(seed: number, slot: NatalSlot): StarSystem {
+  const key = `${seed}:${slot.galaxy}:${slot.system}`;
   const hit = natalCache.get(key);
   if (hit) return hit;
   const base = rawSystem(seed, slot.galaxy, slot.system);
   const rng = createRng(mix(seed, 0x4a7a1, slot.galaxy, slot.system));
-  const pid = `p${slot.position}`;
-  const planet = (pos: number, hab: number, fields: number, biome: BiomeId | undefined): Body => ({
-    id: `p${pos}`, kind: "planeta", position: pos, name: `${base.name} ${ROMAN[pos - 1]}`, type: "templado", fields, habitability: hab,
+  const worldName = (pos: number) => `${base.name} ${ROMAN[pos - 1]}`;
+  const moonsOf = (pos: number) => base.bodies.filter((b) => b.parent === `p${pos}`);
+  const temperate = (pos: number, hab: number, fields: number, biome: BiomeId | undefined): Body => ({
+    id: `p${pos}`, kind: "planeta", position: pos, name: worldName(pos), type: "templado", fields, habitability: hab,
     traits: [...PLANET_TYPES.templado.traits], bonus: {}, biome,
   });
-  const oldMoon = base.bodies.find((b) => b.parent === pid);
-  let bodies = base.bodies.filter((b) => b.id !== pid && b.parent !== pid);
-  bodies.push(planet(slot.position, 100, 163, "equilibrado"));
-  bodies.push({
-    id: `${pid}l1`, kind: "luna", position: slot.position, name: oldMoon?.name ?? `Luna ${GREEK[0]} de ${base.name} ${ROMAN[slot.position - 1]}`,
-    type: "rocosa", fields: 1, habitability: 0, traits: [], bonus: {}, parent: pid,
+  const rockyMoon = (pos: number): Body => ({
+    id: `p${pos}l1`, kind: "luna", position: pos, name: `Luna ${GREEK[0]} de ${worldName(pos)}`, type: "rocosa", fields: 1, habitability: 0, traits: [], bonus: {}, parent: `p${pos}`,
   });
-  if (belt && !bodies.some((b) => b.kind === "asteroide")) {
-    const used = new Set(bodies.map((b) => b.position));
-    const pos = [10, 11, 3, 12, 2, 13, 1, 14, 15].find((p) => !used.has(p)) ?? 15;
-    bodies = bodies.filter((b) => b.position !== pos);
-    for (let i = 1; i <= 2; i++) {
-      bodies.push({
-        id: `a${pos}-${i}`, kind: "asteroide", position: pos, name: `Asteroide ${base.name}-${pos}${String.fromCharCode(96 + i)}`,
-        type: "asteroide", fields: 8 + rng.int(7), habitability: 0, traits: [], bonus: { ferrita: 0.3, silicio: 0.3 },
-      });
-    }
-  }
-  // El segundo planeta: habitable y con 120 casillas o más, para que la primera colonia valga lo mismo para todos.
-  const second = bodies.filter((b) => b.kind === "planeta" && b.type === "templado" && b.position >= 4 && b.position <= 9 && b.position !== slot.position && b.habitability >= 60)
-    .sort((x, y) => y.fields - x.fields)[0];
-  if (second) bodies = bodies.map((b) => (b === second ? { ...b, fields: Math.max(b.fields, 120) } : b));
-  else {
-    const belts = new Set(bodies.filter((b) => b.kind === "asteroide").map((b) => b.position));
-    const options = [4, 5, 6, 7, 8, 9].filter((p) => p !== slot.position && !belts.has(p));
-    const pos = options[rng.int(options.length)]!;
-    bodies = bodies.filter((b) => b.position !== pos);
-    bodies.push(planet(pos, 62 + rng.int(20), 120 + rng.int(40), biomeOf(seed, slot.galaxy, slot.system, `p${pos}`, "templado")));
-  }
-  // Por posición y, dentro de ella, el planeta antes que sus lunas.
-  bodies = bodies.map((b, i) => ({ b, i })).sort((x, y) => x.b.position - y.b.position || Number(x.b.kind === "luna") - Number(y.b.kind === "luna") || x.i - y.i).map((x) => x.b);
+  const planets = base.bodies.filter((b) => b.kind === "planeta" && b.position !== slot.position);
+  const belt = base.bodies.find((b) => b.kind === "asteroide")?.position;
+
+  const good = planets.filter((b) => b.type === "templado" && b.position >= 4 && b.position <= 9 && b.habitability >= 60).sort((a, b) => b.fields - a.fields)[0];
+  const spots = [4, 5, 6, 7, 8, 9].filter((p) => p !== slot.position && p !== belt);
+  const second = good
+    ? { ...good, fields: Math.max(good.fields, 120) }
+    : (() => {
+      const pos = spots[rng.int(spots.length)]!;
+      return temperate(pos, 62 + rng.int(20), 120 + rng.int(40), biomeOf(seed, slot.galaxy, slot.system, `p${pos}`, "templado"));
+    })();
+  const secondMoons = good && moonsOf(second.position).length > 0 ? moonsOf(second.position) : [rockyMoon(second.position)];
+  const others = planets.filter((b) => b.position !== second.position);
+  const third = others.length > 0 && rng.next() < 0.5 ? others[rng.int(others.length)]! : undefined;
+
+  const taken = new Set([slot.position, second.position, third?.position]);
+  const beltPos = belt ?? [10, 11, 3, 12, 2, 13].find((p) => !taken.has(p))!;
+  const asteroids: Body[] = Array.from({ length: NATAL_ASTEROIDS }, (_, i) => ({
+    id: `a${beltPos}-${i + 1}`, kind: "asteroide", position: beltPos, name: `Asteroide ${base.name}-${beltPos}${String.fromCharCode(97 + i)}`,
+    type: "asteroide", fields: 8 + rng.int(7), habitability: 0, traits: [], bonus: { ferrita: 0.3, silicio: 0.3 },
+  }));
+  const groups: Body[][] = [
+    [temperate(slot.position, 100, 163, "equilibrado"), rockyMoon(slot.position)],
+    [second, ...secondMoons],
+    third ? [third, ...moonsOf(third.position)] : [],
+    asteroids,
+  ];
+  const bodies = groups.filter((g) => g.length > 0).sort((a, b) => a[0]!.position - b[0]!.position).flat();
   const result = { ...base, bodies };
-  if (natalCache.size > 1000) natalCache.clear();
+  if (natalCache.size > 5000) natalCache.clear();
   natalCache.set(key, result);
   return result;
 }

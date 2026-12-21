@@ -255,7 +255,7 @@ const spawnColonos: Spawner = (state, rng, t) => {
     const d = 3 + rng.int(13);
     const s = Math.max(1, Math.min(499, a.coords.system + (rng.next() < 0.5 ? -d : d)));
     if (taken.has(s)) continue;
-    const b = npcBody(state.seed, a.coords.galaxy, s, rng.next());
+    const b = npcBody(state.seed, homePlanet(state).coords, a.coords.galaxy, s, rng.next());
     if (!b) continue;
     to = { galaxy: a.coords.galaxy, system: s, position: b.position };
     colony = b;

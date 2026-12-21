@@ -166,11 +166,12 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 
 ## Reparto del universo entre jugadores (sin cambio de guardado)
 
-- **Sectores** (`data/universe.ts`): las regiones 1, 3 y 5 de cada galaxia son natales (seguridad alta) y se parten en 5 sectores de 20 sistemas, uno por jugador; las regiones 2 y 4 son frontera (baja o sin ley) y la galaxia 5 no tiene natales. Salen 120 sectores, con los natales vecinos a 11 sistemas o más.
-- `natalSlots(semilla, galaxia)` da los planetas natales previstos. Solo depende de la semilla, así que todos los jugadores ven el mismo universo. `generateSystem` les garantiza a todos lo mismo: planeta de 163 casillas con una luna, otro planeta habitable de 120 o más y un cinturón.
-- `pickNatalSlot(semilla, ocupados, tirada)` elige el sitio de un jugador nuevo y abre las regiones de una en una, para que los que llegan a la vez sean vecinos. Con el universo lleno devuelve null. `createGame` acepta `taken` con los natales ocupados; quien los reparta de verdad será el servidor (pista M).
-- Un natal libre no se coloniza ni admite puestos (`natalReserved`), y ni los mundos NPC ni los nidos nuevos caen en su sistema.
-- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado: conservan su sistema natal, la mena de sus cúmulos (`oldSecurity`) y su sector cuenta como suyo.
+- **Un jugador por sistema** (`data/universe.ts`): 50 natales por región en 8 galaxias, 2.000 en total; la galaxia 5 es neutral. `systemRole` dice para qué es cada sistema: de cada 100, 50 natales, 30 libres, 15 para mundos NPC y nidos y 5 de frontera (`systemSecurity` los hace sin ley).
+- `natalSlots(semilla, galaxia)` da los planetas natales previstos. Solo depende de la semilla, así que todos los jugadores ven el mismo universo. `natalSystem` da a todos lo mismo: planeta de 163 casillas con una luna, un segundo mundo habitable con luna, a veces un tercero y tres asteroides grandes (sitio para varios puestos avanzados).
+- `pickNatalSlot(semilla, ocupados, tirada)` elige el sitio de un jugador nuevo y llena las regiones de una en una. Con el universo lleno devuelve null. `createGame` acepta `taken`; quien reparta de verdad será el servidor (pista M).
+- El natal de otro jugador y su luna no se colonizan (`natalReserved`); el resto de su sistema, sí.
+- **Conquistar puestos** de otros jugadores es una regla acordada con AD que necesita el servidor compartido: todavía no está en el motor.
+- **Partidas de antes:** su natal salió al azar (`legacyHome`). `isNatalHome` las distingue sin tocar el guardado y conservan su universo entero: sistemas, seguridad y mena.
 - `web/src/galaxy/universe-map.tsx`: el Mapa del universo, desde el botón «Universo» de la Galaxia.
 
 ## Galaxia 3D táctica (U2, sin cambio de guardado)

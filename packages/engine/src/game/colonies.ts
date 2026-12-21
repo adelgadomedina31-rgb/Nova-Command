@@ -16,7 +16,7 @@
  *   un punto cada cierto tiempo y gasta recursos del planeta de origen.
  */
 import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
-import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, natalSlotAt, sameSector, systemKey, type Body, type MoonSize, type NatalSlot, type PlanetType, type StarSystem } from "../data/universe";
+import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, isNatalHome, natalSlotAt, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
 import type { BiomeId } from "../data/capital";
 import { settleCapLock } from "./capital";
@@ -61,20 +61,11 @@ export function ownerOf(state: GameState, c: Coords, bodyId: string): Planet | u
   return state.planets.find((p) => p.coords.galaxy === c.galaxy && p.coords.system === c.system && p.body === bodyId);
 }
 
-/** Estado de un sector natal visto desde tu partida. */
-export type SectorStatus = "tuyo" | "ocupado" | "libre";
-
-export function sectorStatus(state: GameState, slot: NatalSlot): SectorStatus {
-  if (sameSector(homeOf(state).coords, slot)) return "tuyo";
-  // Una partida de antes pudo poblar ese planeta antes de que existieran los sectores.
-  const at = (c: Coords) => c.galaxy === slot.galaxy && c.system === slot.system && c.position === slot.position;
-  return state.planets.some((p) => at(p.coords)) || state.world?.worlds.some((w) => at(w.coords)) ? "ocupado" : "libre";
-}
-
-/** ¿Es el planeta natal (o su luna) que espera a otro jugador? */
+/** ¿Es el planeta natal (o su luna) que espera a otro jugador? Las partidas de antes del reparto no reservan nada. */
 export function natalReserved(state: GameState, c: { galaxy: number; system: number }, position: number): boolean {
-  const slot = natalSlotAt(state.seed, c);
-  return !!slot && slot.position === position && sectorStatus(state, slot) === "libre";
+  const home = homeOf(state).coords;
+  if (home.galaxy === c.galaxy && home.system === c.system) return false;
+  return isNatalHome(state.seed, home) && natalSlotAt(state.seed, c)?.position === position;
 }
 
 /** Un mundo NPC ocupa ese planeta (y sus lunas): no se puede colonizar. */

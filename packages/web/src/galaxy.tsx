@@ -222,7 +222,7 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
                 <option key={c.id} value={c.id}>Cúmulo {c.name}</option>
               ))}
             </select>
-            <button className="btn small ghost" onClick={() => setAtlas(true)} title="Mapa del universo: sectores de jugadores, zonas seguras y frontera" aria-label="Mapa del universo"><Orbit size={15} className="ico-l" /><span className="hide-sm"> Universo</span></button>
+            <button className="btn small ghost" onClick={() => setAtlas(true)} title="Mapa del universo: sistemas de jugadores, libres, de NPC y de frontera" aria-label="Mapa del universo"><Orbit size={15} className="ico-l" /><span className="hide-sm"> Universo</span></button>
             <button className="btn small ghost" onClick={goHome} title="Centrar en tu planeta natal"><House size={15} className="ico-l" /><span className="hide-sm"> Casa</span></button>
             {use3d && (
               <button className={`btn small ghost ${mode === "cenital" ? "on" : ""}`} onClick={() => setMode(mode === "libre" ? "cenital" : "libre")} title="Cámara 3D libre o táctica cenital">
@@ -300,7 +300,7 @@ export function GalaxyView({ game, planet, act, focus }: { game: GameState; plan
         )}
       </section>
 
-      {atlas && <UniverseMap game={game} galaxy={gal} onClose={() => setAtlas(false)} onGo={(g, s) => { setAtlas(false); jumpTo(g, s); }} />}
+      {atlas && <UniverseMap game={game} galaxy={gal} regionId={reg} onClose={() => setAtlas(false)} onGo={(g, s) => { setAtlas(false); jumpTo(g, s); }} />}
       {detail && <FleetModal game={game} planet={planet} act={act} at={detail} onClose={() => setDetail(null)} />}
       {plan && <MissionComposer key={JSON.stringify(plan)} game={game} planet={planet} plan={plan} act={act} onClose={() => setPlan(null)} />}
     </>
