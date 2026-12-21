@@ -31,6 +31,8 @@ export interface TankerAdvice {
   notEnough: boolean;
   /** Ya va bien: no hace falta nada. */
   fine: boolean;
+  /** El plan falla por otra cosa (no por el hélix): las cisternas no lo arreglan. */
+  blocked?: string;
 }
 
 /**
@@ -42,10 +44,11 @@ export function suggestTankers(game: GameState, planetId: string, kind: MissionK
     const r = planMission(game, planetId, kind, target, s, { ...orders, fuel: undefined });
     if (r.ok) return { ok: true, short: Math.max(0, r.value.fuelNeed + r.value.combatReserve - r.value.tank) };
     // Solo seguimos si lo que falla es el hélix (demasiado lejos o no llega).
-    return { ok: false, short: /hélix|lejos|llega/i.test(r.reason) ? Infinity : -1 };
+    return { ok: false, short: /hélix|lejos|llega/i.test(r.reason) ? Infinity : -1, reason: r.reason };
   };
   const base = need(ships);
-  if (base.short === -1 || (base.ok && base.short <= 0)) return { add: {}, short: 0, notEnough: false, fine: base.short !== -1 };
+  if (base.short === -1) return { add: {}, short: 0, notEnough: false, fine: false, blocked: "reason" in base ? base.reason : undefined };
+  if (base.ok && base.short <= 0) return { add: {}, short: 0, notEnough: false, fine: true };
   const pool = { ...free };
   for (const [id, n] of Object.entries(ships)) pool[id] = Math.max(0, (pool[id] ?? 0) - n);
   const kinds = tankerIds(Object.keys(pool));

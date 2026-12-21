@@ -39,6 +39,8 @@ export function MissionAssistant(props: {
   enemy?: { ships?: Ships; defenses?: Ships };
   current: { doctrine: Doctrine; formation: string; fireOrder: FireOrder; objective?: AttackObjective; noQuarter?: boolean };
   onApply: (a: AssistantApply) => void;
+  /** Munición básica a bordo: baja o vacía, y cómo reponerla. */
+  supply?: { low: boolean; pct: number; onRearm: () => void };
 }) {
   const { game, planet, kind, target, ships, free, orders } = props;
   const [msg, setMsg] = useState("");
@@ -82,7 +84,8 @@ export function MissionAssistant(props: {
     s = t.ships;
     const r = doAmmo(s);
     props.onApply({ ships: s, picks: r?.picks });
-    const parts = [nFighters > 0 && `${num(nFighters)} cazas a bordo`, Object.keys(t.t.add).length > 0 && shipsText(t.t.add), r && Object.keys(r.chosen).length > 0 && "munición óptima"].filter(Boolean);
+    if (props.supply?.low) props.supply.onRearm();
+    const parts = [nFighters > 0 && `${num(nFighters)} cazas a bordo`, Object.keys(t.t.add).length > 0 && shipsText(t.t.add), r && Object.keys(r.chosen).length > 0 && "munición óptima", props.supply?.low && "munición básica repostada con lo que había en el depósito"].filter(Boolean);
     setMsg(parts.length ? `Listo: ${parts.join(" · ")}.` : "Nada que mejorar: la flota ya va bien.");
   };
   const load = (t: MissionTemplate) => {
@@ -117,9 +120,9 @@ export function MissionAssistant(props: {
         <button className="btn small pri" onClick={all} disabled={!any}>Preparar la flota</button>
       </div>
       <div className="assist-grid">
-        <div className={`assist-row ${tank && !tank.fine && (tank.short > 0 || Object.keys(tank.add).length > 0) ? "todo" : "ok"}`}>
+        <div className={`assist-row ${tank && !tank.fine && !tank.blocked ? "todo" : "ok"}`}>
           <span><b>Cisternas</b><span className="small muted">
-            {!any ? "elige naves primero" : !tank || tank.fine ? "los tanques alcanzan para ida, vuelta y reserva" : tank.notEnough && Object.keys(tank.add).length === 0 ? "faltaría hélix y no hay cisternas libres aquí" : `faltan tanques: ${shipsText(tank.add)}${tank.notEnough ? " (y aun así no basta)" : ""}`}
+            {!any ? "elige naves primero" : tank?.blocked ? `antes: ${tank.blocked.charAt(0).toLowerCase()}${tank.blocked.slice(1)}` : !tank || tank.fine ? "los tanques alcanzan para ida, vuelta y reserva" : tank.notEnough && Object.keys(tank.add).length === 0 ? "faltaría hélix y no hay cisternas libres aquí" : `faltan tanques: ${shipsText(tank.add)}${tank.notEnough ? " (y aun así no basta)" : ""}`}
           </span></span>
           <button className="btn small" onClick={tankers} disabled={!any || !tank || tank.fine || Object.keys(tank.add).length === 0}>Poner</button>
         </div>
@@ -129,6 +132,14 @@ export function MissionAssistant(props: {
           </span></span>
           <button className="btn small" onClick={embark} disabled={nFighters === 0}>Embarcar</button>
         </div>
+        {fights && props.supply && (
+          <div className={`assist-row ${props.supply.low ? "bad" : "ok"}`}>
+            <span><b>Munición básica</b><span className="small muted">
+              {props.supply.low ? `van al ${props.supply.pct} %: sin ella las armas disparan a medio gas` : `a bordo: ${props.supply.pct} %`}
+            </span></span>
+            <button className="btn small" onClick={() => { props.supply!.onRearm(); setMsg("Repostada con lo que había en el depósito: si sigue baja, fabrica munición en el Arsenal."); }} disabled={!props.supply.low}>Repostar</button>
+          </div>
+        )}
         {fights && (
           <div className={`assist-row ${slots.length > 0 ? "todo" : "ok"}`}>
             <span><b>Munición</b><span className="small muted">

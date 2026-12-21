@@ -755,6 +755,11 @@ export function MissionComposer(props: { game: GameState; planet: Planet; plan: 
               ships={ships} free={myFree} orders={mine.orders}
               enemy={intel ? { ships: intel.ships, defenses: intel.defenses } : undefined}
               current={{ doctrine: d.doctrine, formation: d.formation, fireOrder: d.fireOrder, objective: shared.objective, noQuarter: shared.noQuarter }}
+              supply={v && v.ammoCapacity > 0 ? {
+                low: v.supplyLow,
+                pct: Math.round((100 * SUPPLY_IDS.reduce((a, l) => a + v.supply[l], 0)) / Math.max(1, SUPPLY_IDS.reduce((a, l) => a + v.supplyCap[l], 0))),
+                onRearm: () => act((g) => rearmFleet(g, planet.id, 100)),
+              } : undefined}
               onApply={(a) => {
                 const patch: Partial<Draft> = {};
                 if (a.ships) {

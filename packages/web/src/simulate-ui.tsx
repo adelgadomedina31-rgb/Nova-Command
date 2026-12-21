@@ -62,7 +62,7 @@ export function SimulatePanel({ game, launches, target, enemy }: { game: GameSta
           {stale && <div className="small warn-text">Cambiaste la flota u órdenes: vuelve a simular.</div>}
           <div className={`sim-verdict ${verdict(v).cls}`}>{verdict(v).text}</div>
           <div className="sim-odds" aria-label={`Victoria ${pct(v.win)}, empate ${pct(v.draw)}, derrota ${pct(v.loss)}`}>
-            <span className="w" style={{ width: pct(v.win) }} /><span className="d" style={{ width: pct(v.draw) }} /><span className="l" style={{ width: pct(v.loss) }} />
+            <span className="w" style={{ width: `${v.win * 100}%` }} /><span className="d" style={{ width: `${v.draw * 100}%` }} /><span className="l" style={{ width: `${v.loss * 100}%` }} />
           </div>
           <div className="sim-legend"><span className="w">Victoria {pct(v.win)}</span><span>Empate {pct(v.draw)}</span><span className="l">Derrota {pct(v.loss)}</span></div>
           <div className="small">

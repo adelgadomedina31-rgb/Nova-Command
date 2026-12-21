@@ -2715,3 +2715,4 @@ button.rb-row:hover { background: rgba(255,255,255,.02); }
 .tpl-save { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tpl-save .num-in { flex: 1 1 160px; background: #0b1222; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 8px; color: var(--text); min-height: 34px; }
 .tpl-save label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.assist-row.bad { border-left-color: var(--bad); }
