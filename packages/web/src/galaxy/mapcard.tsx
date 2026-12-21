@@ -1,23 +1,26 @@
 /**
- * Ficha de lo que tocas en el mapa: una flota (tuya, de otro jugador, de un
+ * Ficha de lo que tocas en el mapa: un planeta, una luna, un cúmulo, una flota (tuya, de otro jugador, de un
  * suceso o una incursión), un nido, una señal, un mundo NPC, un bloqueo, unos
  * escombros o un suceso. Enseña lo que de verdad sabes: lo que falta sale con
  * candado y dice qué lo abre. «Detalle» abre la ventana completa de la flota.
  */
 import type { ReactNode } from "react";
-import { Anchor, Ban, Globe, Pickaxe, Radar, Recycle, Rocket, Skull, Swords, X } from "lucide-react";
+import { Anchor, Ban, Globe, Moon, Mountain, Pickaxe, Radar, Recycle, Rocket, Skull, Swords, X } from "lucide-react";
 import {
   DIPLO_STATUS, EMBASSY, NPC_WORLD_KINDS, PIRATE_TIERS, WORLD_EVENTS, cargoCapacity, diploStatus, eventRoles, eventShipsKnown, eventTarget, fleetAllocation,
   fleetGroupsOf, groupMission, guardPreview, missionName, powerText, raidTitle, seenFleet, seenNest, seenRaid, seenWorld, targetName, visibleRaids,
-  type GameState,
+  BIOMES, CLUSTER_SIZE_NAMES, MOON_SIZE_NAMES, SETTLEMENT_NAMES, habitability, isExplored, liveClusterAt, moonSize, natalReserved, ownerOf, systemAt, systemClusters, usedFields,
+  type GameState, type Mission,
 } from "@nova/engine";
+import { OreBar } from "../asteroids-ui";
 import type { FleetRef } from "../fleetmodal";
 import { duration, num } from "../format";
 import type { Plan } from "../military";
 import { tabAllowed, type Tab } from "../nav";
-import { Amt, Amts, GoodsLine } from "../res";
+import { Amt, Amts, GoodsLine, ResIcon } from "../res";
 import { debrisLeft, recyclePlan, type DebrisSite } from "../reports-groups";
 import { EV_ICON } from "../universe";
+import { bodyOptions, bodyTypeName, bonusParts } from "./bodies";
 import { Fact, Facts, FleetBreakdown, IntelSteps, Progress, Versus } from "./fleet-ui";
 import { RAID_STEPS, countShips, dockedFleet, worldIntel, type Ships } from "./fleet-view";
 import { raidReadout } from "./model";
@@ -38,6 +41,8 @@ interface Props {
   at: MapRef;
   /** Lo demás que hay en el mismo sistema, para saltar de una ficha a otra. */
   others: MapObject[];
+  /** Se mira el sistema por dentro. */
+  inside?: boolean;
   onPick: (r: MapRef) => void;
   onClose: () => void;
   onPlan: (p: Plan) => void;
@@ -53,7 +58,8 @@ function probeNeed(game: GameState): string {
   return game.planets.some((p) => (p.ships.sonda ?? 0) > 0) ? "manda una sonda" : "fabrica una sonda: Astillero pequeño y Sensores 1";
 }
 
-function buildCard({ game, at, onPlan, onDetail, onOpen }: Props): Card | null {
+function buildCard(props: Props): Card | null {
+  const { game, at, onPlan, onDetail, onOpen } = props;
   const left = (t: number) => duration(Math.max(0, t - game.now));
   const hidden = <IntelSteps steps={[{ text: "Dónde está", ok: true }, { text: "Naves y fuerza", ok: false, need: "sin datos" }]} />;
 
@@ -295,6 +301,102 @@ function buildCard({ game, at, onPlan, onDetail, onOpen }: Props): Card | null {
       };
     }
 
+    case "cuerpo": {
+      const sys = systemAt(game, at);
+      const b = sys.bodies.find((x) => x.id === at.id);
+      if (!b) return null;
+      const coords = { galaxy: at.galaxy, system: at.system, position: b.position };
+      const p = ownerOf(game, coords, b.id);
+      const where = `${p?.name ?? b.name} ${at3(coords)}`;
+      const icon = b.kind === "luna" ? <Moon /> : b.kind === "asteroide" ? <Mountain /> : <Globe />;
+      const type = bodyTypeName(b.type);
+      if (p?.owner && p.owner !== game.player.id) return { tone: "player", icon, kicker: "Asentamiento de otro jugador", title: where, body: hidden };
+      const bonus = bonusParts(p?.bonus ?? b.bonus);
+      const bonusRow = bonus.length > 0 && <section className="mc-sec"><div className="mc-h"><span>Bonos de producción</span></div><div className="mc-models">{bonus.map(([r, pct]) => <span key={r}><ResIcon r={r} size={14} /> <b className="mono">+{pct} %</b></span>)}</div></section>;
+      if (p) {
+        const { fleet, civil } = dockedFleet(p);
+        const n = countShips(fleet);
+        return {
+          tone: p.id === game.homeId ? "own" : "good", icon, kicker: p.id === game.homeId ? "Tu capital" : `Tu ${SETTLEMENT_NAMES[p.kind].toLowerCase()}`, title: where,
+          body: (
+            <>
+              <Facts>
+                <Fact k="Tipo" v={type} />
+                <Fact k="Casillas" v={`${num(usedFields(p))} / ${num(p.fields)}`} />
+                <Fact k="Defensas" v={num(countShips(p.defenses))} />
+                <Fact k="Flota" v={n > 0 ? num(n) : "Ninguna"} sub={civil > 0 ? `y ${num(civil)} civiles` : undefined} />
+              </Facts>
+              {p.biome && <div className="mc-s"><b>{BIOMES[p.biome].name}.</b> {BIOMES[p.biome].description}</div>}
+              {bonusRow}
+            </>
+          ),
+          actions: (
+            <>
+              <button className="btn small pri" onClick={() => onOpen(p.id, "planeta")}>Ir a {p.name}</button>
+              {n > 0 && <button className="btn small" onClick={() => props.onPick({ type: "planeta", id: p.id })}>Ver la flota</button>}
+            </>
+          ),
+        };
+      }
+      const o = bodyOptions(game, sys, b);
+      const hab = b.kind === "planeta" ? habitability(game, coords, b) : null;
+      const reserved = b.kind === "planeta" && natalReserved(game, sys, b.position);
+      return {
+        tone: reserved ? "player" : "info", icon, kicker: reserved ? "Planeta natal reservado" : b.kind === "luna" ? "Luna libre" : b.kind === "asteroide" ? "Asteroide libre" : "Planeta libre", title: where,
+        body: (
+          <>
+            <Facts>
+              <Fact k="Tipo" v={type} />
+              {b.kind === "luna" ? <Fact k="Tamaño" v={<span className="cap">{MOON_SIZE_NAMES[moonSize(game.seed, at.galaxy, at.system, b.id)]}</span>} /> : <Fact k="Casillas" v={num(b.fields)} />}
+              {hab !== null && <Fact k="Habitabilidad" v={hab} sub={hab !== b.habitability ? "terraformado" : undefined} tone={hab >= 60 ? "good" : undefined} />}
+            </Facts>
+            {b.biome && <div className="mc-s"><b>{BIOMES[b.biome].name}.</b> {BIOMES[b.biome].description}</div>}
+            {bonusRow}
+            {o.terraforming && <div className="small effect">Terraformadora en órbita</div>}
+            {o.mining && <div className="small effect">Flota minera trabajando aquí</div>}
+            {o.enRoute && <div className="small effect">Nave de asentamiento de camino</div>}
+            {b.kind === "planeta" && o.why && <div className="mc-s">{o.why}</div>}
+          </>
+        ),
+        actions: o.actions.length > 0 && !o.enRoute && (
+          <>
+            {o.actions.map((a) => <button key={a.kind} className={`btn small ${a.pri ? "pri" : ""}`} onClick={() => onPlan({ kind: a.kind, target: { type: "cuerpo", coords, body: b.id } })}>{a.label}</button>)}
+          </>
+        ),
+      };
+    }
+
+    case "cumulo": {
+      const sys = systemAt(game, at);
+      if (at.id >= systemClusters(game, sys).length) return null;
+      const c = liveClusterAt(game, sys, at.id);
+      const explored = isExplored(game, sys);
+      const target = { type: "cumulo" as const, coords: { ...c.coords }, slot: c.slot };
+      const doing = (m: Mission) => m.target.type === "cumulo" && m.target.slot === c.slot && m.target.coords.galaxy === at.galaxy && m.target.coords.system === at.system;
+      const probe = game.missions.some((m) => m.kind === "exploracion" && m.phase === "ida" && doing(m));
+      const miners = game.missions.filter((m) => m.kind === "mineria" && doing(m)).length;
+      return {
+        tone: "gold", icon: <Pickaxe />, kicker: "Cúmulo de asteroides", title: c.name,
+        body: (
+          <>
+            <Facts>
+              <Fact k="Tamaño" v={CLUSTER_SIZE_NAMES[c.size]} />
+              {c.empty ? <Fact k="Otro llega en" v={left(c.respawnAt ?? game.now)} /> : c.scanned && <Fact k="Mena" v={num(c.left)} sub={`${c.asteroids.filter((a) => a.left > 0).length} asteroides`} />}
+              <Fact k="Tus mineras" v={miners > 0 ? num(miners) : "Ninguna"} sub={miners > 0 ? (miners === 1 ? "flota" : "flotas") : undefined} />
+            </Facts>
+            {c.scanned && !c.empty && <OreBar v={c} />}
+            {!c.scanned && !c.empty && <IntelSteps steps={[{ text: "Tamaño y posición", ok: true }, { text: "Qué mena lleva cada asteroide", ok: false, need: explored ? "prospéctalo con una sonda" : "explora el sistema" }]} />}
+          </>
+        ),
+        actions: explored && !c.empty && (
+          <>
+            <button className="btn small pri" onClick={() => onPlan({ kind: "mineria", target })}>Minar</button>
+            <button className="btn small" disabled={probe} onClick={() => onPlan({ kind: "exploracion", target })}>{probe ? "Sonda en camino" : c.scanned ? "Reescanear" : "Prospectar"}</button>
+          </>
+        ),
+      };
+    }
+
     case "suceso": {
       const e = (game.world?.events ?? []).find((x) => x.id === at.id);
       if (!e) return null;
@@ -354,7 +456,7 @@ export function MapCard(props: Props) {
       {card.actions && <div className="row nomt mc-actions">{card.actions}</div>}
       {others.length > 0 && (
         <div className="mc-others">
-          <span className="mc-k">También aquí</span>
+          <span className="mc-k">{props.inside ? "También en el sistema" : "También aquí"}</span>
           {others.map((o) => <button key={o.key} className={`mc-other s-${o.side}`} onClick={() => props.onPick(o.ref)}>{o.label}</button>)}
         </div>
       )}

@@ -180,6 +180,8 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - `packages/web/src/galaxy.tsx`: la pestaña. Escenario a pantalla completa, barra flotante (región, buscador, casa, cámara 3D o cenital, calidad, filtros) y el panel de cristal del sistema (en móvil, cajón que sube desde abajo).
 - `galaxy/scene.tsx`: la escena con three + React Three Fiber (drei, postprocessing). Se carga aparte con `React.lazy` y solo al abrir la Galaxia. Plano eclíptico con anillos desde el planeta natal, líneas verticales al plano, Bloom en calidad alta, nebulosa con paralaje y arcos animados de vuelos.
 - `galaxy/model.ts`: cálculos puros (marcas, vuelos visibles, filtros, buscador, calidad). Las incursiones salen de `visibleRaids` (Sensores): lo que no ves no se dibuja. Pruebas en `packages/web/test/galaxia3d.test.ts`.
+- Interior de un sistema (doble clic, tocar el sistema ya elegido o «Entrar al sistema»): `galaxy/system-view.ts` (puro) coloca estrella, órbitas, cuerpos, cúmulos, nidos y sucesos, y cuelga de cada uno lo que tiene cerca (flota atracada, incursión, bloqueo, escombros); `system-scene.tsx` lo dibuja, `system-ui.tsx` pone las etiquetas. Sin explorar solo se ve lo que ya conoces. Pruebas en `packages/web/test/vista-sistema.test.ts`.
+- La región no dibuja iconos de lo tuyo (`regionIcons`): solo el número de naves en la etiqueta del sistema (`ownShips`). `scene-kit.tsx` y `scene-rig.tsx` son las piezas y la cámara que comparten las dos vistas.
 - `galaxy/map2d.tsx`: el mapa 2D de antes, de respaldo si el navegador no tiene WebGL o la escena falla.
 - Calidad: automática (ligera en móvil o equipos con ≤ 4 núcleos), se baja sola si los FPS caen y el jugador puede elegirla (se guarda en `nova-command/galaxia-calidad`).
 
