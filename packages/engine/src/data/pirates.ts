@@ -126,8 +126,14 @@ export const PIRATES = {
   maxGrowth: 2.5,
   /** Horas hasta que reaparece un nido destruido (un nivel más fuerte, hasta el 5). */
   respawnH: 48,
-  /** Horas entre incursiones de un nido (más/menos 25 %). */
+  /** Horas entre incursiones de un nido (más/menos 25 %), si la tregua entre oleadas lo permite. */
   raidEveryH: 60,
+  /**
+   * Tregua entre oleadas: horas de partida, contando todos los nidos juntos,
+   * desde que llega una incursión hasta que puede salir la siguiente (más/menos
+   * 25 %). A la velocidad del universo (x8), unos 2 días reales.
+   */
+  calmH: 384,
   /** Fracción de las naves del nido que sale de incursión. */
   raidFraction: 0.5,
   /** Fracción de cada recurso que se llevan si ganan (hasta llenar sus bodegas). Los búnkeres protegen una parte. */

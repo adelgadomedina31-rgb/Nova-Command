@@ -19,7 +19,7 @@ import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 34;
+export const SCHEMA_VERSION = 35;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -814,6 +814,8 @@ export interface GameState {
   missions: Mission[];
   nests: PirateNest[];
   raids: Raid[];
+  /** Tregua pirata: hasta entonces ningún nido lanza otra incursión contra ti (0 = sin tregua). */
+  piratesCalmUntil: number;
   reports: BattleReport[];
   /** Contador para ids de misiones, incursiones e informes. */
   nextId: number;
@@ -942,6 +944,7 @@ export function createGame(opts: NewGameOptions): GameState {
     missions: [],
     nests: createNests(opts.seed, home.coords, opts.nowMs, opts.speed ?? UNIVERSE_SPEED),
     raids: [],
+    piratesCalmUntil: 0,
     reports: [],
     nextId: 1,
     log: [],

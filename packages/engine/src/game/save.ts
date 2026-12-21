@@ -596,6 +596,12 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     ...raw, schemaVersion: 34,
     planets: ((raw.planets as Raw[]) ?? []).map((p) => ({ ...p, production: { ...emptyProduction(), ...((p.production as Raw) ?? {}) } })),
   }),
+  // v34 → v35 (tregua pirata): los nidos ya no atacan cada uno por su cuenta.
+  // Las incursiones en vuelo siguen su camino; tras la última empieza una tregua entera.
+  34: (raw) => {
+    const last = ((raw.raids as Raw[]) ?? []).filter((r) => !r.civId).reduce((a, r) => Math.max(a, r.arriveAt as number), raw.now as number);
+    return { ...raw, schemaVersion: 35, piratesCalmUntil: last + (PIRATES.calmH * 3_600_000) / ((raw.speed as number) ?? UNIVERSE_SPEED) };
+  },
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */

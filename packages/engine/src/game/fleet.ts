@@ -32,7 +32,7 @@ import {
 import { DEFAULT_FORMATIONS, rowsFor, type Formation } from "../data/formations";
 import { scanAdvice } from "./intel";
 import {
-  convoyRisk, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, stationBlockade,
+  convoyRisk, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, startPirateCalm, stationBlockade,
 } from "./world";
 import { attackWorld, civById, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
 import { adaptFleet, adaptStale, observe } from "./adapt";
@@ -2423,7 +2423,7 @@ function attackNest(state: GameState, m: Mission, nest: PirateNest, t: number) {
       }
       nest.defenses = rebuildDefenses(rng, battle.defensor, nest.defenses).after;
       nest.growth = 1;
-      nest.nextRaidAt += (PIRATES.raidEveryH * HOUR) / state.speed;
+      nest.nextRaidAt = Math.max(nest.nextRaidAt, state.piratesCalmUntil) + (PIRATES.raidEveryH * HOUR) / state.speed;
       notes.push("Instalaciones bombardeadas: pierde la mitad de su botín, su crecimiento vuelve a empezar y sus incursiones se retrasan.");
     }
     if (loot) shareLoot(team, loot);
@@ -3271,6 +3271,13 @@ function launchRaid(state: GameState, nest: PirateNest) {
   const at = nest.nextRaidAt;
   const rng = createRng(battleSeed(state, state.nextId * 31 + nest.tier));
   const kind = NEST_TYPES[nest.type ?? "saqueadores"];
+  // Tregua entre oleadas: el nido espera, y ataca el primero que esté listo después.
+  // Es un sorteo con peso (nivel² y su clase): suelen salir los nidos fuertes, pocas veces los pequeños.
+  if (at < state.piratesCalmUntil) {
+    const turn = createRng(battleSeed(state, state.nextId * 31 + state.nests.indexOf(nest) * 1009 + 7)).next();
+    nest.nextRaidAt = state.piratesCalmUntil + (PIRATES.raidEveryH * kind.raidEvery * (-Math.log(1 - turn) / nest.tier ** 2) * HOUR) / state.speed;
+    return;
+  }
   nest.nextRaidAt = at + ((PIRATES.raidEveryH * kind.raidEvery * (0.75 + 0.5 * rng.next())) * HOUR) / state.speed;
   const ships: Record<string, number> = {};
   for (const [id, n] of Object.entries(nest.ships)) {
@@ -3291,6 +3298,7 @@ function launchRaid(state: GameState, nest: PirateNest) {
   const travel = travelTimeMs(distance(nest.coords, p.coords), fleetSpeed(ships), state.speed);
   const raid: Raid = { id: state.nextId++, nestId: nest.id, planetId: p.id, ships, launchAt: at, arriveAt: at + travel, objective: raidObjective(nest, rng.next()), detectedAt: at, intelLevel: 0 };
   state.raids.push(raid);
+  startPirateCalm(state, raid.arriveAt, rng.next());
   stampDetection(state, raid, nest.name);
   onRaidLaunched(state, raid);
 }

@@ -21,6 +21,7 @@ npm run typecheck      # comprobación de tipos
 npm run sim:combate    # simulador de batallas (Monte Carlo, 500 por escenario)
 npm run sim:economia   # simulador de economía (60 días con el bot)
 npm run sim:campana    # bot de campaña: cazas, defensas, piratas, colonia y puesto avanzado (14 días)
+npm run sim:piratas    # cada cuánto atacan los piratas tus mundos (25 días reales)
 ```
 
 Opciones de los simuladores:
