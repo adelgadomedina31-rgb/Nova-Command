@@ -6,9 +6,10 @@ import {
   nextResearchLevel, population, productionRates, researchCost, researchGoods, researchTimeMs, saveGame, serialize, storageCapacity,
   techLock, usedFields, UNIVERSE_SPEED, COLONIES, SETTLEMENT_NAMES, findBody, habitability, placementLock, region, regionOf,
   systemAt, PILOT_RANKS, rareRates, refineryRate, taxRate, STORE_CAT_NAMES, storeCapacity, vaultCapacity, cellChargerMax, helixPlantCap, helixRatioOn, MOONS, phalanxRange, OUTPOSTS, radarRange, OUTPOST_INDUSTRY, setHelixFromStock, magazineCapacity, localStation, creditRates, unpaid, ITEM_NAMES, type GoodId, officerRank, buildingRequirements, techRequirements, basicStockCapacity, batteryCapacity, depotCapacities, moonSizeOf, MOON_SIZE_NAMES, type BuildingId, type GameEvent, type GameState, type Planet, type Resources, type TechBranch, type TechId,
-  homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, dockBays, oreRates, ERAS, ERA_CAPS,
+  CENTER_OF, centerFleet, isCenter, centerLevel, homePlanet, visibleRaids, BIOMES, commandPenaltyFraction, commandCapacity, commandUsed, dockBays, oreRates, ERAS, ERA_CAPS,
 } from "@nova/engine";
 import { CommandPanel, EraPanel } from "./capital-ui";
+import { CenterPanel } from "./centers-ui";
 import { BrowserStorage } from "./storage";
 import { GameSync, openCloudDoc, stamp } from "./sync";
 import type { CloudDoc } from "./cloud";
@@ -21,11 +22,11 @@ import { FleetView, MissionComposer, RaidBanner, ReportsView, type Plan } from "
 import { Movements } from "./movements";
 import { MarketView } from "./market";
 import { IndustryScreen } from "./industry-ui";
-import { LogisticsView } from "./logistics-ui";
+import { LogisticsView, shipsLine } from "./logistics-ui";
 import { QueueFab, QueueModal, queueSummary } from "./orders";
 import { TreeBtn, TreeProvider } from "./tree";
 import { AmmoView, DefenseView, DockView, ShipyardView } from "./production";
-import { Icon, SideNav, tabAllowed, type Tab } from "./nav";
+import { Icon, SideNav, tabAllowed, tabLock, type Tab } from "./nav";
 import { EventsView, NpcTraffic, PiratesView, WorldsView, type UniverseNav } from "./universe";
 import { DiplomacyView } from "./diplomacy";
 import { GalaxyView, SECURITY_TEXT } from "./galaxy";
@@ -481,7 +482,14 @@ function Game(props: {
   const planet = g.planets.find((p) => p.id === planetId) ?? homePlanet(g);
   const unread = g.reports.filter((r) => !r.read).length;
 
-  const view: Tab = tabAllowed(planet, tab) ? tab : "planeta";
+  const view: Tab = tabAllowed(planet, tab, g.homeId) ? tab : "planeta";
+  // Una sección que aún no tiene su edificio: dice cuál falta y lleva a él.
+  const openTab = (t: Tab) => {
+    const lock = tabLock(planet, t, g.homeId);
+    if (!lock) return setTab(t);
+    setToast(`Construye ${BUILDINGS[lock].name} en ${planet.name} para abrir esta sección`);
+    goTo("edificio", lock);
+  };
   const uniNav: UniverseNav = {
     toGalaxy: (c) => { setFocus({ galaxy: c.galaxy, system: c.system, n: Date.now() }); setTab("galaxia"); },
     toReport: (id) => { setReportFocus(id); setTab("informes"); },
@@ -490,7 +498,7 @@ function Game(props: {
   const goTo = (kind: GoToKind, id: string) => {
     if (kind === "tecnologia") {
       // La investigación es de todo el imperio: desde una luna o un puesto se va al planeta natal.
-      if (!tabAllowed(planet, "investigacion")) setPlanetId(homePlanet(g).id);
+      if (!tabAllowed(planet, "investigacion", g.homeId)) setPlanetId(homePlanet(g).id);
       setTab("investigacion");
     } else {
       // Si aquí no se puede construir (un edificio de luna, o solo de la capital), se va al asentamiento donde sí.
@@ -530,7 +538,7 @@ function Game(props: {
     <GoToCtx.Provider value={goTo}>
     <div className={`app ${navCollapsed ? "nav-collapsed" : ""}`}>
       <SideNav
-        game={g} planet={planet} tab={view} onTab={setTab} collapsed={navCollapsed} onCollapse={toggleNav} open={navOpen} onClose={() => setNavOpen(false)}
+        game={g} planet={planet} tab={view} onTab={openTab} collapsed={navCollapsed} onCollapse={toggleNav} open={navOpen} onClose={() => setNavOpen(false)}
       />
       <div className="main">
       <header className="top">
@@ -597,7 +605,7 @@ function Game(props: {
           {view === "movimientos" && <><Movements game={g} planet={planet} act={act} all /><NpcTraffic game={g} planet={planet} act={act} /></>}
           {view === "informes" && <ReportsView key={reportFocus ?? "r"} game={g} planet={planet} act={act} rerender={reportsRerender} focus={reportFocus} />}
           {view === "mercado" && <MarketView game={g} planet={planet} act={act} />}
-          {view === "logistica" && <LogisticsView game={g} planet={planet} act={act} />}
+          {view === "logistica" && <LogisticsView game={g} planet={planet} act={act} onOpen={(id) => { setPlanetId(id); setTab("planeta"); }} />}
           {view === "partida" && <GamePanel game={g} onReset={props.onReset} onLoad={props.onLoad} onLogin={props.onLogin} onLogout={props.onLogout} />}
         </m.div>
         {view !== "movimientos" && view !== "galaxia" && (
@@ -616,7 +624,7 @@ function Game(props: {
 
       <QueueFab game={g} planet={planet} onOpen={() => setQueueOpen(true)} pulse={queuePulse} navMini={navCollapsed} />
       {queueOpen && <QueueModal game={g} planet={planet} act={act} onClose={() => setQueueOpen(false)} />}
-      <MobileDock game={g} tab={view} onTab={setTab} onMenu={() => setNavOpen(true)} />
+      <MobileDock game={g} tab={view} onTab={openTab} onMenu={() => setNavOpen(true)} />
       {toast && <div className="toast">{toast}</div>}
       {!toast && notice && <div className="toast info">{notice}</div>}
       </div>
@@ -644,6 +652,8 @@ function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; plane
     if (c) setCat(c.id);
   }, [jump?.n]);
   const used = usedFields(planet);
+  // Sin el centro principal no hay nada más que construir: solo se enseña ese edificio.
+  const open = planet.id === game.homeId || centerLevel(planet) > 0;
   // Solo las categorías con algo que se pueda construir en este tipo de asentamiento.
   const cats = BUILDING_TABS.map((c) => {
     const groups = c.groups.map((x) => ({ ...x, buildings: x.buildings.filter((b) => !placementLock(planet, b, game)) })).filter((x) => x.buildings.length > 0);
@@ -673,7 +683,7 @@ function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; plane
           <div className="lbl mt">
             Casillas {used} / {planet.fields}
             {planet.kind === "planeta" && planet.id !== home.id && planet.fields < planet.maxFields && ` (crece hasta ${planet.maxFields} con los edificios)`}
-            {planet.kind === "luna" && " (la Base lunar da 3 más por nivel)"}
+            {planet.kind === "luna" && " (la Base lunar da 3 por nivel)"}
             <span className="small muted"> · cada edificio ocupa su sitio una vez: mejorarlo no gasta casillas</span>
           </div>
           <div className="bar"><span style={{ width: `${(100 * used) / Math.max(1, planet.fields)}%` }} /></div>
@@ -714,18 +724,22 @@ function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; plane
 
       {planet.id === home.id && <EraPanel game={game} />}
       {planet.id === home.id && <CommandPanel game={game} />}
-      {planet.kind === "luna" && (
+      {planet.kind === "luna" && open && (
         <section className="panel intro">
           <div className="small">
-            Las lunas son bases de apoyo: minas, defensas, una fábrica de munición pequeña y el <b>Dique lunar</b>, donde tus flotas atracan,
-            repostan hélix y munición y se reparan (a nivel 6, también naves grandes). La <b>Red Phalanx lunar</b> vigila los sistemas
-            vecinos y adelanta el aviso de incursiones. <b>Refinado lunar:</b> aquí la Planta de hélix y la Refinería sacan un 25 % más de hélix
-            y cada batería gasta un 25 % menos. No se investiga ni se fabrican naves aquí. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
+            Con la <b>Base lunar</b> en pie, el <b>Dique lunar</b> deja atracar, repostar y reparar a tus flotas (a nivel 6, también naves
+            grandes) y la <b>Red Phalanx lunar</b> vigila los sistemas vecinos. <b>Refinado lunar:</b> aquí se saca un 25 % más de hélix y cada
+            batería gasta un 25 % menos. No se investiga ni se fabrican naves. Su tamaño ({MOON_SIZE_NAMES[moonSizeOf(planet)]}) limita
             el dique, el Phalanx y la fábrica.
           </div>
         </section>
       )}
-      <Tabs
+      {planet.id !== home.id && (
+        <CenterPanel key={planet.id} game={game} planet={planet} act={act}>
+          <BuildingCard id={CENTER_OF[planet.kind]} game={game} planet={planet} act={act} />
+        </CenterPanel>
+      )}
+      {open && <><Tabs
         label="Edificios"
         value={category.id}
         onChange={setCat}
@@ -741,7 +755,7 @@ function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; plane
 
       <div className="btab-head">
         <div className="small muted">{category.text}</div>
-        {category.screens.filter((x) => tabAllowed(planet, x.tab)).map((x) => (
+        {category.screens.filter((x) => tabAllowed(planet, x.tab, game.homeId)).map((x) => (
           <button key={x.tab} className="btn small nav" onClick={() => onTab(x.tab)}>Abrir {x.label} ›</button>
         ))}
       </div>
@@ -755,7 +769,7 @@ function PlanetView({ game, planet, act, jump, onTab }: { game: GameState; plane
             ))}
           </div>
         </section>
-      ))}
+      ))}</>}
     </>
   );
 }
@@ -771,7 +785,7 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const e = energyBalance(next, game.research).consumed - energyBalance(planet, game.research).consumed;
     return `${signed(b - a)}/h · ${signed(-e)} energía`;
   }
-  if (d.energyOut) {
+  if (d.energyOut && !isCenter(id)) {
     const e = energyBalance(next, game.research).produced - energyBalance(planet, game.research).produced;
     return `${signed(e)} energía`;
   }
@@ -797,7 +811,9 @@ function effectLine(game: GameState, planet: Planet, id: BuildingId): string {
     const c = depotCapacities(next);
     return `Depósito ${num(c.proyectil)} proyectiles, ${num(c.misil)} misiles, ${num(c.celda)} celdas · polvorín ${num(2000 * (lvl + 1) * k)} · ${en()} energía`;
   }
-  if (id === "base_lunar") return `+3 casillas en la luna (${1 + 3 * (lvl + 1)} en total)`;
+  const centerPower = signed(energyBalance(next, game.research).produced - energyBalance(planet, game.research).produced);
+  if (id === "base_lunar") return `+3 casillas en la luna (${COLONIES.moonFieldsPerLevel * (lvl + 1)} en total) · ${centerPower} energía · cargueros: ${shipsLine(centerFleet(lvl + 1))}`;
+  if (id === "centro_colonial" || id === "centro_avanzada") return `${centerPower} energía · cargueros: ${shipsLine(centerFleet(lvl + 1))}`;
   if (id === "dique_lunar")
     return lvl + 1 === 1 ? "Atraque y reabastecimiento de flotas" : lvl + 1 === 2 ? "Repara cazas y fragatas" : lvl + 1 === 4 ? "Repara destructores y cruceros (lunas medianas o grandes)" : `Reparaciones más rápidas · ${en()} energía`;
   if (id === "centro_defensa") return `Defensas más rápidas · ${en()} energía`;
@@ -859,6 +875,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
   const p = at(level);
   const energyUse = d.energyUse ? ` · −${num(d.energyUse * level * 1.1 ** level)} energía` : "";
   if (level <= 0) return "—";
+  const centerPower = `+${num((d.energyOut ?? 0) * level * 1.1 ** level)} energía`;
   if (d.produces) {
     // Rendimiento nominal: energía de sobra y sin la planta de hélix tirando del helio-3.
     const full = (n: number): Planet => ({ ...at(n), buildings: { ...at(n).buildings, planta_helix: 0 }, ships: { ...planet.ships, satelite_solar: (planet.ships.satelite_solar ?? 0) + 1e7 } });
@@ -866,7 +883,7 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
     const v = productionRates(full(level), ctx).perHour[r] - productionRates(full(0), ctx).perHour[r];
     return `${num(v)} ${ITEM_NAMES[r].toLowerCase()}/h${energyUse}`;
   }
-  if (d.energyOut) {
+  if (d.energyOut && !isCenter(id)) {
     const v = energyBalance(p, game.research).produced - energyBalance(at(0), game.research).produced;
     return `+${num(v)} energía`;
   }
@@ -891,7 +908,9 @@ export function levelOutput(game: GameState, planet: Planet, id: BuildingId, lev
       const c = depotCapacities(p);
       return `${num(c.proyectil)} proyectiles, ${num(c.misil)} misiles, ${num(c.celda)} celdas · polvorín ${num(magazineCapacity(p))}${energyUse}`;
     }
-    case "base_lunar": return `${1 + 3 * level} casillas en la luna`;
+    case "base_lunar": return `${COLONIES.moonFieldsPerLevel * level} casillas · ${centerPower} · cargueros: ${shipsLine(centerFleet(level))}`;
+    case "centro_colonial":
+    case "centro_avanzada": return `${centerPower} · cargueros: ${shipsLine(centerFleet(level))}`;
     case "dique_lunar": return `${level >= MOONS.dockLargeLevel && moonSizeOf(p) !== "pequena" ? "Muelle avanzado: repara hasta naves grandes" : level >= 4 ? "Repara hasta cruceros" : level >= 2 ? "Repara cazas y fragatas" : "Atraque y reabastecimiento"} · ${x}${energyUse}`;
     case "antena_espacio": return `Vigila ${radarRange(level)} ${radarRange(level) === 1 ? "sistema" : "sistemas"} a la redonda · +${Math.round(level * OUTPOSTS.radarPerLevel * 100)} % de aviso de los ataques que salen de ahí${energyUse}`;
     case "dique_reparacion": return `${dockBays(level)} plazas · trabajo ${x}${energyUse}`;

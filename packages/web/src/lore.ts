@@ -188,6 +188,8 @@ export const LORE: Record<string, string> = {
   centro_defensa: "Fabrica y repara las defensas del planeta, desde centinelas hasta escudos planetarios.",
   fabrica_municion: "El Arsenal fabrica proyectiles, misiles y celdas, y repone el depósito de munición del planeta. La munición especial pide bienes intermedios.",
   academia: "Forma oficiales y entrena tripulaciones. Una flota veterana vale el doble que una recién salida del astillero.",
+  centro_colonial: "El primer edificio de una colonia: gobierno, viviendas y un puerto de carga con sus propios cargueros.",
+  centro_avanzada: "Módulos presurizados y un muelle de carga: desde aquí se levanta el puesto y salen los cargueros hacia casa.",
   base_lunar: "Excavaciones bajo la superficie lunar que abren espacio para nuevas instalaciones.",
   dique_lunar: "Atraque para flotas en la luna: reabastece hélix y munición y repara naves.",
   dique_reparacion: "Gradas cubiertas con grúas y drones soldadores. Entran naves con el casco abierto y salen listas para volar; las que ya no valen la pena se cortan en piezas y se aprovecha el metal.",

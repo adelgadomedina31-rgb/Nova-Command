@@ -12,7 +12,7 @@ export const CENTER_OF: Record<BodyOwnership, BuildingId> = { planeta: "centro_c
 export const CENTER_IDS: readonly BuildingId[] = ["centro_colonial", "base_lunar", "centro_avanzada"];
 export const isCenter = (b: BuildingId) => CENTER_IDS.includes(b);
 
-/** Lo que trae la nave que funda: justo lo que cuesta el centro a nivel 1. */
+/** Lo que trae la nave que funda: el centro a nivel 1 y un resto para las primeras minas y centrales. */
 export const CENTER_SUPPLIES: Resources = { ferrita: 2000, silicio: 2000, helio3: 500 };
 
 /** Nivel del centro que pide cada edificio (los que no están, nivel 1). */
@@ -49,6 +49,8 @@ export const CENTER_EXPORTS = {
   retryH: 4,
   /** Horas de partida que tarda el centro en reponer cada carguero perdido. */
   rebuildH: 6,
+  /** Parte de los cargueros que se llevan los asaltantes si ganan. */
+  captured: 0.5,
   /** Menos que esto no merece un viaje. */
   minLoad: 100,
 } as const;

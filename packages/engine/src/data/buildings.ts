@@ -225,9 +225,9 @@ export const BUILDINGS = {
   }),
   base_lunar: def({
     id: "base_lunar", name: "Base lunar", kind: "industria",
-    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2,
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 300 }, costGrowth: 2.2, energyOut: 20,
     onlyOn: ["luna"],
-    description: "El centro principal de la luna y lo primero que se construye. No ocupa casilla y da 3 por nivel. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
+    description: "El centro principal de la luna y lo primero que se construye. No ocupa casilla y da 3 por nivel. Da algo de energía, y cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
   }),
   // Fase 4: ejército con calidad.
   academia: def({
@@ -452,13 +452,13 @@ Object.assign(BUILDINGS, {
   // Centros principales: ver data/centers.ts para lo que abren y sus cargueros.
   centro_colonial: def({
     id: "centro_colonial", name: "Centro colonial", kind: "industria",
-    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2, notCapital: true,
-    description: "El centro principal de la colonia y lo primero que se construye. No ocupa casilla. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 300 }, costGrowth: 2.2, energyOut: 20, notCapital: true,
+    description: "El centro principal de la colonia y lo primero que se construye. No ocupa casilla. Da algo de energía, y cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
   }),
   centro_avanzada: def({
     id: "centro_avanzada", name: "Centro de avanzada", kind: "industria",
-    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2, onlyOn: ["puesto"],
-    description: "El centro principal del puesto avanzado y lo primero que se construye. No ocupa casilla. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que se extrae.",
+    baseCost: { ferrita: 1500, silicio: 1500, helio3: 300 }, costGrowth: 2.2, energyOut: 20, onlyOn: ["puesto"],
+    description: "El centro principal del puesto avanzado y lo primero que se construye. No ocupa casilla. Da algo de energía, y cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que se extrae.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

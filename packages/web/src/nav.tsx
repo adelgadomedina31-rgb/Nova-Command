@@ -5,10 +5,10 @@
  * sentido en él: una luna no tiene investigación ni astillero de naves.
  */
 import {
-  Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Moon, Navigation, Orbit, Radar,
+  Anchor, ArrowLeftRight, Bomb, ChevronLeft, Factory, FileText, FlaskConical, Globe, GraduationCap, Handshake, Lock, Moon, Navigation, Orbit, Radar,
   Rocket, Settings, Wrench, ShieldCheck, ShieldHalf, Skull, Sparkles, Store, Truck, Zap, type LucideIcon,
 } from "lucide-react";
-import { OUTPOST_INDUSTRY, visibleRaids, type GameState, type Planet } from "@nova/engine";
+import { BUILDINGS, CENTER_OF, OUTPOST_INDUSTRY, canHostFleet, placementLock, visibleRaids, type BuildingId, type GameState, type Planet } from "@nova/engine";
 
 export type Tab =
   | "planeta" | "energia" | "industria" | "investigacion" | "astillero" | "defensa" | "municion" | "dique" | "academia"
@@ -90,7 +90,40 @@ export function navGroups(p: Planet): { title: string; items: Item[] }[] {
   ];
 }
 
-export const tabAllowed = (p: Planet, tab: Tab) => navGroups(p).some((g) => g.items.some((i) => i.id === tab));
+/** Edificios que abren cada sección: con uno basta y, si no hay ninguno, el primero es el que se pide. */
+const TAB_NEEDS: Partial<Record<Tab, BuildingId[]>> = {
+  energia: ["central_termica", "parque_eolico", "represa_hidro", "planta_helix", "refineria", "banco_baterias", "planta_baterias"],
+  industria: ["fundicion", "refineria", "laminadora", "planta_electromagnetica", "fabrica_componentes", "extractor_menas", "extractor_raros"],
+  investigacion: ["laboratorio"],
+  astillero: ["hangar", "astillero_pequeno", "astillero_mediano", "astillero_orbital"],
+  dique: ["dique_reparacion", "dique_lunar"],
+  defensa: ["centro_defensa"],
+  municion: ["fabrica_municion", "cargador_celdas"],
+  academia: ["academia"],
+};
+
+/**
+ * Edificio que falta para abrir una sección en una luna, colonia o puesto
+ * (null si ya está abierta). La capital lo tiene todo a la vista.
+ */
+export function tabLock(p: Planet, tab: Tab, homeId: string): BuildingId | null {
+  if (p.id === homeId || !navGroups(p).some((g) => g.items.some((i) => i.id === tab))) return null;
+  const center = CENTER_OF[p.kind];
+  const own: Tab[] = ["flotas", "guardia"];
+  const needs = TAB_NEEDS[tab];
+  if (!needs && !own.includes(tab)) return null;
+  // Lo que ya hay aquí (naves, defensas) se tiene que poder manejar siempre.
+  const some = (r: Record<string, number>) => Object.values(r).some((n) => n > 0);
+  if (own.includes(tab) && (some(p.ships) || p.damaged.length > 0)) return null;
+  if (tab === "defensa" && (some(p.defenses) || some(p.wrecked ?? {}))) return null;
+  if ((p.buildings[center] ?? 0) <= 0) return center;
+  if (tab === "flotas") return canHostFleet(p) ? null : p.kind === "luna" ? "dique_lunar" : "muelle_atraque";
+  if (!needs) return null;
+  const here = needs.filter((b) => !placementLock(p, b));
+  return here.some((b) => (p.buildings[b] ?? 0) > 0) ? null : here[0] ?? null;
+}
+
+export const tabAllowed = (p: Planet, tab: Tab, homeId: string) => navGroups(p).some((g) => g.items.some((i) => i.id === tab)) && !tabLock(p, tab, homeId);
 
 export function SideNav(props: {
   game: GameState;
@@ -143,19 +176,21 @@ export function SideNav(props: {
               <div className="nav-title">{g.title}</div>
               {g.items.map((it) => {
                 const b = badge(it.id);
+                const lock = tabLock(planet, it.id, game.homeId);
                 return (
                   <button
                     key={it.id}
-                    className={`nav-item ${tab === it.id ? "on" : ""}`}
+                    className={`nav-item ${tab === it.id ? "on" : ""} ${lock ? "locked" : ""}`}
                     onClick={() => {
                       props.onTab(it.id);
                       props.onClose();
                     }}
-                    title={props.collapsed ? it.label : undefined}
+                    title={lock ? `${it.label}: construye ${BUILDINGS[lock].name}` : props.collapsed ? it.label : undefined}
                   >
                     <Icon name={it.icon} />
-                    <span className="nav-label">{it.label}</span>
-                    {b?.kind === "count" && <span className="count">{b.n}</span>}
+                    <span className="nav-label">{it.label}{lock && <span className="nav-need">Falta {BUILDINGS[lock].name}</span>}</span>
+                    {lock && <Lock className="nav-lock" size={14} aria-hidden />}
+                    {!lock && b?.kind === "count" && <span className="count">{b.n}</span>}
                     {b?.kind === "dot" && <span className="dot" />}
                     {b?.kind === "alert" && <span className="dot bad-dot" />}
                   </button>

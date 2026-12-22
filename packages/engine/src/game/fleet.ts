@@ -16,6 +16,7 @@ import { aboardOf, depotFree, depotOf, dockSupply, fitNewShip, fleetSupplyCapaci
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
 import { routeLanded } from "./logistics";
 import { settleCenterShips } from "./centers";
+import { CENTER_EXPORTS } from "../data/centers";
 import { stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
   DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, REPAIR_DOCK, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
@@ -3074,6 +3075,17 @@ function convoyAmbush(state: GameState, m: Mission, t: number): boolean {
   }
   const title = `${enemy ? `Asalto de ${enemy}` : "Emboscada"} camino de ${targetName(state, m.target)}`;
   const fight = ambushFight(state, m, t, security, title, kind, raiders, false, enemy ? `Las naves de ${enemy}` : undefined);
+  // Si ganan el asalto, además de la carga capturan la mitad de los cargueros del centro (que los repone con el tiempo).
+  if (m.center && fight.alive && fight.outcome === "derrota") {
+    let taken = 0;
+    for (const id of Object.keys(m.center)) {
+      const n = Math.floor((m.ships[id] ?? 0) * CENTER_EXPORTS.captured);
+      if (n > 0) add(m.ships, id, -n);
+      taken += n;
+    }
+    const rep = state.reports[state.reports.length - 1];
+    if (taken > 0 && rep) rep.note = `${rep.note ?? ""} ${taken === 1 ? "Capturaron un carguero" : `Capturaron ${taken} cargueros`} del centro, que los irá reponiendo.`.trim();
+  }
   return fight.alive;
 }
 

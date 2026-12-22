@@ -258,6 +258,14 @@ La versión 13 del guardado da la Planta de hélix al nivel del extractor, pasa 
 - **Ataque conjunto contra cualquier objetivo**: `jointPartners` (mismo `jointId` y `targetKey`, dentro de la ventana, de cualquier planeta) en nidos, mundos NPC (`attackWorld`), intercepciones y asaltos de sucesos; `closeTeam` devuelve a casa a las compañeras. `fight()` traduce «proteger a» entre misiones.
 - Web: envío con modos, «Sumar flota de otro planeta» (flotas organizadas), botón Reforzar en la ficha de una flota que va a atacar y flotas en espera en Movimientos (con «No salir»).
 
+## Centros principales y sus cargueros (save v36)
+
+- **Centro principal** (`data/centers.ts`): `centro_colonial` en colonias, `base_lunar` en lunas y `centro_avanzada` en puestos. Es lo primero y lo único que se puede construir; no ocupa casilla y se paga con lo que trae la nave que funda (`CENTER_SUPPLIES`), que deja un resto para las primeras minas; su reactor da energía para ellas. `CENTER_TIER` dice con qué nivel del centro se abre cada edificio. La luna tiene 3 casillas por nivel de `base_lunar`. La capital no tiene centro: manda el Alto Mando.
+- **Menú** (`tabLock` en `web/src/nav.tsx`): fuera de la capital, cada sección se abre con su edificio; cerrada, dice cuál falta. Si ya hay naves o defensas, se pueden manejar siempre.
+- **Envíos automáticos** (`game/centers.ts`): son una `Route` con `center`, sin Comercio, sin contar en el límite de rutas y con el hélix a cargo del centro. Los cargueros (`centerFleet(nivel)`) no están en `Planet.ships`: `Mission.center` apunta los prestados y `settleCenterShips` los devuelve al aterrizar o los da por perdidos; se repone uno cada 6 h de partida. De serie: cada 4 h reales, reserva del 30 % de cada almacén, todo menos baterías. También por cantidad reunida.
+- **Asaltos**: el riesgo por viaje (`convoyRiskParts`) suma nidos cercanos, seguridad y civilizaciones en guerra; la escolta lo baja y combate. La fuerza asaltante crece con la carga. Si gana, roba el 60 % de la carga y captura la mitad de los cargueros.
+- **Migración v35 → v36**: los asentamientos con edificios reciben gratis el centro al nivel que necesitan; las lunas vacías, los suministros para levantarlo.
+
 ## Próximas fases
 
 El plan de actualización por fases (sensores, terreno, cadenas de producción, almacenes, capital, lunas, rutas, combate por roles, bloqueo, interfaz y multijugador) vive fuera del repositorio, en el documento de plan del proyecto.

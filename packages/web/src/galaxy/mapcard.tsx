@@ -99,8 +99,8 @@ function buildCard(props: Props): Card | null {
         ),
         actions: (
           <>
-            {tabAllowed(p, "flotas") && <button className="btn small pri" onClick={() => onOpen(p.id, "flotas")}>Gestionar la flota</button>}
-            {tabAllowed(p, "guardia") && <button className="btn small" onClick={() => onOpen(p.id, "guardia")}>Órdenes de defensa</button>}
+            {tabAllowed(p, "flotas", game.homeId) && <button className="btn small pri" onClick={() => onOpen(p.id, "flotas")}>Gestionar la flota</button>}
+            {tabAllowed(p, "guardia", game.homeId) && <button className="btn small" onClick={() => onOpen(p.id, "guardia")}>Órdenes de defensa</button>}
           </>
         ),
       };
@@ -188,7 +188,7 @@ function buildCard(props: Props): Card | null {
             <FleetBreakdown ships={b.ships} />
           </>
         ),
-        actions: tabAllowed(p, "guardia") && <button className="btn small pri" onClick={() => onOpen(p.id, "guardia")}>Romper el bloqueo</button>,
+        actions: tabAllowed(p, "guardia", game.homeId) && <button className="btn small pri" onClick={() => onOpen(p.id, "guardia")}>Romper el bloqueo</button>,
       };
     }
 

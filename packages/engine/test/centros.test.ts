@@ -28,7 +28,8 @@ describe("centro principal: lo primero que se construye", () => {
       if (CENTER_IDS.includes(b)) continue;
       expect(canBuild(m, b, g.research, { wait: true }, g).ok, b).toBe(false);
     }
-    expect(buildCost("base_lunar", 1)).toEqual(CENTER_SUPPLIES);
+    const cost = buildCost("base_lunar", 1);
+    for (const r of ["ferrita", "silicio", "helio3"] as const) expect(cost[r]).toBeLessThan(CENTER_SUPPLIES[r]);
     expect(enqueueBuild(g, m.id, "base_lunar", g.now).ok).toBe(true);
     advance(g, g.now + 10 * HOUR);
     expect(m.buildings.base_lunar).toBe(1);
@@ -36,6 +37,12 @@ describe("centro principal: lo primero que se construye", () => {
     expect(usedFields(m)).toBe(0);
     expect(buildingLock(m, "mina_ferrita", g.research, g)).toBeNull();
     expect(buildingLock(m, "dique_lunar", g.research, g)).toBeNull();
+    // Con lo que sobra y la energía del centro, la luna arranca sola: la primera mina produce.
+    expect(enqueueBuild(g, m.id, "mina_ferrita", g.now).ok).toBe(true);
+    advance(g, g.now + HOUR);
+    const before = m.resources.ferrita;
+    advance(g, g.now + HOUR);
+    expect(m.resources.ferrita).toBeGreaterThan(before);
   });
 
   it("cada tipo de asentamiento tiene el suyo; la capital, ninguno", () => {
@@ -234,6 +241,8 @@ describe("asaltos a los cargueros", () => {
     const rep = g.reports.find((x) => /Emboscada/.test(x.title))!;
     expect(rep.kind).toBe("transporte");
     expect(rep.battle).toBeDefined();
+    expect(rep.stolen?.ferrita).toBeGreaterThan(0);
+    expect(rep.note).toMatch(/Capturaron/);
     const lost = Object.values(r.center!.lost).reduce((a, n) => a + n, 0);
     expect(lost).toBeGreaterThan(0);
     expect(r.active).toBe(true);

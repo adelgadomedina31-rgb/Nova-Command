@@ -4,7 +4,7 @@
  *   npm run sim:campana              → 7 días a la velocidad del universo (x8), semilla 42
  *   npm run sim:campana -- 21 1 7    → 21 días, velocidad x1, semilla 7
  */
-import { BUILDINGS, createGame, runCampaignBot, UNIVERSE_SPEED, type GameSpeed } from "../../packages/engine/src/index";
+import { BUILDINGS, createGame, runCampaignBot, UNIVERSE_SPEED, usedFields, type GameSpeed } from "../../packages/engine/src/index";
 
 const days = Number(process.argv[2] ?? 7);
 const speed = Number(process.argv[3] ?? UNIVERSE_SPEED) as GameSpeed;
@@ -56,6 +56,6 @@ const colony = log.find((e) => e.type === "colonia_fundada" && e.kind === "plane
 const outpost = log.find((e) => e.type === "colonia_fundada" && e.kind === "puesto");
 console.log(colony ? `Primera colonia: ${d(colony.at)}` : "Sin colonias todavía.");
 console.log(outpost ? `Primer puesto avanzado: ${d(outpost.at)}` : "Sin puestos avanzados todavía.");
-for (const q of g.planets.slice(1)) console.log(`  ${q.name} (${q.kind}): casillas ${q.fields}/${q.maxFields} · ${Object.entries(q.buildings).filter(([, n]) => n > 0).map(([b, n]) => `${b} ${n}`).join(", ") || "sin edificios"}`);
+for (const q of g.planets.slice(1)) console.log(`  ${q.name} (${q.kind}): casillas ${usedFields(q)}/${q.fields} · ${Object.entries(q.buildings).filter(([, n]) => n > 0).map(([b, n]) => `${b} ${n}`).join(", ") || "sin edificios"}`);
 const p = g.planets[0]!;
 console.log(`Al final: ${JSON.stringify(p.ships)} · dañadas ${p.damaged.length} · defensas ${JSON.stringify(p.defenses)} · créditos ${Math.round(g.credits)}`);
