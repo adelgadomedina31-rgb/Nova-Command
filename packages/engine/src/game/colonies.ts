@@ -11,7 +11,9 @@
  * - Luna: la del planeta natal es tuya desde el principio; las de tus
  *   colonias y (Fase 6) las de cualquier gigante gaseoso libre se ocupan con
  *   una colonizadora como base lunar completa.
- *   Tienen 1 casilla y la Base lunar da 3 más por nivel.
+ *   Las casillas las da la Base lunar: 3 por nivel.
+ * - Centro principal (data/centers.ts): lo primero en construirse en todos;
+ *   sin él no se construye nada más.
  * - Terraformación: una nave terraformadora en órbita sube la habitabilidad
  *   un punto cada cierto tiempo y gasta recursos del planeta de origen.
  */
@@ -19,6 +21,7 @@ import { BUILDINGS, RESOURCES, type BodyOwnership, type BuildingId, type Resourc
 import { PLANET_TYPES, bodyKey, findBody, generateSystem, moonSize, isNatalHome, natalSlotAt, systemKey, type Body, type MoonSize, type PlanetType, type StarSystem } from "../data/universe";
 import { SHIP_CLASSES } from "../data/ships";
 import type { BiomeId } from "../data/capital";
+import { CENTER_SUPPLIES } from "../data/centers";
 import { settleCapLock } from "./capital";
 import { MOONS } from "./moons";
 import { emptyBuildings, emptyMilitary, getPlanet, homePlanet, pushLog, type Coords, type GameState, type Planet } from "./state";
@@ -31,6 +34,8 @@ export const COLONIES = {
   /** Casillas con las que arranca una colonia; crece 2 por cada nivel de edificio. */
   startFields: 30,
   fieldsPerLevel: 2,
+  /** Casillas que da cada nivel de la Base lunar (que no ocupa ninguna). */
+  moonFieldsPerLevel: 3,
   /** Casillas de un puesto avanzado según dónde esté. */
   outpostFields: { luna: 10, planeta: 16 },
   /** Recursos totales del yacimiento de un puesto avanzado. */
@@ -38,7 +43,7 @@ export const COLONIES = {
   /** Las minas de lunas y puestos producen menos que las de un planeta. */
   mineFactor: { planeta: 1, luna: 0.6, puesto: 1 } as Record<BodyOwnership, number>,
   /** Recursos con los que arranca un asentamiento nuevo (lo que trae la colonizadora). */
-  startResources: { ferrita: 2000, silicio: 2000, helio3: 500 } as Resources,
+  startResources: CENTER_SUPPLIES,
   /** Terraformación: puntos de habitabilidad por día de partida a x1 (×1,5 desde Terraformación 2). */
   terraformPerDay: 4,
   /** Coste de cada punto de habitabilidad (se paga del planeta de origen). */
@@ -159,7 +164,7 @@ export function terraformTickMs(state: GameState): number {
 
 /** Casillas de un asentamiento según su tipo y sus edificios. */
 export function fieldsFor(state: GameState, p: Planet): number {
-  if (p.kind === "luna") return 1 + 3 * (p.buildings.base_lunar ?? 0);
+  if (p.kind === "luna") return COLONIES.moonFieldsPerLevel * (p.buildings.base_lunar ?? 0);
   if (p.kind === "puesto") return p.maxFields;
   if (p.id === state.homeId) return p.maxFields;
   const levels = Object.values(p.buildings).reduce((a, n) => a + n, 0);
@@ -174,6 +179,7 @@ export function refreshFields(state: GameState, p: Planet) {
 export function placementLock(p: Planet, b: BuildingId, state?: GameState): string | null {
   const kind = p.kind ?? "planeta";
   if (BUILDINGS[b].onlyCapital && (!state || p.id !== state.homeId)) return "Solo en la capital (el planeta natal)";
+  if (BUILDINGS[b].notCapital && state && p.id === state.homeId) return "Solo en colonias: la capital se gobierna desde el Alto Mando";
   const allowed = BUILDINGS[b].onlyOn ?? ["planeta"];
   if (allowed.includes(kind)) return null;
   if (kind === "luna") return "No se puede construir en una luna";

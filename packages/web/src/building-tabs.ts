@@ -68,7 +68,7 @@ export const BUILDING_TABS: BuildingTab[] = [
     id: "mando", label: "Mando y ciencia", text: "El gobierno del imperio, la investigación, los oficiales y las relaciones con los demás.",
     screens: [{ tab: "investigacion", label: "Investigación" }, { tab: "academia", label: "Academia" }],
     groups: [
-      { title: "Mando y ciencia", buildings: ["alto_mando", "base_lunar", "laboratorio", "academia"] },
+      { title: "Mando y ciencia", buildings: ["alto_mando", "centro_colonial", "base_lunar", "centro_avanzada", "laboratorio", "academia"] },
       { title: "Comercio y diplomacia", buildings: ["puerto_comercial", "embajada"] },
     ],
   },

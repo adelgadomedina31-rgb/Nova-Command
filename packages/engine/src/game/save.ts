@@ -5,7 +5,8 @@
  * más adelante, el servidor). Así el paso de navegador a app no toca el motor.
  */
 import { advance } from "./economy";
-import { HOME_FIELDS, START_CREDITS } from "../data/buildings";
+import { BUILDING_IDS, HOME_FIELDS, RESOURCES, START_CREDITS, type BodyOwnership, type BuildingId, type Resources } from "../data/buildings";
+import { CENTER_OF, CENTER_SUPPLIES, centerTier } from "../data/centers";
 import { findBody, generateSystem, systemKey } from "../data/universe";
 import { BUILDING_ERA, COMMAND, ERAS, biomeOf } from "../data/capital";
 import { altoMandoFor, unitEra } from "./capital";
@@ -13,7 +14,7 @@ import { FACILITIES } from "../data/production";
 import { RETIRED_TO_FAMILY, SHIP_FAMILIES } from "../data/ships";
 import { basicStockCapacity, depotCapacity, dockedSupplyCapacity, fleetAmmoCapacity, fleetSupplyCapacity, storeSupply } from "./army";
 import { emptySupplies, type Supplies } from "../data/weapons";
-import { rollMoonSize } from "./colonies";
+import { COLONIES, rollMoonSize } from "./colonies";
 import { createWorld } from "../data/worldgen";
 import { PLAYER_ID, SCHEMA_VERSION, defaultGuard, spreadNest, type PirateNest, emptyProduction, homeMoon, type Planet, UNIVERSE_SPEED, createNests, emptyBuildings, emptyMilitary, emptyResearch, type Coords, type GameSpeed, type GameState } from "./state";
 import { PIRATES, PIRATE_NAMES } from "../data/pirates";
@@ -602,6 +603,26 @@ const MIGRATIONS: Record<number, (raw: Raw) => Raw> = {
     const last = ((raw.raids as Raw[]) ?? []).filter((r) => !r.civId).reduce((a, r) => Math.max(a, r.arriveAt as number), raw.now as number);
     return { ...raw, schemaVersion: 35, piratesCalmUntil: last + (PIRATES.calmH * 3_600_000) / ((raw.speed as number) ?? UNIVERSE_SPEED) };
   },
+  // v35 → v36 (centros principales): lo que ya tenía edificios recibe gratis su
+  // centro, al nivel que piden los edificios que hay. Así nada se bloquea (ni la
+  // luna con su única casilla ocupada). Una luna vacía recibe los suministros
+  // con los que se paga la Base lunar. Los envíos se crean solos al avanzar.
+  35: (raw) => ({
+    ...raw, schemaVersion: 36,
+    planets: ((raw.planets as Raw[]) ?? []).map((p) => {
+      if (p.id === raw.homeId) return p;
+      const kind = (p.kind as BodyOwnership) ?? "planeta";
+      const center = CENTER_OF[kind];
+      const buildings = { ...(p.buildings as Record<string, number>) };
+      const queue = (p.queue as { building: BuildingId }[] | undefined) ?? [];
+      const has = [...BUILDING_IDS.filter((b) => (buildings[b] ?? 0) > 0), ...queue.map((q) => q.building)].filter((b) => b !== center);
+      const need = has.length > 0 ? Math.max(1, ...has.map(centerTier)) : 0;
+      buildings[center] = Math.max(buildings[center] ?? 0, need);
+      const res = p.resources as Resources;
+      const resources = buildings[center]! > 0 ? res : Object.fromEntries(RESOURCES.map((r) => [r, Math.max(res[r] ?? 0, CENTER_SUPPLIES[r])]));
+      return { ...p, buildings, resources, ...(kind === "luna" ? { fields: COLONIES.moonFieldsPerLevel * buildings[center]! } : {}) };
+    }),
+  }),
 };
 
 /** Investigaciones retiradas en la v30 (solo daban puestos de flota) y su coste, para devolverlo. */

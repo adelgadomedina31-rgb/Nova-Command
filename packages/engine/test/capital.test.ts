@@ -195,7 +195,7 @@ describe("Fase 5: Extractor de menas", () => {
     v.buildings.mina_ferrita = 6;
     expect(buildingLock(v, "extractor_menas", g.research, g)).toMatch(/bioma/);
     const f = colony(g, "ferrico");
-    Object.assign(f.buildings, { mina_ferrita: 6, central_termica: 20 });
+    Object.assign(f.buildings, { centro_colonial: 2, mina_ferrita: 6, central_termica: 20 });
     expect(buildingLock(f, "extractor_menas", g.research, g)).toBeNull();
     f.buildings.extractor_menas = 5;
     f.buildings.almacen_menas = 5;

@@ -72,7 +72,10 @@ export type BuildingId =
   | "antena_espacio"
   | "muelle_atraque"
   // Dique de reparaciones: repara varias naves a la vez y desguaza.
-  | "dique_reparacion";
+  | "dique_reparacion"
+  // Centro principal de colonias y puestos (el de las lunas es la Base lunar).
+  | "centro_colonial"
+  | "centro_avanzada";
 
 export type BuildingKind = "mina" | "energia" | "almacen" | "industria" | "astillero" | "municion" | "ciencia" | "defensa" | "diplomacia";
 
@@ -112,6 +115,8 @@ export interface BuildingDef {
   moonMax?: [number, number, number];
   /** Fase 5: solo se construye en la capital (el planeta natal). */
   onlyCapital?: boolean;
+  /** Al revés: en cualquier asentamiento menos en la capital. */
+  notCapital?: boolean;
   /** Texto corto para la interfaz. */
   description: string;
 }
@@ -220,9 +225,9 @@ export const BUILDINGS = {
   }),
   base_lunar: def({
     id: "base_lunar", name: "Base lunar", kind: "industria",
-    baseCost: { ferrita: 4000, silicio: 8000, helio3: 4000 }, costGrowth: 2,
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2,
     onlyOn: ["luna"],
-    description: "Da a la luna 3 casillas por nivel (ocupa 1). Sin ella la luna solo tiene 1 casilla.",
+    description: "El centro principal de la luna y lo primero que se construye. No ocupa casilla y da 3 por nivel. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
   }),
   // Fase 4: ejército con calidad.
   academia: def({
@@ -440,6 +445,20 @@ Object.assign(BUILDINGS, {
     baseCost: { ferrita: 2000, silicio: 1200, helio3: 400 }, costGrowth: 2, energyUse: 15,
     requires: { hangar: 2 }, requiresTech: { ingenieria_estructural: 2 },
     description: "Repara y desguaza naves y cazas sin ocupar los astilleros. Trabaja en varias a la vez: tiene 3 plazas y una más por nivel. Un caza ocupa 1, una nave ligera 2, una mediana 3, una grande 6 y una capital 12. Cada nivel también acelera el trabajo.",
+  }),
+} satisfies Partial<Record<BuildingId, BuildingDef>>);
+
+Object.assign(BUILDINGS, {
+  // Centros principales: ver data/centers.ts para lo que abren y sus cargueros.
+  centro_colonial: def({
+    id: "centro_colonial", name: "Centro colonial", kind: "industria",
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2, notCapital: true,
+    description: "El centro principal de la colonia y lo primero que se construye. No ocupa casilla. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que sobra.",
+  }),
+  centro_avanzada: def({
+    id: "centro_avanzada", name: "Centro de avanzada", kind: "industria",
+    baseCost: { ferrita: 2000, silicio: 2000, helio3: 500 }, costGrowth: 2.2, onlyOn: ["puesto"],
+    description: "El centro principal del puesto avanzado y lo primero que se construye. No ocupa casilla. Cada nivel abre más edificios y trae más cargueros propios, que llevan solos a tu planeta natal lo que se extrae.",
   }),
 } satisfies Partial<Record<BuildingId, BuildingDef>>);
 

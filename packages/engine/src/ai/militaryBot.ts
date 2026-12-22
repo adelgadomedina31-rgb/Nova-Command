@@ -10,6 +10,8 @@ import { SHIP_CLASSES } from "../data/ships";
 import { advance, canBuild, canResearch, enqueueBuild, enqueueResearch } from "../game/economy";
 import { rearmFleet } from "../game/army";
 import { canProduce, enqueueProduction, enqueueRepair, fleetLimits, maxAffordable, planMission, sendMission } from "../game/fleet";
+import { CENTER_OF, centerTier } from "../data/centers";
+import { centerLevel } from "../game/centers";
 import { colonyCheck, isExplored, outpostCheck, systemAt } from "../game/colonies";
 import { getPlanet, type GameState } from "../game/state";
 import { altoMandoLevel, eraMilestones, erasOn } from "../game/capital";
@@ -193,7 +195,9 @@ function settlementsStep(state: GameState, homeId: string) {
   const ctx = { speed: state.speed, research: state.research };
   for (const q of state.planets) {
     if (q.id === homeId || q.kind === "luna" || q.queue.length > 0) continue;
-    const b = chooseBuilding(q, ctx);
+    // Primero el centro principal; después, su siguiente nivel cuando lo pide lo que toca construir.
+    const pick = chooseBuilding(q, ctx);
+    const b = centerLevel(q) < Math.max(1, centerTier(pick)) ? CENTER_OF[q.kind ?? "planeta"] : pick;
     if (canBuild(q, b, state.research, {}, state).ok) enqueueBuild(state, q.id, b, state.now);
   }
 }

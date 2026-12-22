@@ -1678,21 +1678,26 @@ export function convoyAmbushCheck(state: GameState, to: Coords, escorts: number)
  * - En la tierra de nadie (galaxia 5) el riesgo es el doble.
  * - La escolta la baja poco a poco: con 2 puntos de escolta (dos fragatas) a la
  *   mitad, con 6 a la cuarta parte, nunca por debajo de la décima parte.
+ * - Cada civilización en guerra contigo con un mundo en alguna de las dos
+ *   galaxias cuenta como un nido más.
  */
 export const ROUTE_RISK = { nestGap: 4, perNest: 0.5, maxNests: 3, escortHalf: 2, escortFloor: 0.1, max: 0.6 };
 
-export function convoyRiskParts(state: GameState, from: Coords, to: Coords, escorts: number): { base: number; security: Security; nests: number; escort: number; chance: number } {
+export function convoyRiskParts(state: GameState, from: Coords, to: Coords, escorts: number): { base: number; security: Security; nests: number; enemies: string[]; escort: number; chance: number } {
   const mid: Coords = from.galaxy === to.galaxy ? { galaxy: to.galaxy, system: Math.round((from.system + to.system) / 2), position: 1 } : to;
   const ORDER: Security[] = ["alta", "baja", "sin_ley"];
   const security = [from, mid, to].map((c) => securityAt(state, c)).reduce((a, x) => (ORDER.indexOf(x) > ORDER.indexOf(a) ? x : a), "alta" as Security);
   const lo = Math.min(from.system, to.system) - ROUTE_RISK.nestGap;
   const hi = Math.max(from.system, to.system) + ROUTE_RISK.nestGap;
   const nests = activeNests(state).filter((n) => (n.coords.galaxy === from.galaxy || n.coords.galaxy === to.galaxy) && n.coords.system >= lo && n.coords.system <= hi).length;
+  const enemies = (state.world?.diplomacy?.civs ?? [])
+    .filter((c) => c.war && !c.gone && state.world.worlds.some((w) => w.group === c.name && (w.coords.galaxy === from.galaxy || w.coords.galaxy === to.galaxy)))
+    .map((c) => c.name);
   const home = homePlanet(state).coords;
   const base = WORLD.convoyAmbush[security] * (inNeutralZone(from.galaxy, home) || inNeutralZone(to.galaxy, home) ? NEUTRAL.ambushK : 1);
   const escort = escorts <= 0 ? 1 : Math.max(ROUTE_RISK.escortFloor, 1 / (1 + escorts / ROUTE_RISK.escortHalf));
-  const chance = Math.min(ROUTE_RISK.max, base * (1 + ROUTE_RISK.perNest * Math.min(ROUTE_RISK.maxNests, nests)) * escort);
-  return { base, security, nests, escort, chance };
+  const chance = Math.min(ROUTE_RISK.max, base * (1 + ROUTE_RISK.perNest * Math.min(ROUTE_RISK.maxNests, nests + enemies.length)) * escort);
+  return { base, security, nests, enemies, escort, chance };
 }
 
 export const convoyRisk = (state: GameState, from: Coords, to: Coords, escorts: number) => convoyRiskParts(state, from, to, escorts).chance;
