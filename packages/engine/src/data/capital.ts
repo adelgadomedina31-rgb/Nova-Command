@@ -169,15 +169,15 @@ export const ERAS: EraDef[] = [
   { level: 1, era: "Avanzada", rank: "Alférez", cost: { ferrita: 300, silicio: 200, helio3: 0 }, hours: 0.33, milestones: {}, unlocks: "Laboratorio, Hangar, Centro de defensa y Fábrica de robots" },
   {
     level: 2, era: "Asentamiento", rank: "Teniente", cost: { ferrita: 8000, silicio: 5000, helio3: 1500 }, hours: 3,
-    milestones: { buildings: { mina_ferrita: 5, mina_silicio: 5, laboratorio: 2 } }, unlocks: "Astillero pequeño (colonizadoras), Academia, Embajada, búnkeres y baterías",
+    milestones: { buildings: { mina_ferrita: 5, mina_silicio: 5, laboratorio: 2 } }, unlocks: "Astillero pequeño (colonizadoras), Base lunar y Dique lunar, Academia, Embajada, búnkeres y baterías",
   },
   {
     level: 3, era: "Dominio", rank: "Capitán", cost: { ferrita: 50000, silicio: 35000, helio3: 12000 }, hours: 8,
-    milestones: { colonies: 1, tech: { sensores: 3 } }, unlocks: "Astillero mediano y naves M, Fundición, Refinería, Arsenal y Base lunar",
+    milestones: { colonies: 1, tech: { sensores: 3 } }, unlocks: "Astillero mediano y naves M, Fundición, Refinería y Arsenal",
   },
   {
     level: 4, era: "Protectorado", rank: "Comandante", cost: { ferrita: 180000, silicio: 120000, helio3: 45000 }, goods: { lingote_titanio: 2000 }, hours: 18,
-    milestones: { colonies: 2, moonBases: 1, buildings: { fundicion: 2 } }, unlocks: "Laminadora, Planta electromagnética, almacenes de bienes, Dique lunar, raros y Bóveda",
+    milestones: { colonies: 2, moonBases: 1, buildings: { fundicion: 2 } }, unlocks: "Laminadora, Planta electromagnética, almacenes de bienes, Red Phalanx lunar, raros y Bóveda",
   },
   {
     level: 5, era: "Federación", rank: "Comodoro", cost: { ferrita: 500000, silicio: 380000, helio3: 130000 }, goods: { placas_titanio: 5000 }, credits: 20000, hours: 36,
@@ -224,9 +224,9 @@ export const ERA_CAPS = {
 /** Nivel de Alto Mando que pide cada edificio (los que no están, ninguno). */
 export const BUILDING_ERA: Partial<Record<BuildingId, number>> = {
   laboratorio: 1, hangar: 1, centro_defensa: 1, fabrica_robots: 1,
-  astillero_pequeno: 2, dique_reparacion: 2, academia: 2, embajada: 2, bunker_ferrita: 2, bunker_silicio: 2, bunker_helio3: 2, banco_baterias: 2, planta_baterias: 2, puerto_comercial: 2,
-  astillero_mediano: 3, fundicion: 3, refineria: 3, fabrica_municion: 3, cargador_celdas: 3, base_lunar: 3,
-  laminadora: 4, planta_electromagnetica: 4, almacen_menas: 4, almacen_intermedios: 4, almacen_refinados: 4, dique_lunar: 4, phalanx_lunar: 4, extractor_raros: 4, boveda: 4,
+  astillero_pequeno: 2, dique_reparacion: 2, academia: 2, embajada: 2, bunker_ferrita: 2, bunker_silicio: 2, bunker_helio3: 2, banco_baterias: 2, planta_baterias: 2, puerto_comercial: 2, base_lunar: 2, dique_lunar: 2,
+  astillero_mediano: 3, fundicion: 3, refineria: 3, fabrica_municion: 3, cargador_celdas: 3,
+  laminadora: 4, planta_electromagnetica: 4, almacen_menas: 4, almacen_intermedios: 4, almacen_refinados: 4, phalanx_lunar: 4, extractor_raros: 4, boveda: 4,
   astillero_orbital: 5, fabrica_componentes: 5, extractor_menas: 5,
   astillero_capital: 6,
 };

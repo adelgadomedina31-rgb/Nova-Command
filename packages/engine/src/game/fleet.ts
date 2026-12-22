@@ -15,6 +15,8 @@ import { exposedGood, vaultProtected } from "./vault";
 import { aboardOf, depotFree, depotOf, dockSupply, fitNewShip, fleetSupplyCapacity, spendAboard, spendDepot, storeSupply, supplyForDeparture } from "./army";
 import { SUPPLY_IDS, emptySupplies, type Supplies } from "../data/weapons";
 import { routeLanded } from "./logistics";
+import { settleCenterShips } from "./centers";
+import { CENTER_EXPORTS } from "../data/centers";
 import { stationById, stationCoords, tradeAtStation, missionLoad } from "./market";
 import {
   DEFENSE_REBUILD, FACILITY_NAMES, MAX_PRODUCTION_QUEUE, PRODUCTION_BY_ID, REPAIR_COST_FRACTION, REPAIR_DOCK, SATELLITE_LOSSES, UNIT_TIME_DIVISOR,
@@ -32,7 +34,7 @@ import {
 import { DEFAULT_FORMATIONS, rowsFor, type Formation } from "../data/formations";
 import { scanAdvice } from "./intel";
 import {
-  convoyRisk, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, startPirateCalm, stationBlockade,
+  convoyRiskParts, eventById, eventMissionArrives, nestVisible, eventMissionCheck, eventTargetName, onNestBattle, onRaidLaunched, onRaidResolved, startPirateCalm, stationBlockade,
 } from "./world";
 import { attackWorld, civById, civRaidNest, civRaidResolved, onWorldAttackLaunched, raidSourceName, spyWorld, worldById } from "./diplomacy";
 import { adaptFleet, adaptStale, observe } from "./adapt";
@@ -3023,6 +3025,7 @@ function arrive(state: GameState, m: Mission) {
 function dropDead(state: GameState, m: Mission, t: number) {
   m.phase = "vuelta";
   if (count(m.ships) + m.damaged.length === 0 && state.missions.includes(m)) {
+    settleCenterShips(state, m, t);
     // Una ruta automática que pierde sus naves se detiene.
     const r = m.routeId != null ? state.routes.find((x) => x.id === m.routeId) : undefined;
     if (r && r.missionId === m.id) {
@@ -3056,9 +3059,33 @@ function convoyAmbush(state: GameState, m: Mission, t: number): boolean {
   }
   const from = state.planets.find((x) => x.id === m.planetId)?.coords ?? to;
   const rng = createRng(battleSeed(state, m.id * 71 + 29));
-  if (!rng.chance(convoyRisk(state, from, to, escortPoints(m.ships)))) return true;
+  const risk = convoyRiskParts(state, from, to, escortPoints(m.ships));
+  if (!rng.chance(risk.chance)) return true;
   if (route) route.ambushes = (route.ambushes ?? 0) + 1;
-  const fight = ambushFight(state, m, t, securityAt(state, to), `Emboscada camino de ${targetName(state, m.target)}`, kind);
+  // Quién ataca: piratas o la flota de una civilización en guerra contigo.
+  const foe = rng.int(1 + risk.nests + risk.enemies.length);
+  const enemy = risk.enemies[foe - 1 - risk.nests];
+  const security = securityAt(state, to);
+  let raiders: { ships: Record<string, number>; pilots: number; name?: string } | undefined;
+  if (enemy || m.center) {
+    raiders = { ...miningRaiders(security, createRng(battleSeed(state, m.id * 59 + 17))), ...(enemy ? { name: `Flota de ${enemy}` } : {}) };
+    // Los envíos grandes de un centro atraen a más atacantes.
+    const k = m.center ? Math.max(1, Math.min(6, Math.sqrt(missionLoad(m) / 50_000))) : 1;
+    for (const id of Object.keys(raiders.ships)) raiders.ships[id] = Math.round(raiders.ships[id]! * k);
+  }
+  const title = `${enemy ? `Asalto de ${enemy}` : "Emboscada"} camino de ${targetName(state, m.target)}`;
+  const fight = ambushFight(state, m, t, security, title, kind, raiders, false, enemy ? `Las naves de ${enemy}` : undefined);
+  // Si ganan el asalto, además de la carga capturan la mitad de los cargueros del centro (que los repone con el tiempo).
+  if (m.center && fight.alive && fight.outcome === "derrota") {
+    let taken = 0;
+    for (const id of Object.keys(m.center)) {
+      const n = Math.floor((m.ships[id] ?? 0) * CENTER_EXPORTS.captured);
+      if (n > 0) add(m.ships, id, -n);
+      taken += n;
+    }
+    const rep = state.reports[state.reports.length - 1];
+    if (taken > 0 && rep) rep.note = `${rep.note ?? ""} ${taken === 1 ? "Capturaron un carguero" : `Capturaron ${taken} cargueros`} del centro, que los irá reponiendo.`.trim();
+  }
   return fight.alive;
 }
 
@@ -3069,14 +3096,14 @@ export const escortPoints = (ships: Record<string, number>) =>
 /** Piratas de ruta contra una flota en viaje (convoy, transporte, despliegue). */
 function ambushFight(
   state: GameState, m: Mission, t: number, security: Security, title: string, kind: BattleReport["kind"], raidersIn?: { ships: Record<string, number>; pilots: number; name?: string },
-  blockade = false,
+  blockade = false, who = "Los piratas",
 ): { alive: boolean; outcome: BattleReport["outcome"]; battle: BattleResult; ammoUsed: BattleReport["ammoUsed"]; lostNote: string; salvage?: Goods } {
   const p = getPlanet(state, m.planetId);
   const raiders = raidersIn ?? miningRaiders(security, createRng(battleSeed(state, m.id * 59 + 17)));
   const officer = m.officerId != null ? state.officers.find((o) => o.id === m.officerId) : undefined;
   const nc = officerNc(officer);
   const battle = resolveBattle({
-    attacker: { name: "Piratas", fleets: [{ name: raidersIn?.name ?? "Piratas de ruta", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
+    attacker: { name: who === "Los piratas" ? "Piratas" : raidersIn?.name ?? "Piratas", fleets: [{ name: raidersIn?.name ?? "Piratas de ruta", commander: { level: raiders.pilots, stars: 0 }, doctrine: "asalto", groups: groups(raiders.ships, [], raiders.pilots) }] },
     defender: {
       name: "Convoy",
       fleets: [missionFleet(state, m, p, "Convoy", { level: Math.floor(nc), stars: Math.round((nc % 1) * 6) }, "defensa", t)],
@@ -3100,7 +3127,7 @@ function ambushFight(
   if (!alive) {
     m.cargo = ZERO();
     delete m.goods;
-    lostNote = " Los piratas destruyeron la flota con toda su carga.";
+    lostNote = ` ${who} destruyeron la flota con toda su carga.`;
   } else {
     // Si pierde (o empata), los piratas se llevan parte; lo que no cabe en las bodegas que quedan, se pierde.
     let k = outcome === "victoria" ? 1 : 1 - TRADE.ambushLoot;
@@ -3110,7 +3137,7 @@ function ambushFight(
     if (k < 1) {
       for (const r of RESOURCES) m.cargo[r] = Math.floor(m.cargo[r] * k);
       if (m.goods) for (const g of GOODS) if (m.goods[g]) m.goods[g] = Math.floor(m.goods[g]! * k);
-      lostNote = " Los piratas se llevaron parte de la carga.";
+      lostNote = ` ${who} se llevaron parte de la carga.`;
     }
   }
   // Si gana, rescata de los restos de los piratas lo que quepa en sus bodegas.
@@ -3164,6 +3191,7 @@ function deploy(state: GameState, m: Mission, t: number) {
 
 /** La flota aterriza en un asentamiento: naves, carga, munición sobrante y tripulaciones. */
 function land(state: GameState, m: Mission, dest: Planet, at: number) {
+  settleCenterShips(state, m, at);
   releaseOfficer(state, m.officerId, false, at, m.id);
   const o = m.officerId != null ? state.officers.find((x) => x.id === m.officerId) : undefined;
   if (o) o.planetId = dest.id;

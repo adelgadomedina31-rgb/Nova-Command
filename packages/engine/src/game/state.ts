@@ -17,9 +17,10 @@ import type { OreId } from "../data/asteroids";
 import type { ClusterRecord } from "./asteroids";
 import { createWorld } from "../data/worldgen";
 import type { BiomeId } from "../data/capital";
+import { CENTER_SUPPLIES } from "../data/centers";
 
 /** Versión del formato de partida guardada. Súbela y añade una migración al cambiar el formato. */
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /**
  * Id del jugador de esta partida. Hoy solo hay uno; el campo existe para el
@@ -440,6 +441,8 @@ export interface Mission {
   trade?: TradeOrders;
   /** Ruta automática a la que pertenece. */
   routeId?: number;
+  /** Cargueros propios de un centro principal que van en esta flota: no son del jugador y vuelven al centro. */
+  center?: Record<string, number>;
   /** Cuándo empezó el tramo de vuelta (si no, al llegar): para dibujar el viaje. */
   legStart?: number;
   /** Dónde está la flota si ya no está en su destino (escoltó un convoy hasta otro sistema). */
@@ -786,10 +789,34 @@ export interface Route {
   sent?: number;
   /** Fase 9: emboscadas sufridas por los convoyes de la ruta. */
   ambushes?: number;
+  /** Cargueros automáticos del centro principal del origen: no cuenta para el límite de rutas ni pide Comercio. */
+  center?: CenterExports;
   /** Antiguo (hasta v25): lo que se dejaba en el origen. Ahora reglas de «exportar». */
   keep?: Resources;
   /** Antiguo (hasta v25): llevar también los bienes. Ahora la regla «bienes». */
   goods?: boolean;
+}
+
+/** Qué manda un centro principal: grupos de carga que se encienden por separado. */
+export type CargoGroup = "basicos" | "helix" | "municion" | "menas" | "intermedios" | "refinados" | "baterias";
+
+/** Envíos automáticos de un centro principal con sus propios cargueros (ver game/centers.ts). */
+export interface CenterExports {
+  on: boolean;
+  /** Cuándo sale: cada cierto tiempo o al juntar una cantidad. */
+  mode: "tiempo" | "cantidad";
+  /** Horas de reloj real entre salidas. */
+  everyH: number;
+  /** Unidades que se juntan antes de salir. */
+  amount: number;
+  /** Parte de cada almacén que se queda siempre en el asentamiento (%). */
+  keepPct: number;
+  groups: Partial<Record<CargoGroup, boolean>>;
+  /** Cargueros perdidos que el centro aún no ha repuesto. */
+  lost: Record<string, number>;
+  rebuildAt: number | null;
+  /** Modo «tiempo»: hora de la próxima salida. */
+  dueAt: number;
 }
 
 export interface GameState {
@@ -981,14 +1008,15 @@ export function homeMoon(seed: number, home: Planet, nowMs: number): Planet {
       const s = moonSize(seed, home.coords.galaxy, home.coords.system, b?.id ?? `${home.body}l1`);
       return s === "pequena" ? "mediana" : s;
     })(),
-    fields: 1,
+    // Las casillas las da la Base lunar, que se paga con estos suministros.
+    fields: 0,
     maxFields: 1,
     traits: [],
     bonus: { ...(b?.bonus ?? {}) },
     foundedAt: nowMs,
     deposit: null,
     buildings: emptyBuildings(),
-    resources: { ferrita: 0, silicio: 0, helio3: 0 },
+    resources: { ...CENTER_SUPPLIES },
     queue: [],
     ...emptyMilitary(),
   };

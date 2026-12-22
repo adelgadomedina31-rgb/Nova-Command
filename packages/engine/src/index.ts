@@ -25,6 +25,8 @@ export * from "./game/orders";
 export * from "./game/industry";
 export * from "./game/market";
 export * from "./game/logistics";
+export * from "./data/centers";
+export * from "./game/centers";
 export * from "./data/goods";
 export * from "./data/chains";
 export * from "./data/ammo";

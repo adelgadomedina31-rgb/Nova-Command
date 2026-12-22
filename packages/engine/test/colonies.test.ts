@@ -55,13 +55,13 @@ describe("universo", () => {
     }
   });
 
-  it("la luna natal es tuya desde el principio, con 1 casilla y la Base lunar da 3 más", () => {
+  it("la luna natal es tuya desde el principio, sin casillas hasta la Base lunar, que da 3 por nivel", () => {
     const g = createGame({ seed: 1, nowMs: T0, speed: 1 });
     const moon = g.planets.find((p) => p.kind === "luna")!;
     expect(moon).toBeDefined();
-    expect(fieldsFor(g, moon)).toBe(1);
+    expect(fieldsFor(g, moon)).toBe(0);
     moon.buildings.base_lunar = 2;
-    expect(fieldsFor(g, moon)).toBe(7);
+    expect(fieldsFor(g, moon)).toBe(6);
     expect(placementLock(moon, "laboratorio")).toMatch(/luna/);
     expect(placementLock(moon, "mina_ferrita")).toBeNull();
     expect(placementLock(g.planets[0]!, "base_lunar")).toBe("Solo en lunas");

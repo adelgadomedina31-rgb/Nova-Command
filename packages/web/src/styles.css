@@ -1017,7 +1017,7 @@ button.did { animation: didPulse 0.85s ease-out; }
 /* Ritmo de producción (deslizador libre) */
 .pct { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--line2); border-radius: 10px; background: #0a1120; }
 .pct-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.pct-head b { color: #fff; font-size: 15px; }
+.pct-head b { color: #fff; font-size: 15px; white-space: nowrap; }
 .pct input[type="range"] { width: 100%; appearance: none; height: 6px; border-radius: 6px; background: linear-gradient(90deg, var(--accent) var(--p), #1b2840 var(--p)); outline: none; }
 .pct input[type="range"]::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #dbe8ff; border: 2px solid var(--accent); cursor: pointer; }
 .pct input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #dbe8ff; border: 2px solid var(--accent); cursor: pointer; }
@@ -2891,3 +2891,26 @@ button.um-dot:hover::before { transform: scale(1.2); }
   .sy-pill { min-height: 28px; padding: 3px 8px; }
 }
 @media (prefers-reduced-motion: reduce) { .g3-veil { transition: none; } .sy-pill.on { animation: none; } }
+
+/* Centro principal de lunas, colonias y puestos: envíos automáticos */
+.nav-item.locked { color: #5f6f92; }
+.nav-item.locked .ico { opacity: 0.55; }
+.nav-need { display: block; font-size: 11px; line-height: 1.2; color: #8494b8; overflow: hidden; text-overflow: ellipsis; }
+.nav-lock { flex: none; opacity: 0.7; }
+.sidenav.collapsed .nav-lock { display: none; }
+.ctr-panel h2, .ctr-first h2 { margin: 0; }
+.ctr-first { border-color: var(--accent); gap: 12px; }
+.ctr-card { grid-template-columns: minmax(0, 420px); }
+.ctr-exports { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line2); }
+.ctr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ctr-head .pill { align-self: center; }
+.ctr-trip { display: grid; gap: 5px; }
+.ctr-config > summary { cursor: pointer; font-weight: 700; padding: 6px 0; min-height: 32px; }
+.ctr-config[open] { display: grid; gap: 12px; }
+.ctr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 14px; margin: 6px 0 12px; }
+.ctr-field { display: grid; gap: 6px; align-content: start; margin-bottom: 10px; }
+.ctr-field .seg button { padding: 8px; font-size: 13px; }
+.ctr-hours, .ctr-groups { display: flex; flex-wrap: wrap; gap: 6px; }
+.ctr-hours .btn { min-width: 48px; min-height: 36px; }
+.ctr-group { font: inherit; font-size: 13px; min-height: 36px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line2); background: #0b1222; color: var(--muted); cursor: pointer; }
+.ctr-group.on { border-color: var(--accent); background: #16305c; color: #fff; }

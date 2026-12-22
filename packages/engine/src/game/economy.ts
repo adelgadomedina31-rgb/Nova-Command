@@ -20,6 +20,8 @@ import { CELL_CHARGER, SUPPLY_DEPOT } from "../data/ammo";
 import { MOON_SIZE_NAMES } from "../data/universe";
 import { batteryInputOn, refineYieldOn } from "./moons";
 import { BATTERY, GOODS_STORE, HELIX, STORE_BUILDING, STORE_CAT_GOODS, rareYieldOf, storeCatOf, type GoodId, type Goods, type StoreCat } from "../data/goods";
+import { CENTER_IDS, isCenter } from "../data/centers";
+import { centerRequirements } from "./centers";
 import { updatePower } from "./power";
 import { biomeEnergy, biomeHasOre, biomeSpeed, buildingEraRequirements, commandPenalty, eraCost, techEraRequirements } from "./capital";
 import { addStock, applyIndustry, creditRates, goodsShort, industryFlows, industryNextEvent, plantEnergyShare, refundGoods, upkeepPenalty, type IndustryFlows } from "./industry";
@@ -111,6 +113,8 @@ export function usedFields(p: Planet): number {
   const placed = new Set<BuildingId>();
   for (const [id, lvl] of Object.entries(p.buildings) as [BuildingId, number][]) if (lvl > 0) placed.add(id);
   for (const q of p.queue) placed.add(q.building);
+  // El centro principal tiene su propio sitio: siempre se puede construir.
+  for (const c of CENTER_IDS) placed.delete(c);
   let used = 0;
   const groups = new Set<number>();
   for (const id of placed) {
@@ -789,9 +793,9 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   for (const [req, lvl] of Object.entries(d.requires ?? {}) as [BuildingId, number][]) {
     // Lunas y puestos no tienen laboratorio: la investigación es de todo el imperio.
     if (req === "laboratorio" && (p.kind ?? "planeta") !== "planeta") continue;
-    // En un puesto avanzado no se piden edificios que allí no se pueden construir
-    // (la Fundición de un puesto no necesita Fábrica de robots).
-    if (p.kind === "puesto" && placementLock(p, req, state)) continue;
+    // En una luna o un puesto no se piden edificios que allí no se pueden construir
+    // (su Fundición no necesita Fábrica de robots).
+    if ((p.kind ?? "planeta") !== "planeta" && placementLock(p, req, state)) continue;
     const have = p.buildings[req] ?? 0;
     out.push({ kind: "edificio", id: req, label: `${BUILDINGS[req].name} ${lvl}`, ok: have >= lvl, have, need: lvl });
   }
@@ -805,6 +809,7 @@ export function buildingRequirements(p: Planet, building: BuildingId, research: 
   if (building === "extractor_menas" && !biomeHasOre(p)) {
     out.push({ kind: "lugar", label: "Solo en planetas de bioma férrico, silíceo o equilibrado", ok: false });
   }
+  out.push(...centerRequirements(p, building, state));
   const max = maxLevelOn(p, building);
   if (Number.isFinite(max)) {
     out.push({ kind: "lugar", label: `Hasta nivel ${max} en una luna ${MOON_SIZE_NAMES[moonSizeOf(p)]}`, ok: nextLevel(p, building) <= max });
@@ -841,7 +846,7 @@ export function canBuild(
   if (p.queue.length >= MAX_QUEUE) return { ok: false, reason: "La cola de construcción está llena" };
   const lock = buildingLock(p, building, research, state);
   if (lock) return { ok: false, reason: lock };
-  if (!hasPlot(p, building) && usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres para un edificio nuevo (mejorar los que tienes no gasta casillas)" };
+  if (!isCenter(building) && !hasPlot(p, building) && usedFields(p) + (d.fields ?? 1) > p.fields) return { ok: false, reason: "No quedan casillas libres para un edificio nuevo (mejorar los que tienes no gasta casillas)" };
   const level = nextLevel(p, building);
   const cost = buildCost(building, level);
   const missing = opts.wait ? null : missingResources(p, cost) ?? goodsShort(p, buildGoods(building, level));

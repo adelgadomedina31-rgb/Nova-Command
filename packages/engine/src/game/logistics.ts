@@ -20,6 +20,7 @@
  */
 import { depotRoom } from "./army";
 import { blockadeOf } from "./blockade";
+import { centersNextEvent, launchCenter, processCentersAt } from "./centers";
 import { convoyRiskParts } from "./world";
 import { RESOURCES, emptyResources, type ResourceId, type Resources } from "../data/buildings";
 import { GOODS, ITEM_NAMES, ITEM_VOLUME, MUNITION_LINE, holdOf, isGood, storeCatOf, type GoodId, type Goods, type HoldId, type ItemId, type StoreCat } from "../data/goods";
@@ -74,7 +75,8 @@ export function routeLimit(state: GameState): number {
   return LOGISTICS.baseRoutes + trade + command;
 }
 
-export const activeRoutes = (state: GameState) => state.routes.filter((r) => r.active).length;
+/** Rutas del jugador en marcha (los envíos de los centros principales no cuentan). */
+export const activeRoutes = (state: GameState) => state.routes.filter((r) => r.active && !r.center).length;
 
 /** Nombre corto de lo que mueve una regla. */
 export const routeItemName = (item: RouteRule["item"]) => (item === "bienes" ? "Todos los bienes" : ITEM_NAMES[item]);
@@ -162,7 +164,7 @@ export function routeWants(state: GameState, r: Pick<Route, "from" | "to" | "rul
 }
 
 /** Volumen por bodega de lo que se quiere llevar. */
-function wantVolumes(items: Partial<Record<ItemId, number>>): Holds {
+export function wantVolumes(items: Partial<Record<ItemId, number>>): Holds {
   const out: Holds = { general: 0, combustible: 0, municion: 0 };
   for (const [item, n] of Object.entries(items) as [ItemId, number][]) out[holdOf(item)] += n * ITEM_VOLUME[item];
   return out;
@@ -172,7 +174,7 @@ function wantVolumes(items: Partial<Record<ItemId, number>>): Holds {
  * Asignación automática: coge naves de carga libres del origen (respetando la
  * reserva y el tope por viaje), primero las que más llenan lo que falta.
  */
-export function autoCarriers(p: Planet, need: Holds, maxShips: number, reserve: number): Record<string, number> {
+export function autoCarriers(p: Pick<Planet, "ships">, need: Holds, maxShips: number, reserve: number): Record<string, number> {
   const free: Record<string, number> = {};
   let total = 0;
   for (const [id, n] of Object.entries(p.ships)) {
@@ -211,15 +213,35 @@ export function autoCarriers(p: Planet, need: Holds, maxShips: number, reserve: 
   return out;
 }
 
+/** Reparte lo que se quiere llevar en las bodegas: cada una se llena por separado y, si no cabe todo, en proporción. */
+export function fillHolds(items: Partial<Record<ItemId, number>>, holds: Holds): { cargo: Resources; goods: Goods; total: number } {
+  const cargo = emptyResources();
+  const goods: Goods = {};
+  for (const [item, n] of Object.entries(items) as [ItemId, number][]) {
+    if (isGood(item)) goods[item as GoodId] = n;
+    else cargo[item as ResourceId] = n;
+  }
+  const vol = loadVolumes(cargo, goods);
+  const k = (h: HoldId) => (vol[h] > holds[h] ? (vol[h] > 0 ? holds[h] / vol[h] : 0) : 1);
+  for (const res of RESOURCES) cargo[res] = Math.floor(cargo[res] * k("general"));
+  for (const g of GOODS) {
+    if (goods[g] == null) continue;
+    const n = Math.floor(goods[g]! * k(holdOf(g)));
+    if (n > 0) goods[g] = n;
+    else delete goods[g];
+  }
+  return { cargo, goods, total: RESOURCES.reduce((a, x) => a + cargo[x], 0) + goodsTotal(goods) };
+}
+
 export type RoutePlan =
   | { ok: true; ships: Record<string, number>; carriers: Record<string, number>; cargo: Resources; goods: Goods; fuel: number; capacity: number; total: number }
   | { ok: false; reason: RoutePauseReason; detail: string };
 
-const shipsText = (ships: Record<string, number>) =>
+export const shipsText = (ships: Record<string, number>) =>
   Object.entries(ships).filter(([, n]) => n > 0).map(([id, n]) => `${n} ${(SHIP_CLASSES[id]?.name ?? id).toLowerCase()}`).join(", ");
 
 /** Bloqueo: un bloqueo orbital en el origen o el destino, o una incursión ya detectada que va hacia ellos (el convoy espera). */
-function routeBlockade(state: GameState, r: Route, t: number): string | null {
+export function routeBlockade(state: GameState, r: Route, t: number): string | null {
   for (const id of [r.from, r.to]) {
     const b = blockadeOf(state, id);
     if (!b) continue;
@@ -274,24 +296,8 @@ export function routePlan(state: GameState, r: Route, t = state.now): RoutePlan 
   const want = routeWants(state, r, fuel * LOGISTICS.fuelTrips);
   if (Object.keys(want.items).length === 0) return nothing(want.blockedByRoom, to);
 
-  // Cada bodega se llena por separado; si no cabe todo, se reparte en proporción.
   const holds = holdsOf(carriers);
-  const cargo = emptyResources();
-  const goods: Goods = {};
-  for (const [item, n] of Object.entries(want.items) as [ItemId, number][]) {
-    if (isGood(item)) goods[item as GoodId] = n;
-    else cargo[item as ResourceId] = n;
-  }
-  const vol = loadVolumes(cargo, goods);
-  const k = (h: HoldId) => (vol[h] > holds[h] ? (vol[h] > 0 ? holds[h] / vol[h] : 0) : 1);
-  for (const res of RESOURCES) cargo[res] = Math.floor(cargo[res] * k("general"));
-  for (const g of GOODS) {
-    if (goods[g] == null) continue;
-    const n = Math.floor(goods[g]! * k(holdOf(g)));
-    if (n > 0) goods[g] = n;
-    else delete goods[g];
-  }
-  const total = RESOURCES.reduce((a, x) => a + cargo[x], 0) + goodsTotal(goods);
+  const { cargo, goods, total } = fillHolds(want.items, holds);
   const capacity = holds.general + holds.combustible + holds.municion;
   if (total <= 0) return { ok: false, reason: "sin_naves", detail: "Las naves de la ruta no tienen bodega para lo que hay que llevar" };
   if (!want.urgent && total < Math.min(LOGISTICS.minLoad, capacity * LOGISTICS.minLoadShare)) return nothing(false, to);
@@ -312,7 +318,7 @@ export function routeLoad(state: GameState, r: Route): { cargo: Resources; goods
 
 // ───────────────────────────── Viajes ─────────────────────────────
 
-function pauseRoute(state: GameState, r: Route, t: number, reason: RoutePauseReason, detail: string) {
+export function pauseRoute(state: GameState, r: Route, t: number, reason: RoutePauseReason, detail: string) {
   r.nextTryAt = t + (LOGISTICS.retryH * HOUR) / state.speed;
   if (r.pause?.reason === reason) r.pause.detail = detail;
   else r.pause = { reason, detail, since: t };
@@ -320,6 +326,7 @@ function pauseRoute(state: GameState, r: Route, t: number, reason: RoutePauseRea
 
 /** Intenta sacar el próximo viaje de la ruta en el instante `t`. */
 export function launchRoute(state: GameState, r: Route, t: number) {
+  if (r.center) return launchCenter(state, r, t);
   r.nextTryAt = null;
   if (!r.active || r.missionId != null) return;
   if (!state.planets.some((x) => x.id === r.from) || !state.planets.some((x) => x.id === r.to)) {
@@ -413,7 +420,7 @@ export function createRoute(state: GameState, spec: RouteSpec, nowMs: number): R
 /** Cambia las reglas, las naves o la escolta de una ruta (vale desde el próximo viaje). */
 export function editRoute(state: GameState, routeId: number, spec: Omit<RouteSpec, "from" | "to">, nowMs: number): Result<Route> {
   advance(state, nowMs);
-  const r = state.routes.find((x) => x.id === routeId);
+  const r = state.routes.find((x) => x.id === routeId && !x.center);
   if (!r || !r.active) return fail("Esa ruta ya no existe");
   // Con el convoy fuera, sus naves no están en el origen: no se cuentan al revisar.
   const check = checkSpec(state, { ...spec, from: r.from, to: r.to }, r.missionId != null);
@@ -429,7 +436,7 @@ export function editRoute(state: GameState, routeId: number, spec: Omit<RouteSpe
 /** Para una ruta: el viaje en curso termina y las naves se quedan en el origen. */
 export function stopRoute(state: GameState, routeId: number, nowMs: number): boolean {
   advance(state, nowMs);
-  const r = state.routes.find((x) => x.id === routeId);
+  const r = state.routes.find((x) => x.id === routeId && !x.center);
   if (!r) return false;
   r.active = false;
   r.nextTryAt = null;
@@ -452,14 +459,14 @@ export function routeLanded(state: GameState, m: Mission, at: number) {
 
 /** Próximo reintento de una ruta en pausa. */
 export function routesNextEvent(state: GameState): number {
-  let next = Infinity;
+  let next = centersNextEvent(state);
   for (const r of state.routes) if (r.active && r.missionId == null && r.nextTryAt != null && r.nextTryAt < next) next = r.nextTryAt;
   return next;
 }
 
 /** Reintenta las rutas en pausa cuya hora ya llegó. */
 export function processRoutesAt(state: GameState, t: number): boolean {
-  let changed = false;
+  let changed = processCentersAt(state, t);
   for (const r of state.routes) {
     if (r.active && r.missionId == null && r.nextTryAt != null && r.nextTryAt <= t) {
       launchRoute(state, r, r.nextTryAt);
